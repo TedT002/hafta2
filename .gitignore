@@ -1,0 +1,61 @@
+# --- Ortam değişkenleri ve sırlar ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- Node.js ---
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+.npm/
+.yarn/*
+!.yarn/releases
+.eslintcache
+.next/
+.nuxt/
+.turbo/
+
+# --- Derleme ve test çıktıları ---
+dist/
+build/
+out/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+
+# --- Python (yardımcı betikler için) ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- Loglar ---
+logs/
+*.log
+
+# --- Ders belgelerinin orijinalleri (kişisel veri içerir; Markdown sürümü docs/ders/ altında) ---
+docs/ders/*.docx
+
+# --- Yerel veri / yüklemeler ---
+uploads/
+*.dump
+*.sql.gz
+pgdata/
+
+# --- Editör / IDE ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+
+# --- İşletim sistemi ---
+.DS_Store
+Thumbs.db
+desktop.ini
