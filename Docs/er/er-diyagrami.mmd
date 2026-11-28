@@ -1,0 +1,164 @@
+erDiagram
+    kullanici ||--o| koordinator : "hesabıdır"
+    kullanici ||--o| ogrenci : "hesabıdır"
+    kullanici ||--o| firma : "hesabıdır"
+    koordinator ||--o{ ogrenci : "danışmanıdır"
+    sektor |o--o{ firma : "içerir"
+    firma ||--o{ pozisyon : "açar"
+    yetkinlik_kategori ||--o{ yetkinlik : "gruplar"
+    yetkinlik_kategori ||--o{ yetkinlik_talebi : "önerilen kategori"
+    firma ||--o{ yetkinlik_talebi : "gönderir"
+    koordinator |o--o{ yetkinlik_talebi : "karar verir"
+    yetkinlik |o--o| yetkinlik_talebi : "talepten oluşur"
+    firma ||--o{ sektor_talebi : "gönderir"
+    koordinator |o--o{ sektor_talebi : "karar verir"
+    sektor |o--o| sektor_talebi : "talepten oluşur"
+    pozisyon ||--o{ pozisyon_yetkinlik : "bekler"
+    yetkinlik ||--o{ pozisyon_yetkinlik : "beklenir"
+    seviye ||--o{ pozisyon_yetkinlik : "min seviye"
+    onay_duzeyi ||--o{ pozisyon_yetkinlik : "min onay"
+    ogrenci ||--o{ ogrenci_yetkinlik : "beyan eder"
+    yetkinlik ||--o{ ogrenci_yetkinlik : "beyan edilir"
+    seviye ||--o{ ogrenci_yetkinlik : "seviye"
+    firma |o--o{ ogrenci_yetkinlik : "onaylar"
+    ogrenci ||--o{ basvuru : "başvurur"
+    pozisyon ||--o{ basvuru : "başvuru alır"
+    basvuru ||--o| staj : "kabulde oluşur"
+
+    kullanici {
+        integer kullanici_id PK
+        varchar kullanici_adi UK
+        varchar eposta UK
+        varchar sifre_hash
+        varchar rol "ogrenci | koordinator | firma"
+        boolean aktif_mi
+        boolean sifre_degistirilmeli
+        timestamptz olusturma_tarihi
+    }
+    koordinator {
+        smallint koordinator_id PK
+        integer kullanici_id FK,UK
+        varchar ad
+        varchar soyad
+        varchar unvan
+        varchar bolum
+    }
+    ogrenci {
+        integer ogrenci_id PK
+        integer kullanici_id FK,UK
+        smallint koordinator_id FK
+        varchar ogrenci_no UK
+        varchar ad
+        varchar soyad
+        varchar bolum
+        smallint sinif "1-4"
+        text hakkimda
+        varchar cv_dosya_yolu
+    }
+    sektor {
+        smallint sektor_id PK
+        varchar ad UK
+        text aciklama
+    }
+    firma {
+        integer firma_id PK
+        integer kullanici_id FK,UK
+        smallint sektor_id FK "NULL olabilir"
+        varchar ad UK
+        varchar sehir
+        varchar web_sitesi
+        text aciklama
+    }
+    yetkinlik_kategori {
+        smallint kategori_id PK
+        varchar ad UK
+    }
+    yetkinlik {
+        smallint yetkinlik_id PK
+        smallint kategori_id FK
+        varchar ad UK
+        text aciklama
+    }
+    yetkinlik_talebi {
+        integer talep_id PK
+        integer firma_id FK
+        varchar onerilen_ad
+        smallint kategori_id FK
+        text aciklama
+        timestamptz talep_tarihi
+        varchar durum "beklemede | onaylandi | reddedildi"
+        smallint karar_veren_koordinator_id FK
+        timestamptz karar_tarihi
+        text karar_aciklama
+        smallint olusturulan_yetkinlik_id FK,UK
+    }
+    sektor_talebi {
+        integer talep_id PK
+        integer firma_id FK
+        varchar onerilen_ad
+        text aciklama
+        timestamptz talep_tarihi
+        varchar durum "beklemede | onaylandi | reddedildi"
+        smallint karar_veren_koordinator_id FK
+        timestamptz karar_tarihi
+        text karar_aciklama
+        smallint olusturulan_sektor_id FK,UK
+    }
+    seviye {
+        smallint seviye_id PK "1-3"
+        varchar ad UK
+        text tanim
+    }
+    onay_duzeyi {
+        smallint onay_duzeyi_id PK "1-3"
+        varchar ad UK
+    }
+    pozisyon {
+        integer pozisyon_id PK
+        integer firma_id FK
+        varchar baslik "UK (firma_id, baslik)"
+        text aciklama
+        varchar pozisyon_turu "staj | giris_seviyesi"
+        varchar calisma_sekli "yerinde | uzaktan | hibrit"
+        varchar sehir
+        boolean aktif_mi
+        timestamptz olusturma_tarihi
+    }
+    pozisyon_yetkinlik {
+        integer pozisyon_id PK,FK
+        smallint yetkinlik_id PK,FK
+        smallint min_seviye_id FK
+        smallint min_onay_duzeyi_id FK
+        varchar onem "zorunlu | tercih"
+    }
+    ogrenci_yetkinlik {
+        integer ogrenci_yetkinlik_id PK
+        integer ogrenci_id FK "UK (ogrenci, yetkinlik, seviye)"
+        smallint yetkinlik_id FK
+        smallint seviye_id FK
+        text kanit
+        timestamptz eklenme_tarihi
+        varchar koordinator_durum "beyan | bekliyor | onaylandi | reddedildi"
+        timestamptz koordinator_karar_tarihi
+        text koordinator_aciklama
+        varchar firma_durum "yok | onaylandi | reddedildi"
+        integer onaylayan_firma_id FK
+        timestamptz firma_karar_tarihi
+        text firma_aciklama
+    }
+    basvuru {
+        integer basvuru_id PK
+        integer ogrenci_id FK "etkin başvuru tekil (kısmi UK)"
+        integer pozisyon_id FK
+        timestamptz basvuru_tarihi
+        varchar durum "beklemede | kabul | ret | geri_cekildi"
+        timestamptz karar_tarihi
+        text karar_aciklama
+    }
+    staj {
+        integer staj_id PK
+        integer basvuru_id FK,UK
+        date baslangic_tarihi
+        date bitis_tarihi
+        varchar durum "planlandi | devam_ediyor | tamamlandi | iptal"
+    }
