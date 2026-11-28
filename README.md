@@ -1,0 +1,270 @@
+# Staj ve Sektör Yetkinlik Haritası
+
+Öğrencilerin yetkinlik profillerini, firmaların staj pozisyonu beklentileriyle aynı yetkinlik sözlüğü ve seviye ölçeği üzerinden karşılaştıran, ilişkisel veri tabanı tabanlı bir web uygulaması.
+
+Yazılım Geliştirme dersi, Proje 2, Grup 2.
+
+## İçindekiler
+
+- [Proje hakkında](#proje-hakkında)
+- [Temel özellikler](#temel-özellikler)
+- [Gereksinimler özeti](#gereksinimler-özeti)
+- [Veri tabanı yapısı](#veri-tabanı-yapısı)
+- [ER diyagramı](#er-diyagramı)
+- [Teknoloji yığını](#teknoloji-yığını)
+- [Kurulum](#kurulum)
+- [Demo verisi](#demo-verisi)
+- [Proje yapısı](#proje-yapısı)
+- [Belgeler](#belgeler)
+- [Geliştirme süreci](#geliştirme-süreci)
+- [Ekip](#ekip)
+- [Lisans](#lisans)
+
+## Proje hakkında
+
+Öğrenciler hangi yetkinliklerinin staj ve giriş seviyesi pozisyonlar için yeterli olduğunu, hangilerinde eksik kaldıklarını göremiyor; staj ilanlarındaki beklentiler dağınık ve öğrencinin profiliyle karşılaştırılabilir değil. Koordinatörler ise grubun güçlü ve zayıf alanlarını toplu olarak göremiyor. Bu proje, ortak bir yetkinlik sözlüğü ve üç kademeli seviye ölçeği ile profilleri ve beklentileri karşılaştırır; beyan edilen yetkinlikleri koordinatör ve firma onayıyla doğrulatır.
+
+Hedef kullanıcılar:
+
+- **Öğrenci:** Yetkinlik profilini yönetir, pozisyonlarla karşılaştırır ve başvuru yapar.
+- **Staj koordinatörü / danışman:** Bağlı öğrencilerin yetkinliklerini onaylar, grup düzeyinde raporları inceler ve hesapları yönetir.
+- **Firma:** Pozisyon beklentilerini tanımlar, başvuruları değerlendirir, stajyerlerinin yetkinliklerini onaylar.
+
+## Temel özellikler
+
+1. **Yetkinlik profili ve onay akışı:** Öğrenci yetkinliklerini Başlangıç, Orta veya İleri seviyesiyle ekler. Koordinatör ve staj yapılan firma her kaydı onaylar ya da gerekçe yazarak reddeder.
+2. **Pozisyon beklentileri:** Firma, her yetkinlik için minimum seviye ve minimum onay düzeyi ile zorunlu veya tercih önemini belirler.
+3. **Yetkinlik boşluğu analizi:** Seçilen öğrenci ve pozisyon için her beklenti "Karşılanıyor", "Onay yetersiz", "Seviye yetersiz" veya "Eksik" olarak sınıflandırılır.
+4. **Sektör karşılaştırması:** Sektördeki aktif pozisyonların en az %30'unda geçen yetkinlikler sektörün beklentisi sayılır ve öğrenci profiliyle karşılaştırılır.
+5. **Filtreleme:** Pozisyonlar sektör, firma, yetkinlik, seviye, çalışma şekli ve şehre göre; öğrenciler yetkinlik, seviye ve onay düzeyine göre filtrelenir.
+6. **Raporlar:** En çok talep edilen yetkinlikler ve grup yetkinlik boşlukları (pozisyon veya sektör bazında).
+7. **Başvuru ve staj süreci:** Öğrenci aktif pozisyona başvurur. Firmanın kabulüyle staj kaydı oluşur ve durumu firma tarafından güncellenir.
+8. **Rol bazlı erişim:** Öğrenci, koordinatör ve firma rolleri; her rol yalnızca yetkili olduğu verilere erişir. Yetkilendirme sunucu tarafında yapılır.
+
+## Gereksinimler özeti
+
+Ayrıntılı gereksinimler, kabul kriterleri ve izlenebilirlik için [docs/05-gereksinimler.md](docs/05-gereksinimler.md) belgesine bakın. Toplam 42 işlevsel gereksinim (FR; 31 M, 10 S, 1 C) ve 11 işlevsel olmayan gereksinim (NFR) tanımlanmıştır. Kullanıcı hikâyesi sayısı 39'dur ([docs/03-kullanici-hikayeleri.md](docs/03-kullanici-hikayeleri.md)).
+
+| Kategori | Kimlik | Gereksinim |
+|---|---|---|
+| Güvenlik | NFR-01 | Şifreler bcrypt veya argon2 ile özetlenerek saklanır; düz metin şifre bulunmaz. |
+| Güvenlik | NFR-02 | Tüm sorgular parametreli yazılır; kullanıcı girdisi SQL metnine eklenmez. |
+| Güvenlik | NFR-03 | Yetkilendirme sunucu tarafında yapılır; arayüzde gizlenen işlemler doğrudan istekle de engellenir. |
+| Bütünlük | NFR-04 | PK, FK, UNIQUE, NOT NULL ve CHECK kuralları veri tabanı düzeyinde uygulanır. |
+| Bütünlük | NFR-05 | Birden fazla tabloyu değiştiren işlemler tek transaction içinde yapılır. |
+| Bütünlük | NFR-06 | Geçmişi olan kayıtlar silinmez, pasifleştirilir. |
+| Performans | NFR-07 | En az 200 öğrenci, 50 pozisyon ve 2000 öğrenci–yetkinlik kaydı ile analiz, filtre ve rapor ekranları 2 saniyenin altında yanıt verir. |
+| Gizlilik | NFR-09 | Yalnızca sentetik veya anonim veri kullanılır; T.C. kimlik no, telefon ve adres tutulmaz. |
+
+## Veri tabanı yapısı
+
+Veri tabanı PostgreSQL 16 üzerinde çalışır ve 16 tablodan oluşur. Tablolar dört gruba ayrılır:
+
+- **Hesap ve rol:** `kullanici`, `koordinator`, `ogrenci`, `firma`
+- **Sözlükler:** `sektor`, `yetkinlik_kategori`, `yetkinlik`, `seviye`, `onay_duzeyi`
+- **Yetkinlik ve pozisyon:** `pozisyon`, `pozisyon_yetkinlik`, `ogrenci_yetkinlik`
+- **Başvuru ve staj:** `basvuru`, `staj`, `yetkinlik_talebi`, `sektor_talebi`
+
+Bütünlük veri tabanı düzeyinde şu yollarla korunur:
+
+- Tüm kısıtlar adlandırılmıştır (`pk_`, `fk_`, `uq_`, `ck_` önekleri). Bir ihlalde hata, hangi kuralın çiğnendiğini gösterir.
+- İş kuralları trigger'larla zorlanır. Örneğin İK-04 uyarınca yeni seviye kaydı, o yetkinlikteki mevcut en yüksek sayılan seviyeden yüksek olmalıdır; İK-18 uyarınca pasif pozisyona başvuru yapılamaz.
+- Kısmi benzersiz indeks, aynı öğrenci ve pozisyon için yalnızca bir etkin (`beklemede` veya `kabul`) başvuruya izin verir. Ret veya geri çekme sonrası yeniden başvuru mümkündür.
+- Geçmişi olan kayıtlar silinmez, `aktif_mi` ile pasifleştirilir. Bağlı kayıtlara başvuran yabancı anahtarlar çoğunlukla `ON DELETE RESTRICT` ile tanımlanmıştır.
+
+İşlemi kimin yaptığına bağlı olan ya da birden fazla tabloyu birlikte değiştiren kurallar (ör. öğrenciye koordinatör otomatik atanması, pozisyon kapatıldığında bekleyen başvuruların reddedilmesi) uygulama katmanında ve tek transaction içinde çalışır.
+
+Ayrıntılar için [docs/06-veri-sozlugu.md](docs/06-veri-sozlugu.md) (alanlar, tipler, iş kuralları) ve [docs/07-iliskisel-sema.md](docs/07-iliskisel-sema.md) (anahtarlar, ilişki matrisi, kısıtlar) belgelerine bakın.
+
+## ER diyagramı
+
+Aşağıdaki diyagram okunabilirlik için yalnızca ilişkileri gösterir; öznitelikler çıkarılmıştır.
+
+```mermaid
+erDiagram
+    kullanici ||--o| koordinator : "hesabıdır"
+    kullanici ||--o| ogrenci : "hesabıdır"
+    kullanici ||--o| firma : "hesabıdır"
+    koordinator ||--o{ ogrenci : "danışmanıdır"
+    sektor |o--o{ firma : "içerir"
+    firma ||--o{ pozisyon : "açar"
+    yetkinlik_kategori ||--o{ yetkinlik : "gruplar"
+    yetkinlik_kategori ||--o{ yetkinlik_talebi : "önerilen kategori"
+    firma ||--o{ yetkinlik_talebi : "gönderir"
+    koordinator |o--o{ yetkinlik_talebi : "karar verir"
+    yetkinlik |o--o| yetkinlik_talebi : "talepten oluşur"
+    firma ||--o{ sektor_talebi : "gönderir"
+    koordinator |o--o{ sektor_talebi : "karar verir"
+    sektor |o--o| sektor_talebi : "talepten oluşur"
+    pozisyon ||--o{ pozisyon_yetkinlik : "bekler"
+    yetkinlik ||--o{ pozisyon_yetkinlik : "beklenir"
+    seviye ||--o{ pozisyon_yetkinlik : "min seviye"
+    onay_duzeyi ||--o{ pozisyon_yetkinlik : "min onay"
+    ogrenci ||--o{ ogrenci_yetkinlik : "beyan eder"
+    yetkinlik ||--o{ ogrenci_yetkinlik : "beyan edilir"
+    seviye ||--o{ ogrenci_yetkinlik : "seviye"
+    firma |o--o{ ogrenci_yetkinlik : "onaylar"
+    ogrenci ||--o{ basvuru : "başvurur"
+    pozisyon ||--o{ basvuru : "başvuru alır"
+    basvuru ||--o| staj : "kabulde oluşur"
+```
+
+![ER diyagramı](docs/er/er-diyagrami.png)
+
+Gösterim: `||` tam olarak bir, `o|` sıfır veya bir, `o{` sıfır veya çok.
+
+Alanlar, tipler ve anahtarlar için tam diyagram: [docs/er-diyagrami.md](docs/er-diyagrami.md). Kaynak dosya: [docs/er/er-diyagrami.dbml](docs/er/er-diyagrami.dbml) (dbdiagram.io'ya yüklenebilir).
+
+## Teknoloji yığını
+
+| Katman | Teknoloji | Kullanım amacı / nasıl kullanıldığı | Durum |
+|---|---|---|---|
+| Veri tabanı | PostgreSQL 16 | İlişkisel model, kısıtlar, PL/pgSQL trigger'lar, kısmi ve ifade indeksleri. Şema `db/schema.sql`, örnek veri `db/seed.sql`. | Kullanımda |
+| Yerel ortam | Docker Compose | Tek komutla PostgreSQL kurulumu. İlk açılışta şema ve seed otomatik yüklenir; sağlık kontrolü yapılır. | Kullanımda |
+| Şifre özeti | pgcrypto (bcrypt) | Seed'deki demo hesapların şifreleri bcrypt ile özetlenir. Uygulama da bcrypt kullanır (NFR-01). | Kullanımda |
+| Backend | Node.js, TypeScript, Express 5 | REST API ve sunucu tarafı yetkilendirme. | Hafta 2'de başlıyor |
+| Veri erişimi | node-postgres (pg), ham SQL | Yalnızca parametreli sorgular (`$1`, `$2`). ORM kullanılmaz; sorgular ve trigger/kısıtlar açıkça görünür kalır (NFR-02). | Hafta 2'de başlıyor |
+| Frontend | React, Vite, TypeScript | Rol bazlı ekranlar, filtreleme ve raporlar. | Planlandı |
+
+Ham SQL tercih edilmesinin nedeni, JOIN sorgularının değerlendirmede ve bakımda açıkça açıklanabilmesi ve trigger ile CHECK kısıtlarının ORM modellerinde tam olarak temsil edilememesidir. TypeScript, API istek ve yanıt sözleşmelerini ile yetkinlik seviyesi, onay düzeyi gibi sabit değer kümelerini derleme zamanında denetlemek için seçilmiştir.
+
+## Kurulum
+
+### Önkoşullar
+
+- Docker ve Docker Compose v2 (`docker compose` komutu)
+- Git
+
+### Adımlar
+
+```bash
+git clone https://github.com/TedT002/hafta2.git
+cd hafta2
+cp .env.example .env
+```
+
+`.env` dosyasında `POSTGRES_PASSWORD` değerini güçlü bir şifreyle değiştirin. Aynı şifre `DATABASE_URL` satırında da yer alır; iki değeri birlikte güncelleyin. Onaltılık (hex) şifre URL kodlaması gerektirmez:
+
+```bash
+openssl rand -hex 24
+```
+
+Sonra veri tabanını başlatın:
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+`docker compose ps` çıktısında `db` servisinin durumu `(healthy)` görünene kadar bekleyin. İlk açılışta şema ve seed yüklenirken durum önce `starting` olarak görünür.
+
+Veri tabanına bağlanmak için:
+
+```bash
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Bu komut kullanıcı ve veri tabanı adını konteynerin ortam değişkenlerinden okur; `.env` değerlerini ayrıca girmeniz gerekmez.
+
+Şema veya seed dosyası değiştiğinde ortamı sıfırlayın:
+
+```bash
+docker compose down -v
+docker compose up -d
+```
+
+`-v` seçeneği veri birimini (volume) siler ve tüm verileri kaldırır. Şema ve seed betikleri yalnızca veri dizini boşken çalıştığı için değişikliklerin uygulanması bu sıfırlamayı gerektirir.
+
+Uygulama (backend ve frontend) kurulum adımları ilgili haftada eklenecektir.
+
+### Sık karşılaşılan durumlar
+
+- **`POSTGRES_PASSWORD` hatası:** `.env` dosyası yoktur ya da değişken boştur. Compose, varsayılan şifre olmadan başlamaz.
+- **Port çakışması:** Makinede 5432 kullanımdaysa `.env` içinde `POSTGRES_PORT` değerini (ör. `5433`) değiştirin ve `DATABASE_URL` içindeki portu da aynı yapın.
+- **`healthy` olmuyor:** `docker compose logs db` ile hatayı inceleyin. Betikler `ON_ERROR_STOP=1` ile çalışır; hata sonrası `docker compose down -v` ile veri dizinini temizleyip yeniden başlatın. Aksi halde sunucu eksik kurulmuş veri dizinleriyle açılır.
+
+## Demo verisi
+
+`db/seed.sql` tamamen sentetiktir. Kişi adları, firma adları ve öğrenci numaraları uydurmadır; e-posta adresleri RFC 2606 ile ayrılmış `.example` alan adlarını kullanır. Seed, NFR-07 alt sınırlarını karşılayacak hacimde veri üretir: en az 200 öğrenci, 50 pozisyon ve 2000 öğrenci–yetkinlik kaydı. Kimlik değerleri dahil veri her kurulumda aynı üretilir; seed sonunda hacim ve eşleşme doğrulaması yapılır, eksik yükleme kurulumu durdurur.
+
+Örnek hesaplar (her rolden biri):
+
+| Rol | Kullanıcı adı |
+|---|---|
+| Koordinatör | `skaraca` |
+| Firma | `bulutyazilim` |
+| Öğrenci | `ogrenci001` |
+
+Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
+
+`ogrenci001` hesabı, boşluk analizi için hazırlanmış örnek yetkinlik ve pozisyon verisine sahiptir.
+
+> **Uyarı:** Demo şifre ve hesaplar yalnızca yerel geliştirme içindir. Seed, paylaşılan veya yayındaki bir ortamda çalıştırılmamalıdır.
+
+## Proje yapısı
+
+```
+.
+├── .github/
+│   └── pull_request_template.md   Pull request şablonu
+├── db/
+│   ├── schema.sql                 PostgreSQL şeması (tablolar, kısıtlar, trigger'lar, indeksler)
+│   └── seed.sql                   Sentetik demo verisi
+├── docs/
+│   ├── 01-kapsam-ve-vizyon.md     Problem, vizyon, kapsam
+│   ├── 02-paydaslar-ve-personalar.md
+│   ├── 03-kullanici-hikayeleri.md
+│   ├── 05-gereksinimler.md        FR ve NFR
+│   ├── 06-veri-sozlugu.md         Veri sözlüğü ve iş kuralları
+│   ├── 07-iliskisel-sema.md       İlişkisel şema özeti
+│   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
+│   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
+│   └── ders/                      Resmî ders belgeleri (Markdown)
+├── .editorconfig                  Biçim kuralları (UTF-8, LF, girinti)
+├── .env.example                   Ortam değişkenleri örneği
+├── .gitignore
+├── docker-compose.yml             PostgreSQL servisi
+└── README.md
+```
+
+`apps/api` ve `apps/web` dizinleri Hafta 2–3'te eklenecektir.
+
+## Belgeler
+
+| Belge | İçerik |
+|---|---|
+| [docs/01-kapsam-ve-vizyon.md](docs/01-kapsam-ve-vizyon.md) | Problem tanımı, vizyon, hedefler, kapsam içi ve dışı, yetkinlik doğrulama modeli, staj süreci |
+| [docs/02-paydaslar-ve-personalar.md](docs/02-paydaslar-ve-personalar.md) | Paydaşlar, personalar, persona–işlev matrisi |
+| [docs/03-kullanici-hikayeleri.md](docs/03-kullanici-hikayeleri.md) | Kullanıcı hikâyeleri ve kabul kriterleri |
+| [docs/05-gereksinimler.md](docs/05-gereksinimler.md) | Fonksiyonel ve fonksiyonel olmayan gereksinimler, asgari kabul koşullarıyla eşleşme |
+| [docs/06-veri-sozlugu.md](docs/06-veri-sozlugu.md) | Tablo ve alan tanımları, iş kuralları, ilişkiler, veri tipi kararları |
+| [docs/07-iliskisel-sema.md](docs/07-iliskisel-sema.md) | Anahtarlar, ilişki matrisi, kısıtlar, indeksler, silme ilkesi |
+| [docs/er-diyagrami.md](docs/er-diyagrami.md) | ER diyagramı, varlıklar, kardinaliteler, aday anahtarlar |
+| [docs/er/er-diyagrami.dbml](docs/er/er-diyagrami.dbml) | ER diyagramının dbdiagram.io kaynağı |
+| [docs/ders/README.md](docs/ders/README.md) | Ders belgeleri dizini |
+| [docs/ders/teknik-dokuman.md](docs/ders/teknik-dokuman.md) | Resmî teknik proje dokümanı |
+| [docs/ders/eylem-plani.md](docs/ders/eylem-plani.md) | 4 haftalık eylem planı ve görev tanımları |
+| [docs/ders/degerlendirme-ve-formlar.md](docs/ders/degerlendirme-ve-formlar.md) | Puanlama rubriği, teslim kontrol listesi, akran değerlendirme formu |
+
+## Geliştirme süreci
+
+1. Her iş bir issue ile tanımlanır.
+2. Çalışma dalı `feature/<görev-kodu>-<kısa-ad>` biçiminde açılır.
+3. Commit mesajları [Conventional Commits](https://www.conventionalcommits.org/tr/v1.0.0/) biçimindedir. Örnek: `feat(api): firma CRUD uç noktalarını ekle`
+4. Pull request açılır; açıklamasına `Closes #<issue-no>` yazılır. Şablon: `.github/pull_request_template.md`.
+5. En az bir onay alındıktan sonra birleştirme (merge) yapılır.
+
+Haftalık milestone'lar (Hafta 1–4) ve `rol: *` etiketleri ile görevin sorumlu rolü işaretlenir. `main` dalına doğrudan push yapılmaz.
+
+## Ekip
+
+| Ad Soyad | GitHub | Rol |
+|---|---|---|
+| Tarık Kılıç | [@TedT002](https://github.com/TedT002) | Lider, geliştirici |
+| Tahir Taş | [@rumeyus](https://github.com/rumeyus) | Analist, geliştirici |
+| Nilay Sezin Yalçın | [@nilaysezinyalcin-collab](https://github.com/nilaysezinyalcin-collab) | Test ve kalite, geliştirici |
+| Leyla Kurt | [@lilahoshi](https://github.com/lilahoshi) | Dokümantasyon ve sunum, geliştirici |
+
+## Lisans
+
+Bu depo ders kapsamında hazırlanmıştır; eğitim amaçlıdır.
