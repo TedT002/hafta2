@@ -1,0 +1,60 @@
+# Yerel geliştirme veri tabanı (PostgreSQL 16)
+#
+# Kullanım:
+#   cp .env.example .env        # ardından .env içindeki şifreyi değiştirin
+#   docker compose up -d
+#   docker compose ps           # STATUS "healthy" olana kadar bekleyin
+#
+# İlk açılışta db/schema.sql ve db/seed.sql sırayla (dosya adındaki 01-, 02-
+# önekine göre) çalıştırılır. Bu betikler YALNIZCA veri dizini boşken çalışır;
+# şema/seed değiştiyse yeniden kurmak için:
+#   docker compose down -v && docker compose up -d
+#
+# Hata davranışı: postgres imajının entrypoint'i init betiklerini
+# "psql -v ON_ERROR_STOP=1" ile çalıştırır; ilk hatada betik durur, konteyner
+# hata koduyla çıkar ("docker compose logs db" ile görülür). Her iki SQL
+# dosyası da tek transaction (BEGIN/COMMIT) olduğundan yarım kalan dosya
+# hiçbir değişiklik bırakmaz. Hata sonrası volume'u silip (down -v) yeniden
+# başlatın; aksi halde sunucu eksik kurulmuş veri diziniyle açılır.
+
+services:
+  db:
+    # Alt sürüme sabitlenir: herkes aynı sürümle kurar, sürpriz güncelleme olmaz.
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-staj_yetkinlik}
+      POSTGRES_USER: ${POSTGRES_USER:-staj_admin}
+      # Varsayılan şifre bilinçli olarak verilmez: .env yoksa compose başlamaz.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env dosyasında POSTGRES_PASSWORD tanımlayın}
+      # Varsayılan collation ICU Türkçe: ORDER BY ad/soyad Ç, Ğ, İ, Ö, Ş, Ü
+      # harflerini Türk alfabesindeki yerine koyar. --locale=C.UTF-8, ICU
+      # dışında kalan LC_CTYPE/LC_COLLATE için gereklidir (Alpine/musl'da
+      # yerel ayar paketi yoktur). Yalnızca veri dizini ilk oluşturulurken etkilidir.
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=tr-TR --locale=C.UTF-8"
+      TZ: Europe/Istanbul
+      PGTZ: Europe/Istanbul
+    ports:
+      # Yalnızca bu makineden erişilebilir; yerel ağa açılmaz.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    healthcheck:
+      # 1) pg_isready TCP (127.0.0.1) üzerinden sorulur: init sırasında
+      #    çalışan geçici sunucu yalnızca unix soketini dinler; soket
+      #    üzerinden sorulsaydı betikler bitmeden "healthy" görünürdü.
+      # 2) Kurulum tamamlandı mı? seed.sql tek transaction olduğundan
+      #    kullanici tablosunda satır görünmesi seed'in commit edildiğini gösterir.
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -p 5432 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" &&
+          psql -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -tAc "SELECT 1 FROM kullanici LIMIT 1" | grep -q 1
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+volumes:
+  pgdata:
