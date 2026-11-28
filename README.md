@@ -247,6 +247,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │       ├── src/                   route, service, repository katmanları; yapılandırma, hata modeli
 │       └── test/                  birim ve entegrasyon testleri
 ├── db/
+│   ├── queries/                   Rapor ve sektör karşılaştırma sorguları (parametreli)
 │   ├── schema.sql                 PostgreSQL şeması (tablolar, kısıtlar, trigger'lar, indeksler)
 │   └── seed.sql                   Sentetik demo verisi
 ├── docs/
