@@ -1,7 +1,7 @@
 # 05 — Fonksiyonel ve Fonksiyonel Olmayan Gereksinimler
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v0.5 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v0.6 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Analist — Tahir TAŞ
 **Tarih:** 26.11.2026
 **İlgili görev:** P2-02 — Fonksiyonel/fonksiyonel olmayan gereksinimleri oluştur
@@ -14,7 +14,7 @@
 - Her FR'nin gözlenebilir kabul kriteri vardır; ayrıntılı Given–When–Then senaryoları ilgili kullanıcı hikâyesindedir (AC-xx.y).
 - Her NFR ölçülebilir bir hedef ve doğrulama yöntemi içerir.
 - Öncelik (MoSCoW): **M** olmazsa olmaz · **S** olmalı · **C** zaman kalırsa
-- Kimlik zinciri: US-xx → **FR-xx** → TC-xx (`08-izlenebilirlik.md`)
+- Kimlik zinciri: US-xx → **FR-xx** → TC-xx (`09-izlenebilirlik.md`)
 - FR-29 ve sonrası v0.3'te eklenmiştir; mevcut numaralar korunmak için ilgili bölümlerin sonuna yerleştirilmiştir.
 
 ---

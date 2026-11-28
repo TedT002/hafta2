@@ -256,6 +256,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── 05-gereksinimler.md        FR ve NFR
 │   ├── 06-veri-sozlugu.md         Veri sözlüğü ve iş kuralları
 │   ├── 07-iliskisel-sema.md       İlişkisel şema özeti
+│   ├── 08-normalizasyon.md        Normalizasyon analizi (1NF–3NF)
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
 │   └── ders/                      Resmî ders belgeleri (Markdown)
@@ -279,6 +280,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/05-gereksinimler.md](docs/05-gereksinimler.md) | Fonksiyonel ve fonksiyonel olmayan gereksinimler, asgari kabul koşullarıyla eşleşme |
 | [docs/06-veri-sozlugu.md](docs/06-veri-sozlugu.md) | Tablo ve alan tanımları, iş kuralları, ilişkiler, veri tipi kararları |
 | [docs/07-iliskisel-sema.md](docs/07-iliskisel-sema.md) | Anahtarlar, ilişki matrisi, kısıtlar, indeksler, silme ilkesi |
+| [docs/08-normalizasyon.md](docs/08-normalizasyon.md) | Normalizasyon: fonksiyonel bağımlılıklar, 1NF–3NF ve BCNF gerekçesi, türetilen veriler |
 | [docs/er-diyagrami.md](docs/er-diyagrami.md) | ER diyagramı, varlıklar, kardinaliteler, aday anahtarlar |
 | [docs/er/er-diyagrami.dbml](docs/er/er-diyagrami.dbml) | ER diyagramının dbdiagram.io kaynağı |
 | [docs/ders/README.md](docs/ders/README.md) | Ders belgeleri dizini |

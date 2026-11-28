@@ -1,7 +1,7 @@
 # 06 — Veri Sözlüğü
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v0.6 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v0.7 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Analist — Tahir TAŞ
 **Tarih:** 28.11.2026
 **İlgili görev:** P2-03 — Varlıkları ve veri sözlüğünü çıkar
@@ -15,6 +15,7 @@
 | v0.4 | 27.11.2026 | Koordinatör = yönetici; öğrenciye otomatik koordinatör atama; firma sektörü sonradan seçilir, `sektor_talebi` eklendi; karar geri alma; ret sonrası tekrar başvuru; sektör beklentisi tanımı; seviye kuralında reddedilmiş kayıtlar hariç | Tahir TAŞ |
 | v0.5 | 28.11.2026 | Veri tipi optimizasyonu (SMALLINT sözlük anahtarları, TIMESTAMPTZ, durum alanı uzunlukları); `onay_duzeyi` sözlük tablosu; büyük/küçük harf duyarsız benzersizlik; FK indeksleri; ret sonrası yeniden onay kuralı (İK-46). Şema PostgreSQL 16'da kurularak doğrulandı | Tahir TAŞ |
 | v0.6 | 28.11.2026 | Firma reddi koordinatör onayından ağır basar (İK-47); pozisyon/firma/öğrenci pasifleştirmenin başvurulara etkisi (İK-48 – İK-50) | Tahir TAŞ |
+| v0.7 | 28.11.2026 | Talep tablolarını ayırma gerekçesi düzeltildi (normal form ihlali değil, tasarım tercihi); normalizasyon notlarından `08-normalizasyon.md`'ye bağlantı | Tahir TAŞ |
 
 > Bu belge mantıksal tasarımın temelidir. ER diyagramı (P2-04) ve `schema.sql` (P2-08) bu belgeyle tutarlı olmalıdır.
 
@@ -188,7 +189,7 @@ Firmanın, listede olmayan bir sektör için koordinatöre gönderdiği talep. O
 
 Tablo düzeyi CHECK kısıtları `yetkinlik_talebi` ile aynıdır (`olusturulan_yetkinlik_id` yerine `olusturulan_sektor_id`).
 
-> Tasarım notu: Yetkinlik ve sektör talepleri tek bir `talep` tablosunda birleştirilebilirdi; ancak bu durumda yalnızca bir türe ait alanlar (`kategori_id`, oluşan kaydın FK'si) koşullu olarak boş kalırdı. Ayrı tablolar 3NF açısından daha temizdir ve FK'ler doğrudan doğru tabloya bağlanır.
+> Tasarım notu: Yetkinlik ve sektör talepleri tek bir `talep` tablosunda birleştirilebilirdi; ancak bu durumda yalnızca bir türe ait alanlar (`kategori_id`, oluşan kaydın FK'si) koşullu olarak boş kalırdı. Tek tablo bir normal form ihlali olmazdı (her alan yine `talep_id`'ye bağlıdır); ancak türe özgü alanların doğru doldurulması ek CHECK kısıtları gerektirirdi ve "oluşan kayıt" FK'si türe göre iki farklı tabloyu göstermek zorunda kalırdı. Ayrı tablolarda her tablo tek bir varlık türünü anlatır, zorunlu alanlar `NOT NULL` ile tanımlanır ve FK'ler doğrudan doğru tabloya bağlanır (ayrıntı: `08-normalizasyon.md`, Bölüm 5.4).
 
 ### 2.9 `seviye`
 
@@ -474,7 +475,9 @@ Genel ilke: Geçmişi olan kayıtlar (öğrenci, firma, kullanıcı, pozisyon) f
 
 ---
 
-## 5. Normalizasyon notları (P2-07 için ön hazırlık)
+## 5. Normalizasyon notları
+
+Özet notlardır; tablo tablo fonksiyonel bağımlılıklar ve 1NF–3NF gerekçesi için: `08-normalizasyon.md`.
 
 - **1NF:** Çok değerli alan yok; öğrencinin birden fazla yetkinliği virgüllü metin yerine `ogrenci_yetkinlik` satırlarında tutulur.
 - **2NF:** Bileşik anahtarlı `pozisyon_yetkinlik` tablosundaki `min_seviye_id`, `min_onay_duzeyi_id`, `onem` alanları anahtarın tamamına bağlıdır (pozisyon + yetkinlik).
