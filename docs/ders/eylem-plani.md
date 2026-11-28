@@ -279,7 +279,7 @@ Resmî belgedeki 25 öğrencilik dağılım listesi kişisel veri içerdiği iç
 | Tarık Kılıç | TedT002 | Lider | Evet |
 | Tahir Taş | rumeyus | Analist | Evet |
 | Nilay Sezin Yalçın | nilaysezinyalcin-collab | Test/Kalite | Evet |
-| Kamil Kurt | lilahoshi | Dokümantasyon/Sunum | Evet |
+| Leyla Kurt | lilahoshi | Dokümantasyon/Sunum | Evet |
 
 ### Grup rotasyonu ve kimlik doğrulama
 

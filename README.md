@@ -263,7 +263,7 @@ Haftalık milestone'lar (Hafta 1–4) ve `rol: *` etiketleri ile görevin soruml
 | Tarık Kılıç | [@TedT002](https://github.com/TedT002) | Lider, geliştirici |
 | Tahir Taş | [@rumeyus](https://github.com/rumeyus) | Analist, geliştirici |
 | Nilay Sezin Yalçın | [@nilaysezinyalcin-collab](https://github.com/nilaysezinyalcin-collab) | Test ve kalite, geliştirici |
-| Kamil Kurt | [@lilahoshi](https://github.com/lilahoshi) | Dokümantasyon ve sunum, geliştirici |
+| Leyla Kurt | [@lilahoshi](https://github.com/lilahoshi) | Dokümantasyon ve sunum, geliştirici |
 
 ## Lisans
 
