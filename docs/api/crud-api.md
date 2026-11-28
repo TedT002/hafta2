@@ -2,7 +2,7 @@
 
 | Alan | Değer |
 |---|---|
-| Belge sürümü | v1.0 |
+| Belge sürümü | v1.1 |
 | Hazırlayan | Geliştirici — Tarık Kılıç |
 | Tarih | 28.11.2026 |
 | İlgili görev | P2-09 (#9) — Veritabanı erişimi ve temel CRUD geliştir |
@@ -58,14 +58,17 @@ hafta2/
 └── apps/
     └── api/
         ├── package.json
-        ├── tsconfig.json           extends ../../tsconfig.base.json
+        ├── tsconfig.json           extends ../../tsconfig.base.json (tip denetimi, testler dahil)
+        ├── tsconfig.build.json     derleme: src → dist
         ├── vitest.config.ts
         ├── src/
         │   ├── app.ts              Express uygulama fabrikası (listen etmez)
         │   ├── server.ts           listen + graceful shutdown
         │   ├── health.routes.ts    GET /api/v1/health
         │   ├── config/
-        │   │   └── env.ts          zod ile ortam değişkeni doğrulama
+        │   │   ├── env.ts          zod ile ortam değişkeni doğrulama
+        │   │   ├── logger.ts       pino; hassas alan maskeleme (redact)
+        │   │   └── zod.ts          zod için Türkçe genel hata mesajları
         │   ├── db/
         │   │   ├── pool.ts         tek Pool, tip ayarları
         │   │   ├── query.ts        query<T>, queryOne<T>, withTransaction
@@ -74,10 +77,12 @@ hafta2/
         │   │   ├── app-error.ts    AppError sınıfı
         │   │   ├── pg-error-map.ts PostgreSQL hatası → AppError eşlemesi
         │   │   └── messages.ts     Türkçe alan, kısıt ve İK mesaj sözlüğü
+        │   ├── validation/
+        │   │   └── ortak.ts        modüllerin ortak zod yardımcıları (sayfalama, tarih, metin)
         │   ├── middleware/
         │   │   ├── validate.ts     zod gövde/sorgu doğrulama, id parametresi
         │   │   ├── authorize.ts    rol kuralı kancası (bu görevde yer tutucu)
-        │   │   ├── request-id.ts   X-Request-Id üretme/iletme
+        │   │   ├── request-id.ts   sunucu tarafında X-Request-Id üretimi
         │   │   ├── error-handler.ts
         │   │   └── not-found.ts
         │   └── modules/
@@ -140,7 +145,7 @@ insertFirma(db, { kullanici_id, ad, sehir, web_sitesi, aciklama }): { firma_id: 
 updateFirmaProfil(db, id, patch: FirmaProfilPatch): boolean                          // SET listesi whitelist'ten
 lockFirma(db, id): { firma_id; kullanici_id; aktif_mi } | null                       // FOR UPDATE
 setKullaniciAktif(db, kullanici_id, aktif: boolean): void
-pasifleştirPozisyonlar(db, firma_id): number[]                                        // dönen: pozisyon_id'ler
+pasiflestirPozisyonlar(db, firma_id): number[]                                        // dönen: pozisyon_id'ler
 reddetBeklemedeBasvurular(db, firma_id): number                                       // etkilenen satır sayısı
 listSektorler(db): SektorRow[]
 
@@ -314,7 +319,7 @@ Bu görevde 401 ve 403 kullanılmaz; kodları yetkilendirme görevi için ayrıl
   "durum": "planlandi",
   "baslangic_tarihi": "2027-02-01",
   "bitis_tarihi": null,
-  "basvuru": { "basvuru_id": 9, "karar_tarihi": "2026-11-28T10:15:00+03:00" },
+  "basvuru": { "basvuru_id": 9, "karar_tarihi": "2026-11-28T07:15:00.000Z" },
   "ogrenci": { "ogrenci_id": 4, "ad": "Elif", "soyad": "Yılmaz", "ogrenci_no": "2021001" },
   "pozisyon": { "pozisyon_id": 2, "baslik": "Backend Stajyeri" },
   "firma": { "firma_id": 1, "ad": "Örnek Yazılım A.Ş." }
@@ -430,7 +435,7 @@ Firma fiziksel olarak silinmez (NFR-06). Bu uç nokta pasifleştirir. Tümü **t
 1. `lockFirma` (`FOR UPDATE`). Firma yoksa 404.
 2. Firmanın hesabı zaten pasifse işlem yapılmaz; 200 döner ve `etkilenen` değerleri 0'dır (idempotent).
 3. `setKullaniciAktif(kullanici_id, false)` (İK-35).
-4. `pasifleştirPozisyonlar(firma_id)`: firmanın aktif pozisyonları `aktif_mi = FALSE` yapılır (İK-49, İK-48). Dönen pozisyon sayısı `pozisyon_pasiflesen`.
+4. `pasiflestirPozisyonlar(firma_id)`: firmanın aktif pozisyonları `aktif_mi = FALSE` yapılır (İK-49, İK-48). Dönen pozisyon sayısı `pozisyon_pasiflesen`.
 5. `reddetBeklemedeBasvurular(firma_id)`: firmanın **tüm** pozisyonlarındaki `beklemede` başvurular `ret` olur; `karar_tarihi = now()`, `karar_aciklama = 'Pozisyon kapatıldı'` (İK-48). Dönen sayı `basvuru_reddedilen`.
    - Kapsam notu: Adım 5 yalnızca adım 4'te pasifleşenleri değil, firmanın tüm `beklemede` başvurularını kapsar. Önceden pasif olan pozisyonlarda `beklemede` başvuru kalmaması beklenir (İK-18 ve İK-48); bu sorgu bu varsayıma dayanmadan tutarlılığı sağlar.
 6. Commit. Yanıt `FirmaDTO` ve `etkilenen` ile döner.
@@ -764,8 +769,9 @@ Trigger'lar `RAISE EXCEPTION` ile `check_violation` (23514) üretir ancak `const
 | Uç nokta | Kural adı | Gerçek kural (yetkilendirme görevi) |
 |---|---|---|
 | firma profil PATCH, aktiflestir, DELETE | `FIRMA_SAHIBI_VEYA_KOORDINATOR` | Firma kendi kaydı; koordinatör her firmayı |
-| sektör okuma, yetkinlik okuma | `OTURUM_GEREKLI` | Giriş yapmış kullanıcı |
-| yetkinlik yazma, kategori | `KOORDINATOR` | İK-15 |
+| firma kaydı (POST /firmalar) | `HERKESE_ACIK` | Kayıt formu (İK-30) |
+| firma okuma, sektör okuma, yetkinlik ve kategori okuma | `OTURUM_GEREKLI` | Giriş yapmış kullanıcı |
+| yetkinlik yazma | `KOORDINATOR` | İK-15 |
 | staj POST (kabul) | `FIRMA_SAHIBI` | İK-20, FR-21 |
 | staj PATCH | `FIRMA_SAHIBI` | İK-25, AC-18.4 |
 | staj GET | `OTURUM_GEREKLI` (kapsam filtresi rol bazlı) | FR-02, FR-23 |
@@ -787,7 +793,7 @@ Trigger'lar `RAISE EXCEPTION` ile `check_violation` (23514) üretir ancak `const
 
 ### 6.7 Log ve izleme
 
-- İstek kimliği: her istek için `X-Request-Id` (gelen başlık korunur, yoksa üretilir) ve yanıt başlığına yazılır.
+- İstek kimliği: sunucu her istek için kendi `X-Request-Id` değerini (UUID) üretir ve yanıt başlığına yazar. İstemcinin gönderdiği değer yansıtılmaz; doğrulanıp yalnızca log'da `istemciIstekId` alanında tutulur (log korelasyonunun taklit edilmesini önler).
 - Log formatı: JSON (`pino`). Alanlar: `zaman`, `seviye`, `istekId`, `metot`, `yol`, `durum`, `sureMs`, `hataKodu`, `sqlstate`, `constraint`. Parametre ve gövde yazılmaz.
 - 5xx hatalarında tam hata nesnesi (`stack` dahil) yalnızca log'a yazılır. 4xx hataları `info` seviyesinde kod ile kaydedilir.
 
@@ -804,7 +810,8 @@ Doğrulama `src/config/env.ts` içinde zod ile yapılır. Doğrulama hatasında 
 | `DATABASE_URL` | evet | — | `postgresql://` ile başlamalı |
 | `TEST_DATABASE_URL` | yalnızca `npm test` için | — | `postgresql://` ile başlamalı; veri tabanı adı `_test` ile bitmeli (aksi halde test başlamaz, bkz. 8.4) |
 | `PORT` | hayır | 3000 | 1..65535 |
-| `NODE_ENV` | hayır | `development` | `development` \| `test` \| `production` |
+| `HOST` | hayır | `127.0.0.1` | Dinlenecek arayüz. Konteyner içinde `0.0.0.0` verilir |
+| `NODE_ENV` | hayır | `development` | `development` \| `test` \| `production`. Kimlik doğrulama uygulanana kadar `production` değeriyle uygulama başlamaz (fail-closed) |
 | `CORS_ORIGIN` | hayır | boş (CORS kapalı) | virgülle ayrılmış tam origin listesi; her biri `http(s)://` ile başlar |
 | `BCRYPT_ROUNDS` | hayır | 12 | 10..14 |
 | `LOG_LEVEL` | hayır | `info` | `fatal` \| `error` \| `warn` \| `info` \| `debug` \| `trace` \| `silent` |
@@ -818,6 +825,8 @@ Doğrulama `src/config/env.ts` içinde zod ile yapılır. Doğrulama hatasında 
 ```
 # --- API (apps/api) ---
 PORT=3000
+# Yerelde yalnızca bu makineden erişim; konteyner içinde 0.0.0.0
+HOST=127.0.0.1
 NODE_ENV=development
 # Virgülle ayrılmış tam origin listesi; web arayüzünün adresi
 CORS_ORIGIN=http://localhost:5173
@@ -836,7 +845,9 @@ TEST_DATABASE_URL=postgresql://staj_admin:buraya_guclu_bir_sifre_yazin@localhost
 |---|---|
 | `npm install` (kök) | Tüm workspace'ler |
 | `npm run dev -w apps/api` | Geliştirme sunucusu (`tsx watch`) |
-| `npm run build -w apps/api` | `tsc --noEmit` ve derleme |
+| `npm run typecheck -w apps/api` | `tsc --noEmit` (testler dahil tip denetimi) |
+| `npm run build -w apps/api` | Tip denetimi + `tsconfig.build.json` ile `apps/api/dist/` derlemesi |
+| `npm start -w apps/api` | `node dist/server.js` (derlenmiş sürüm) |
 | `npm run lint` (kök) | ESLint |
 | `npm run format:check` (kök) | Prettier |
 | `npm test -w apps/api` | Birim + entegrasyon, tek komut (8.5) |
@@ -987,6 +998,10 @@ Her madde test ile veya bağımsız denetimle (kod incelemesi) işaretlenir.
 | Test veri tabanı sıfırlama | Temiz veri tabanı + TRUNCATE; `_test` güvenlik kapısı | Servislerin kendi transaction'ı var |
 | Yetkilendirme kancası | Yer tutucu middleware, kural adları tanımlı | Kapsam dışı; takılma noktası zorunlu |
 | `LOG_LEVEL` ortam değişkeni | Eklendi | Log seviyesinin ortamdan ayarlanması |
+| `HOST` ortam değişkeni, varsayılan `127.0.0.1` | Eklendi | Kimliksiz API'nin yerel ağa açılmaması |
+| `NODE_ENV=production` ile başlatma engeli | Eklendi | Yetkilendirme gelmeden üretime çıkışı teknik olarak önler |
+| Zaman damgası biçimi | ISO 8601, UTC (`...Z`) | Saat dilimi istemcide gösterim sırasında uygulanır |
+| `HERKESE_ACIK` kural adı | Eklendi | Firma kaydı kimliksiz yapılır (İK-30) |
 
 ### 10.3 Açık riskler
 
