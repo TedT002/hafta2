@@ -1,0 +1,260 @@
+// Staj ve Sektör Yetkinlik Haritası — ER diyagramı v1
+// Kaynak: docs/06-veri-sozlugu.md — tipler sql/schema_taslak.sql ile doğrulanmıştır
+// Kullanım: https://dbdiagram.io → yeni diyagram → bu dosyanın içeriğini yapıştırın.
+// Hazırlayan: Tahir TAŞ
+
+Project staj_yetkinlik_haritasi {
+  database_type: 'PostgreSQL'
+  Note: 'Staj ve Sektör Yetkinlik Haritası (Proje 2). CHECK kısıtları her tablonun notunda belirtilmiştir.'
+}
+
+// ---------------------------------------------------------------
+// Hesaplar ve roller
+// ---------------------------------------------------------------
+
+Table kullanici {
+  kullanici_id integer [pk, increment]
+  kullanici_adi varchar(50) [not null, note: 'UNIQUE (lower(kullanici_adi))']
+  eposta varchar(255) [not null, note: 'UNIQUE (lower(eposta))']
+  sifre_hash varchar(255) [not null, note: 'bcrypt/argon2']
+  rol varchar(12) [not null, note: "CHECK IN ('ogrenci','koordinator','firma')"]
+  aktif_mi boolean [not null, default: true]
+  sifre_degistirilmeli boolean [not null, default: false, note: 'Geçici şifreyle oluşturulan hesapta TRUE']
+  olusturma_tarihi timestamptz [not null, default: `now()`]
+}
+
+Table koordinator {
+  koordinator_id smallint [pk, increment]
+  kullanici_id integer [not null, unique]
+  ad varchar(50) [not null]
+  soyad varchar(50) [not null]
+  unvan varchar(50)
+  bolum varchar(100) [not null]
+}
+
+Table ogrenci {
+  ogrenci_id integer [pk, increment]
+  kullanici_id integer [not null, unique]
+  koordinator_id smallint [not null]
+  ogrenci_no varchar(20) [not null, unique]
+  ad varchar(50) [not null]
+  soyad varchar(50) [not null]
+  bolum varchar(100) [not null]
+  sinif smallint [not null, note: 'CHECK BETWEEN 1 AND 4']
+  hakkimda text [note: 'CHECK char_length <= 2000']
+  cv_dosya_yolu varchar(255)
+}
+
+// ---------------------------------------------------------------
+// Sektör, firma ve sözlükler
+// ---------------------------------------------------------------
+
+Table sektor {
+  sektor_id smallint [pk, increment]
+  ad varchar(100) [not null, unique]
+  aciklama text
+}
+
+Table firma {
+  firma_id integer [pk, increment]
+  kullanici_id integer [not null, unique]
+  sektor_id smallint [note: 'NULL: firma sektörünü henüz seçmedi; pozisyon açamaz']
+  ad varchar(150) [not null, unique]
+  sehir varchar(50)
+  web_sitesi varchar(255)
+  aciklama text
+}
+
+Table yetkinlik_kategori {
+  kategori_id smallint [pk, increment]
+  ad varchar(50) [not null, unique]
+}
+
+Table yetkinlik {
+  yetkinlik_id smallint [pk, increment]
+  kategori_id smallint [not null]
+  ad varchar(100) [not null, unique]
+  aciklama text
+}
+
+Table yetkinlik_talebi {
+  talep_id integer [pk, increment]
+  firma_id integer [not null]
+  onerilen_ad varchar(100) [not null]
+  kategori_id smallint [not null]
+  aciklama text
+  talep_tarihi timestamptz [not null, default: `now()`]
+  durum varchar(10) [not null, default: 'beklemede', note: "CHECK IN ('beklemede','onaylandi','reddedildi')"]
+  karar_veren_koordinator_id smallint
+  karar_tarihi timestamptz
+  karar_aciklama text
+  olusturulan_yetkinlik_id smallint [unique]
+
+  Note: '''
+  CHECK: beklemede ise karar alanları boş; değilse karar_veren_koordinator_id ve karar_tarihi dolu
+  CHECK: (durum = 'onaylandi') = (olusturulan_yetkinlik_id IS NOT NULL)
+  CHECK: durum <> 'reddedildi' OR karar_aciklama IS NOT NULL
+  '''
+}
+
+Table sektor_talebi {
+  talep_id integer [pk, increment]
+  firma_id integer [not null]
+  onerilen_ad varchar(100) [not null]
+  aciklama text
+  talep_tarihi timestamptz [not null, default: `now()`]
+  durum varchar(10) [not null, default: 'beklemede', note: "CHECK IN ('beklemede','onaylandi','reddedildi')"]
+  karar_veren_koordinator_id smallint
+  karar_tarihi timestamptz
+  karar_aciklama text
+  olusturulan_sektor_id smallint [unique]
+
+  Note: '''
+  CHECK kısıtları yetkinlik_talebi ile aynı (olusturulan_sektor_id ile)
+  Onayda talep eden firmanın sektörü boşsa bu sektör atanır (uygulama, tek işlem)
+  '''
+}
+
+Table seviye {
+  seviye_id smallint [pk, note: 'CHECK BETWEEN 1 AND 3; 1 Başlangıç, 2 Orta, 3 İleri']
+  ad varchar(20) [not null, unique]
+  tanim text [not null]
+}
+
+// ---------------------------------------------------------------
+// Pozisyon ve yetkinlik ilişkileri
+// ---------------------------------------------------------------
+
+Table onay_duzeyi {
+  onay_duzeyi_id smallint [pk, note: 'CHECK BETWEEN 1 AND 3; 1 Beyan, 2 Koordinatör onaylı, 3 Firma onaylı']
+  ad varchar(20) [not null, unique]
+}
+
+Table pozisyon {
+  pozisyon_id integer [pk, increment]
+  firma_id integer [not null]
+  baslik varchar(150) [not null]
+  aciklama text
+  pozisyon_turu varchar(15) [not null, note: "CHECK IN ('staj','giris_seviyesi')"]
+  calisma_sekli varchar(10) [not null, note: "CHECK IN ('yerinde','uzaktan','hibrit')"]
+  sehir varchar(50)
+  aktif_mi boolean [not null, default: true]
+  olusturma_tarihi timestamptz [not null, default: `now()`]
+
+  indexes {
+    (firma_id, baslik) [unique]
+  }
+}
+
+Table pozisyon_yetkinlik {
+  pozisyon_id integer [not null]
+  yetkinlik_id smallint [not null]
+  min_seviye_id smallint [not null]
+  min_onay_duzeyi_id smallint [not null, default: 1]
+  onem varchar(8) [not null, default: 'zorunlu', note: "CHECK IN ('zorunlu','tercih')"]
+
+  indexes {
+    (pozisyon_id, yetkinlik_id) [pk]
+  }
+  Note: 'M:N — pozisyon ↔ yetkinlik'
+}
+
+Table ogrenci_yetkinlik {
+  ogrenci_yetkinlik_id integer [pk, increment]
+  ogrenci_id integer [not null]
+  yetkinlik_id smallint [not null]
+  seviye_id smallint [not null]
+  kanit text
+  eklenme_tarihi timestamptz [not null, default: `now()`]
+  koordinator_durum varchar(10) [not null, default: 'beyan', note: "CHECK IN ('beyan','bekliyor','onaylandi','reddedildi')"]
+  koordinator_karar_tarihi timestamptz
+  koordinator_aciklama text
+  firma_durum varchar(10) [not null, default: 'yok', note: "CHECK IN ('yok','onaylandi','reddedildi')"]
+  onaylayan_firma_id integer
+  firma_karar_tarihi timestamptz
+  firma_aciklama text
+
+  indexes {
+    (ogrenci_id, yetkinlik_id, seviye_id) [unique]
+  }
+  Note: '''
+  M:N — öğrenci ↔ yetkinlik (her seviye ayrı kayıt)
+  CHECK: (koordinator_durum IN ('onaylandi','reddedildi')) = (koordinator_karar_tarihi IS NOT NULL)
+  CHECK: firma_durum = 'yok' ise onaylayan_firma_id ve firma_karar_tarihi boş; değilse ikisi de dolu
+  CHECK: koordinator_durum <> 'reddedildi' OR koordinator_aciklama IS NOT NULL
+  CHECK: firma_durum <> 'reddedildi' OR firma_aciklama IS NOT NULL
+  '''
+}
+
+// ---------------------------------------------------------------
+// Başvuru ve staj
+// ---------------------------------------------------------------
+
+Table basvuru {
+  basvuru_id integer [pk, increment]
+  ogrenci_id integer [not null]
+  pozisyon_id integer [not null]
+  basvuru_tarihi timestamptz [not null, default: `now()`]
+  durum varchar(12) [not null, default: 'beklemede', note: "CHECK IN ('beklemede','kabul','ret','geri_cekildi')"]
+  karar_tarihi timestamptz
+  karar_aciklama text
+
+  Note: '''
+  M:N — öğrenci ↔ pozisyon
+  Kısmi UNIQUE indeks: (ogrenci_id, pozisyon_id) WHERE durum IN ('beklemede','kabul')
+  (ret / geri çekme sonrası yeniden başvuru yapılabilir; DBML kısmi indeksi desteklemediği için not olarak yazılmıştır)
+  CHECK: (durum IN ('kabul','ret')) = (karar_tarihi IS NOT NULL)
+  '''
+}
+
+Table staj {
+  staj_id integer [pk, increment]
+  basvuru_id integer [not null, unique]
+  baslangic_tarihi date [not null]
+  bitis_tarihi date [note: 'CHECK bitis_tarihi IS NULL OR bitis_tarihi >= baslangic_tarihi']
+  durum varchar(12) [not null, default: 'planlandi', note: "CHECK IN ('planlandi','devam_ediyor','tamamlandi','iptal')"]
+
+  Note: 'Öğrenci, pozisyon ve firma başvuru üzerinden türetilir (3NF).'
+}
+
+// ---------------------------------------------------------------
+// İlişkiler  (-  bire bir, >  çoka bir)
+// ---------------------------------------------------------------
+
+Ref: koordinator.kullanici_id - kullanici.kullanici_id [delete: restrict]
+Ref: ogrenci.kullanici_id - kullanici.kullanici_id [delete: restrict]
+Ref: firma.kullanici_id - kullanici.kullanici_id [delete: restrict]
+
+Ref: ogrenci.koordinator_id > koordinator.koordinator_id [delete: restrict]
+Ref: firma.sektor_id > sektor.sektor_id [delete: restrict]
+Ref: pozisyon.firma_id > firma.firma_id [delete: restrict]
+Ref: yetkinlik.kategori_id > yetkinlik_kategori.kategori_id [delete: restrict]
+
+Ref: yetkinlik_talebi.firma_id > firma.firma_id [delete: restrict]
+Ref: yetkinlik_talebi.kategori_id > yetkinlik_kategori.kategori_id [delete: restrict]
+Ref: yetkinlik_talebi.karar_veren_koordinator_id > koordinator.koordinator_id [delete: restrict]
+Ref: yetkinlik_talebi.olusturulan_yetkinlik_id - yetkinlik.yetkinlik_id [delete: restrict]
+
+Ref: sektor_talebi.firma_id > firma.firma_id [delete: restrict]
+Ref: sektor_talebi.karar_veren_koordinator_id > koordinator.koordinator_id [delete: restrict]
+Ref: sektor_talebi.olusturulan_sektor_id - sektor.sektor_id [delete: restrict]
+
+Ref: pozisyon_yetkinlik.pozisyon_id > pozisyon.pozisyon_id [delete: cascade]
+Ref: pozisyon_yetkinlik.yetkinlik_id > yetkinlik.yetkinlik_id [delete: restrict]
+Ref: pozisyon_yetkinlik.min_seviye_id > seviye.seviye_id [delete: restrict]
+Ref: pozisyon_yetkinlik.min_onay_duzeyi_id > onay_duzeyi.onay_duzeyi_id [delete: restrict]
+
+Ref: ogrenci_yetkinlik.ogrenci_id > ogrenci.ogrenci_id [delete: cascade]
+Ref: ogrenci_yetkinlik.yetkinlik_id > yetkinlik.yetkinlik_id [delete: restrict]
+Ref: ogrenci_yetkinlik.seviye_id > seviye.seviye_id [delete: restrict]
+Ref: ogrenci_yetkinlik.onaylayan_firma_id > firma.firma_id [delete: restrict]
+
+Ref: basvuru.ogrenci_id > ogrenci.ogrenci_id [delete: restrict]
+Ref: basvuru.pozisyon_id > pozisyon.pozisyon_id [delete: restrict]
+Ref: staj.basvuru_id - basvuru.basvuru_id [delete: restrict]
+
+// ---------------------------------------------------------------
+// FK indeksleri (PostgreSQL FK için indeksi otomatik oluşturmaz)
+// ogrenci(koordinator_id), firma(sektor_id), pozisyon_yetkinlik(yetkinlik_id),
+// ogrenci_yetkinlik(yetkinlik_id), basvuru(ogrenci_id), basvuru(pozisyon_id)
+// ---------------------------------------------------------------
