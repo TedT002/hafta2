@@ -1,5 +1,5 @@
 // Staj ve Sektör Yetkinlik Haritası — ER diyagramı v1
-// Kaynak: docs/06-veri-sozlugu.md — tipler sql/schema_taslak.sql ile doğrulanmıştır
+// Kaynak: docs/06-veri-sozlugu.md — tipler db/schema.sql ile doğrulanmıştır
 // Kullanım: https://dbdiagram.io → yeni diyagram → bu dosyanın içeriğini yapıştırın.
 // Hazırlayan: Tahir TAŞ
 
