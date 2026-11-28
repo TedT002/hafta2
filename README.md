@@ -122,8 +122,9 @@ Alanlar, tipler ve anahtarlar için tam diyagram: [docs/er-diyagrami.md](docs/er
 | Veri tabanı | PostgreSQL 16 | İlişkisel model, kısıtlar, PL/pgSQL trigger'lar, kısmi ve ifade indeksleri. Şema `db/schema.sql`, örnek veri `db/seed.sql`. | Kullanımda |
 | Yerel ortam | Docker Compose | Tek komutla PostgreSQL kurulumu. İlk açılışta şema ve seed otomatik yüklenir; sağlık kontrolü yapılır. | Kullanımda |
 | Şifre özeti | pgcrypto (bcrypt) | Seed'deki demo hesapların şifreleri bcrypt ile özetlenir. Uygulama da bcrypt kullanır (NFR-01). | Kullanımda |
-| Backend | Node.js, TypeScript, Express 5 | REST API ve sunucu tarafı yetkilendirme. | Hafta 2'de başlıyor |
-| Veri erişimi | node-postgres (pg), ham SQL | Yalnızca parametreli sorgular (`$1`, `$2`). ORM kullanılmaz; sorgular ve trigger/kısıtlar açıkça görünür kalır (NFR-02). | Hafta 2'de başlıyor |
+| Backend | Node.js 24, TypeScript, Express 5 | `/api/v1` altında REST API; katmanlı yapı (route, service, repository), zod ile istek doğrulama, Türkçe alan bazlı hata modeli, pino ile yapılandırılmış log. | Kullanımda |
+| Veri erişimi | node-postgres (pg), ham SQL | Yalnızca parametreli sorgular (`$1`, `$2`). ORM kullanılmaz; sorgular ve trigger/kısıtlar açıkça görünür kalır (NFR-02). Çok tablolu işlemler tek transaction içinde (NFR-05). | Kullanımda |
+| Test | Vitest, Supertest | Birim testleri ve gerçek PostgreSQL'e karşı API entegrasyon testleri; her çalıştırmada ayrı `_test` veri tabanı sıfırdan kurulur. | Kullanımda |
 | Frontend | React, Vite, TypeScript | Rol bazlı ekranlar, filtreleme ve raporlar. | Planlandı |
 
 Ham SQL tercih edilmesinin nedeni, JOIN sorgularının değerlendirmede ve bakımda açıkça açıklanabilmesi ve trigger ile CHECK kısıtlarının ORM modellerinde tam olarak temsil edilememesidir. TypeScript, API istek ve yanıt sözleşmelerini ile yetkinlik seviyesi, onay düzeyi gibi sabit değer kümelerini derleme zamanında denetlemek için seçilmiştir.
@@ -133,6 +134,7 @@ Ham SQL tercih edilmesinin nedeni, JOIN sorgularının değerlendirmede ve bakı
 ### Önkoşullar
 
 - Docker ve Docker Compose v2 (`docker compose` komutu)
+- Node.js 24 ve npm
 - Git
 
 ### Adımlar
@@ -175,7 +177,40 @@ docker compose up -d
 
 `-v` seçeneği veri birimini (volume) siler ve tüm verileri kaldırır. Şema ve seed betikleri yalnızca veri dizini boşken çalıştığı için değişikliklerin uygulanması bu sıfırlamayı gerektirir.
 
-Uygulama (backend ve frontend) kurulum adımları ilgili haftada eklenecektir.
+### API
+
+Veri tabanı çalışırken:
+
+```bash
+npm install
+npm run dev -w apps/api
+```
+
+API `http://127.0.0.1:3000/api/v1` adresinde açılır; `GET /api/v1/health` veri tabanı bağlantısını da denetler. Geliştirme sunucusu ayarları kök dizindeki `.env` dosyasından okur. Uç noktaların sözleşmesi: [docs/api/crud-api.md](docs/api/crud-api.md).
+
+Derlenmiş sürüm:
+
+```bash
+npm run build -w apps/api
+npm start -w apps/api
+```
+
+`npm start` `.env` dosyasını okumaz; değişkenler ortamdan verilmelidir. Kimlik doğrulama henüz uygulanmadığı için API `NODE_ENV=production` ile başlamaz ve varsayılan olarak yalnızca `127.0.0.1` adresini dinler.
+
+### Testler
+
+```bash
+npm test -w apps/api
+```
+
+Testler `.env` içindeki `TEST_DATABASE_URL` ile çalışır; veri tabanı adı `_test` ile bitmek zorundadır. Test veri tabanı her çalıştırmada aynı PostgreSQL sunucusunda sıfırdan oluşturulur, geliştirme verisine dokunulmaz. Kod kalitesi denetimleri:
+
+```bash
+npm run lint
+npm run format:check
+```
+
+Frontend kurulum adımları ilgili haftada eklenecektir.
 
 ### Sık karşılaşılan durumlar
 
@@ -207,6 +242,10 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 .
 ├── .github/
 │   └── pull_request_template.md   Pull request şablonu
+├── apps/
+│   └── api/                       REST API (Express 5, TypeScript)
+│       ├── src/                   route, service, repository katmanları; yapılandırma, hata modeli
+│       └── test/                  birim ve entegrasyon testleri
 ├── db/
 │   ├── schema.sql                 PostgreSQL şeması (tablolar, kısıtlar, trigger'lar, indeksler)
 │   └── seed.sql                   Sentetik demo verisi
@@ -224,10 +263,11 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 ├── .env.example                   Ortam değişkenleri örneği
 ├── .gitignore
 ├── docker-compose.yml             PostgreSQL servisi
+├── package.json                   npm workspaces kökü; lint, format, test komutları
 └── README.md
 ```
 
-`apps/api` ve `apps/web` dizinleri Hafta 2–3'te eklenecektir.
+`apps/web` (frontend) dizini Hafta 3'te eklenecektir.
 
 ## Belgeler
 
@@ -245,6 +285,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/ders/teknik-dokuman.md](docs/ders/teknik-dokuman.md) | Resmî teknik proje dokümanı |
 | [docs/ders/eylem-plani.md](docs/ders/eylem-plani.md) | 4 haftalık eylem planı ve görev tanımları |
 | [docs/ders/degerlendirme-ve-formlar.md](docs/ders/degerlendirme-ve-formlar.md) | Puanlama rubriği, teslim kontrol listesi, akran değerlendirme formu |
+| [docs/api/crud-api.md](docs/api/crud-api.md) | CRUD API sözleşmesi: uç noktalar, hata modeli, güvenlik, test stratejisi (P2-09) |
 
 ## Geliştirme süreci
 

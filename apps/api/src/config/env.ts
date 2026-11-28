@@ -1,0 +1,126 @@
+import { z } from 'zod';
+
+// Ortam değişkenlerinin tek kaynağı (sözleşme 7.1). Doğrulama hatasında
+// yalnızca EKSİK veya GEÇERSİZ anahtar adları raporlanır; değerler asla
+// mesaja veya log'a yazılmaz (bağlantı dizesinde parola bulunabilir).
+
+export type LogSeviyesi = 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
+
+export interface UygulamaAyarlari {
+  databaseUrl: string;
+  port: number;
+  host: string;
+  nodeEnv: 'development' | 'test' | 'production';
+  corsOrigins: string[];
+  bcryptRounds: number;
+  logLevel: LogSeviyesi;
+}
+
+export interface TestAyarlari {
+  testDatabaseUrl: string;
+}
+
+export class KonfigurasyonHatasi extends Error {
+  readonly anahtarlar: string[];
+
+  constructor(anahtarlar: string[]) {
+    super(`Ortam değişkenleri eksik veya geçersiz: ${anahtarlar.join(', ')}`);
+    this.name = 'KonfigurasyonHatasi';
+    this.anahtarlar = anahtarlar;
+  }
+}
+
+type Ortam = Readonly<Record<string, string | undefined>>;
+
+function postgresUrlMi(deger: string): boolean {
+  try {
+    const url = new URL(deger);
+    return url.protocol === 'postgresql:';
+  } catch {
+    return false;
+  }
+}
+
+// Test veri tabanı adının _test ile bitmesi, geliştirme veri tabanının
+// yanlışlıkla sıfırlanmasını önleyen güvenlik kapısıdır (sözleşme 8.4).
+function testVeritabaniMi(deger: string): boolean {
+  if (!postgresUrlMi(deger)) return false;
+  const veritabaniAdi = new URL(deger).pathname.replace(/^\//, '');
+  return veritabaniAdi.endsWith('_test');
+}
+
+function origindenGecerliMi(deger: string): boolean {
+  try {
+    const url = new URL(deger);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === deger;
+  } catch {
+    return false;
+  }
+}
+
+const postgresUrlSemasi = z.string().min(1).refine(postgresUrlMi);
+
+const tamSayiDizgisi = (min: number, max: number) =>
+  z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(min).max(max));
+
+// CORS_ORIGIN: virgülle ayrılmış tam origin listesi. Path, sorgu veya sondaki
+// eğik çizgi içeren değerler reddedilir; böylece eşleşme tam origin üzerinden olur.
+const corsOriginSemasi = z
+  .string()
+  .transform((metin) =>
+    metin
+      .split(',')
+      .map((parca) => parca.trim())
+      .filter((parca) => parca.length > 0),
+  )
+  .refine((liste) => liste.every(origindenGecerliMi), {
+    error: 'CORS_ORIGIN tam origin listesi olmalıdır',
+  });
+
+const uygulamaSemasi = z.object({
+  DATABASE_URL: postgresUrlSemasi,
+  PORT: tamSayiDizgisi(1, 65535).optional(),
+  // Varsayılan yalnızca yerel makine. Konteyner içinde 0.0.0.0 gerekir (bkz. .env.example).
+  HOST: z.string().trim().min(1).max(255).optional(),
+  NODE_ENV: z.enum(['development', 'test', 'production']).optional(),
+  CORS_ORIGIN: corsOriginSemasi.optional(),
+  BCRYPT_ROUNDS: tamSayiDizgisi(10, 14).optional(),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+});
+
+const testSemasi = z.object({
+  TEST_DATABASE_URL: postgresUrlSemasi.refine(testVeritabaniMi),
+});
+
+// Zod hata yollarından yalnızca anahtar adlarını çıkarır; değer okunmaz.
+function anahtarlariTopla(hata: z.ZodError): string[] {
+  const anahtarlar = hata.issues.map((sorun) => String(sorun.path[0] ?? 'BILINMEYEN'));
+  return [...new Set(anahtarlar)];
+}
+
+// Uygulama ayarları. TEST_DATABASE_URL bu fonksiyonda doğrulanmaz.
+export function loadConfig(ortam: Ortam = process.env): UygulamaAyarlari {
+  const sonuc = uygulamaSemasi.safeParse(ortam);
+  if (!sonuc.success) {
+    throw new KonfigurasyonHatasi(anahtarlariTopla(sonuc.error));
+  }
+  const veri = sonuc.data;
+  return {
+    databaseUrl: veri.DATABASE_URL,
+    port: veri.PORT ?? 3000,
+    host: veri.HOST ?? '127.0.0.1',
+    nodeEnv: veri.NODE_ENV ?? 'development',
+    corsOrigins: veri.CORS_ORIGIN ?? [],
+    bcryptRounds: veri.BCRYPT_ROUNDS ?? 12,
+    logLevel: veri.LOG_LEVEL ?? 'info',
+  };
+}
+
+// Test ayarları: npm test için TEST_DATABASE_URL zorunludur ve _test ile bitmelidir.
+export function loadTestConfig(ortam: Ortam = process.env): TestAyarlari {
+  const sonuc = testSemasi.safeParse(ortam);
+  if (!sonuc.success) {
+    throw new KonfigurasyonHatasi(anahtarlariTopla(sonuc.error));
+  }
+  return { testDatabaseUrl: sonuc.data.TEST_DATABASE_URL };
+}
