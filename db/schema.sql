@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Staj ve Sektör Yetkinlik Haritası — İlişkisel şema
 -- Hedef     : PostgreSQL 16
--- Kaynak    : docs/06-veri-sozlugu.md (v0.6) — tablo/alan adları, tipler, kısıtlar
+-- Kaynak    : docs/06-veri-sozlugu.md (v0.8) — tablo/alan adları, tipler, kısıtlar
 -- Çalıştırma: Boş bir veri tabanında tek seferde:
 --               psql -v ON_ERROR_STOP=1 -d <db> -f db/schema.sql
 -- =============================================================================
@@ -251,7 +251,10 @@ CREATE TABLE yetkinlik_talebi (
     ),
     -- Onaylanan talep bir yetkinliğe bağlı olmalı; diğerleri bağlanamaz (İK-17)
     CONSTRAINT ck_yetkinlik_talebi_olusturulan          CHECK ((durum = 'onaylandi') = (olusturulan_yetkinlik_id IS NOT NULL)),
-    CONSTRAINT ck_yetkinlik_talebi_ret_gerekcesi        CHECK (durum <> 'reddedildi' OR karar_aciklama IS NOT NULL),
+    -- Ret gerekçesi zorunlu (İK-17). COALESCE(btrim(...)) boş ve yalnızca
+    -- boşluktan oluşan metni de reddeder. "OR btrim(x) <> ''" yazılsaydı
+    -- gerekçe NULL iken ifade NULL döner ve CHECK geçerdi.
+    CONSTRAINT ck_yetkinlik_talebi_ret_gerekcesi        CHECK (durum <> 'reddedildi' OR COALESCE(btrim(karar_aciklama), '') <> ''),
     CONSTRAINT fk_yetkinlik_talebi_firma                FOREIGN KEY (firma_id)
         REFERENCES firma (firma_id) ON DELETE RESTRICT,
     CONSTRAINT fk_yetkinlik_talebi_kategori             FOREIGN KEY (kategori_id)
@@ -287,7 +290,7 @@ CREATE TABLE sektor_talebi (
         (durum <> 'beklemede' AND karar_veren_koordinator_id IS NOT NULL AND karar_tarihi IS NOT NULL)
     ),
     CONSTRAINT ck_sektor_talebi_olusturulan        CHECK ((durum = 'onaylandi') = (olusturulan_sektor_id IS NOT NULL)),
-    CONSTRAINT ck_sektor_talebi_ret_gerekcesi      CHECK (durum <> 'reddedildi' OR karar_aciklama IS NOT NULL),
+    CONSTRAINT ck_sektor_talebi_ret_gerekcesi      CHECK (durum <> 'reddedildi' OR COALESCE(btrim(karar_aciklama), '') <> ''),
     CONSTRAINT fk_sektor_talebi_firma              FOREIGN KEY (firma_id)
         REFERENCES firma (firma_id) ON DELETE RESTRICT,
     CONSTRAINT fk_sektor_talebi_koordinator        FOREIGN KEY (karar_veren_koordinator_id)
@@ -385,9 +388,9 @@ CREATE TABLE ogrenci_yetkinlik (
         (firma_durum =  'yok' AND onaylayan_firma_id IS NULL     AND firma_karar_tarihi IS NULL) OR
         (firma_durum <> 'yok' AND onaylayan_firma_id IS NOT NULL AND firma_karar_tarihi IS NOT NULL)
     ),
-    -- İK-14: ret gerekçeleri zorunlu
-    CONSTRAINT ck_ogrenci_yetkinlik_koordinator_ret    CHECK (koordinator_durum <> 'reddedildi' OR koordinator_aciklama IS NOT NULL),
-    CONSTRAINT ck_ogrenci_yetkinlik_firma_ret          CHECK (firma_durum       <> 'reddedildi' OR firma_aciklama       IS NOT NULL),
+    -- İK-14: ret gerekçeleri zorunlu; boş veya yalnızca boşluk kabul edilmez
+    CONSTRAINT ck_ogrenci_yetkinlik_koordinator_ret    CHECK (koordinator_durum <> 'reddedildi' OR COALESCE(btrim(koordinator_aciklama), '') <> ''),
+    CONSTRAINT ck_ogrenci_yetkinlik_firma_ret          CHECK (firma_durum       <> 'reddedildi' OR COALESCE(btrim(firma_aciklama), '')       <> ''),
     -- CASCADE: öğrenci silinirse yetkinlik beyanlarının tek başına anlamı kalmaz
     CONSTRAINT fk_ogrenci_yetkinlik_ogrenci            FOREIGN KEY (ogrenci_id)
         REFERENCES ogrenci (ogrenci_id) ON DELETE CASCADE,
@@ -421,9 +424,10 @@ CREATE TABLE basvuru (
     karar_aciklama  TEXT,
 
     CONSTRAINT pk_basvuru               PRIMARY KEY (basvuru_id),
-    CONSTRAINT ck_basvuru_durum         CHECK (durum IN ('beklemede', 'kabul', 'ret', 'geri_cekildi')),
-    -- Firma kararı (kabul/ret) varsa karar tarihi dolu; beklemede/geri_cekildi iken boş
-    CONSTRAINT ck_basvuru_karar_tarihi  CHECK ((durum IN ('kabul', 'ret')) = (karar_tarihi IS NOT NULL)),
+    CONSTRAINT ck_basvuru_durum         CHECK (durum IN ('beklemede', 'kabul', 'ret', 'geri_cekildi', 'kapandi')),
+    -- Firma kararı (kabul/ret) varsa karar tarihi dolu; beklemede/geri_cekildi iken boş.
+    -- 'kapandi' kabulden geldiği için kabul kararının tarihi korunur (İK-51).
+    CONSTRAINT ck_basvuru_karar_tarihi  CHECK ((durum IN ('kabul', 'ret', 'kapandi')) = (karar_tarihi IS NOT NULL)),
     -- RESTRICT: başvuru geçmişi olan öğrenci/pozisyon silinmez, pasifleştirilir
     CONSTRAINT fk_basvuru_ogrenci       FOREIGN KEY (ogrenci_id)
         REFERENCES ogrenci (ogrenci_id) ON DELETE RESTRICT,
@@ -435,6 +439,8 @@ CREATE TABLE basvuru (
 -- (beklemede/kabul) başvuru. Düz UNIQUE (ogrenci_id, pozisyon_id) ret veya
 -- geri çekme sonrası yeniden başvuruyu da engellerdi; kısmi indeks yalnızca
 -- etkin satırları kapsar, kapanmış başvurular geçmiş olarak kalabilir.
+-- Stajı sonlanan (tamamlandi/iptal) başvuru 'kapandi' olur ve etkin
+-- sayılmaz (İK-51); öğrenci aynı pozisyona yeniden başvurabilir.
 CREATE UNIQUE INDEX uq_basvuru_etkin ON basvuru (ogrenci_id, pozisyon_id)
     WHERE durum IN ('beklemede', 'kabul');
 
@@ -444,8 +450,8 @@ CREATE INDEX ix_basvuru_ogrenci  ON basvuru (ogrenci_id);
 CREATE INDEX ix_basvuru_pozisyon ON basvuru (pozisyon_id);
 
 COMMENT ON TABLE  basvuru                IS 'Öğrencinin pozisyona başvurusu (M:N). Aynı çift için birden fazla satır olabilir; aynı anda en fazla bir etkin (İK-19).';
-COMMENT ON COLUMN basvuru.durum          IS 'beklemede | kabul | ret | geri_cekildi.';
-COMMENT ON COLUMN basvuru.karar_tarihi   IS 'Yalnızca firma kararı (kabul/ret) verildiğinde dolu.';
+COMMENT ON COLUMN basvuru.durum          IS 'beklemede | kabul | ret | geri_cekildi | kapandi. kapandi: stajı sonlanmış kabul başvurusu (İK-51).';
+COMMENT ON COLUMN basvuru.karar_tarihi   IS 'Yalnızca firma kararı (kabul/ret) verildiğinde dolu; kapandi durumunda kabul tarihi korunur.';
 COMMENT ON COLUMN basvuru.karar_aciklama IS 'Firmanın notu / ret gerekçesi; pozisyon kapatılınca "Pozisyon kapatıldı" (İK-48).';
 
 CREATE TABLE staj (
@@ -465,7 +471,7 @@ CREATE TABLE staj (
 
 COMMENT ON TABLE  staj            IS 'Kabul edilen başvurudan oluşan staj (İK-23, İK-24). Öğrenci/pozisyon/firma başvuru üzerinden türetilir (3NF).';
 COMMENT ON COLUMN staj.basvuru_id IS 'Bir başvurudan en fazla bir staj (1:0..1); başvuru durumu kabul olmalı.';
-COMMENT ON COLUMN staj.durum      IS 'planlandi → devam_ediyor → tamamlandi | iptal. Stajlar silinmez, iptal edilir.';
+COMMENT ON COLUMN staj.durum      IS 'planlandi → devam_ediyor → tamamlandi | iptal. Stajlar silinmez, iptal edilir. tamamlandi/iptal sonlanmıştır, değiştirilemez (İK-52).';
 
 -- =============================================================================
 -- 7. İş kuralı trigger'ları
@@ -706,7 +712,10 @@ CREATE TRIGGER trg_ogrenci_yetkinlik_ik04_seviye
     FOR EACH ROW EXECUTE FUNCTION fn_ik04_seviye_artisi_kontrol();
 
 -- -----------------------------------------------------------------------------
--- İK-06: Koordinatör veya firma onayı olan yetkinlik kaydı silinemez.
+-- İK-06: Sayılan onaylı yetkinlik kaydı silinemez: firma onaylı kayıt veya
+-- firmanın reddetmediği koordinatör onaylı kayıt. Firmanın reddettiği kayıt
+-- koordinatör onaylı olsa bile hiçbir hesapta sayılmaz (İK-47); öğrenci onu
+-- silip yeniden ekleyebilir (İK-46).
 -- İstisna: Öğrencinin kendisi silindiğinde ON DELETE CASCADE ile gelen
 -- silme (sözlük Bölüm 4). Bu durumda üst öğrenci satırı aynı transaction'da
 -- zaten silinmiş olduğundan sorguda görünmez; bu sayede cascade ile doğrudan
@@ -718,7 +727,8 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    IF (OLD.koordinator_durum = 'onaylandi' OR OLD.firma_durum = 'onaylandi')
+    IF (   OLD.firma_durum = 'onaylandi'
+        OR (OLD.koordinator_durum = 'onaylandi' AND OLD.firma_durum <> 'reddedildi'))
        AND EXISTS (SELECT 1 FROM ogrenci WHERE ogrenci_id = OLD.ogrenci_id)
     THEN
         RAISE EXCEPTION 'İK-06: Koordinatör veya firma onayı olan yetkinlik kaydı silinemez (ogrenci_yetkinlik_id=%)',
@@ -731,7 +741,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION fn_ik06_onayli_kayit_silme_kontrol() IS 'İK-06: onaylı yetkinlik kaydı silinemez (öğrenci silinmesinden gelen CASCADE hariç).';
+COMMENT ON FUNCTION fn_ik06_onayli_kayit_silme_kontrol() IS 'İK-06: firma onaylı veya firma reddi olmayan koordinatör onaylı kayıt silinemez (öğrenci silinmesinden gelen CASCADE hariç).';
 
 CREATE TRIGGER trg_ogrenci_yetkinlik_ik06_silme
     BEFORE DELETE ON ogrenci_yetkinlik
@@ -879,6 +889,7 @@ CREATE TRIGGER trg_staj_ik23_kabul_basvuru
 -- Kuralın diğer yönü: stajı oluşmuş başvurunun durumu 'kabul' dışına
 -- çekilirse İK-23 ihlal edilmiş olurdu. Staj sonlandırılacaksa staj
 -- durumu 'iptal' yapılır (FR-22: stajlar silinmez, iptal edilir).
+-- Tek istisna kabul → kapandi geçişidir; onu İK-51 trigger'ı denetler.
 CREATE FUNCTION fn_ik23_kabul_geri_alma_kontrol()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -901,8 +912,107 @@ COMMENT ON FUNCTION fn_ik23_kabul_geri_alma_kontrol() IS 'İK-23: stajı olan ba
 CREATE TRIGGER trg_basvuru_ik23_kabul_geri_alma
     BEFORE UPDATE OF durum ON basvuru
     FOR EACH ROW
-    WHEN (OLD.durum = 'kabul' AND NEW.durum IS DISTINCT FROM 'kabul')
+    WHEN (OLD.durum = 'kabul' AND NEW.durum NOT IN ('kabul', 'kapandi'))
     EXECUTE FUNCTION fn_ik23_kabul_geri_alma_kontrol();
+
+-- -----------------------------------------------------------------------------
+-- İK-51: Staj sonlandığında (tamamlandi veya iptal) başvurusu aynı işlemde
+-- 'kapandi' olur. Kapanan başvuru etkin sayılmaz (uq_basvuru_etkin); öğrenci
+-- aynı pozisyona yeniden başvurabilir. Kabul kararının tarihi ve açıklaması
+-- korunur.
+-- Tasarım notu: 'kapandi' bilgisi staj.durum'dan türetilebilir; ancak kısmi
+-- benzersiz indeks başka tabloya bakamadığı için başvuru satırında tutulur
+-- ve yalnızca bu trigger tarafından yazılır (08-normalizasyon.md, Bölüm 7).
+-- -----------------------------------------------------------------------------
+CREATE FUNCTION fn_ik51_staj_sonu_basvuru_kapat()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    UPDATE basvuru
+       SET durum = 'kapandi'
+     WHERE basvuru_id = NEW.basvuru_id
+       AND durum      = 'kabul';
+
+    RETURN NULL;   -- AFTER trigger: dönüş değeri kullanılmaz
+END;
+$$;
+
+COMMENT ON FUNCTION fn_ik51_staj_sonu_basvuru_kapat() IS 'İK-51: staj tamamlandi/iptal olunca başvurusu kapandi olur.';
+
+CREATE TRIGGER trg_staj_ik51_basvuru_kapat
+    AFTER INSERT OR UPDATE OF durum ON staj
+    FOR EACH ROW
+    WHEN (NEW.durum IN ('tamamlandi', 'iptal'))
+    EXECUTE FUNCTION fn_ik51_staj_sonu_basvuru_kapat();
+
+-- 'kapandi' yalnızca yukarıdaki yoldan oluşabilir: başvuru bu duruma
+-- doğrudan eklenemez, kabul dışındaki bir durumdan veya stajı sonlanmamış
+-- bir kabulden geçemez; kapanan başvuru başka duruma dönemez.
+CREATE FUNCTION fn_ik51_basvuru_kapanma_kontrol()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' AND NEW.durum IS NOT DISTINCT FROM OLD.durum THEN
+        RETURN NEW;
+    END IF;
+
+    IF TG_OP = 'UPDATE' AND OLD.durum = 'kapandi' THEN
+        RAISE EXCEPTION 'İK-51: Kapanmış başvurunun durumu değiştirilemez (basvuru_id=%, kapandi → %)',
+                        OLD.basvuru_id, NEW.durum
+              USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF NEW.durum = 'kapandi' AND NOT (
+           TG_OP = 'UPDATE'
+       AND OLD.durum = 'kabul'
+       AND EXISTS (SELECT 1
+                     FROM staj AS s
+                    WHERE s.basvuru_id = NEW.basvuru_id
+                      AND s.durum IN ('tamamlandi', 'iptal')))
+    THEN
+        RAISE EXCEPTION 'İK-51: Başvuru yalnızca stajı sonlanmış (tamamlandi/iptal) kabul başvurusundan kapanabilir (basvuru_id=%)',
+                        NEW.basvuru_id
+              USING ERRCODE = 'check_violation';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+COMMENT ON FUNCTION fn_ik51_basvuru_kapanma_kontrol() IS 'İK-51: kapandi durumu yalnızca stajı sonlanmış kabul başvurusundan oluşur ve geri alınamaz.';
+
+CREATE TRIGGER trg_basvuru_ik51_kapanma
+    BEFORE INSERT OR UPDATE OF durum ON basvuru
+    FOR EACH ROW EXECUTE FUNCTION fn_ik51_basvuru_kapanma_kontrol();
+
+-- -----------------------------------------------------------------------------
+-- İK-52: Sonlanmış staj (tamamlandi veya iptal) başka bir duruma geçemez.
+-- Aksi halde staj yeniden açılırken başvurusu 'kapandi' kalır ve öğrencinin
+-- aynı pozisyondaki yeni başvurusuyla birlikte iki etkin kayıt oluşurdu.
+-- -----------------------------------------------------------------------------
+CREATE FUNCTION fn_ik52_sonlanmis_staj_kontrol()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    RAISE EXCEPTION 'İK-52: Sonlanmış staj güncellenemez (staj_id=%, % → %)',
+                    OLD.staj_id, OLD.durum, NEW.durum
+          USING ERRCODE = 'check_violation';
+END;
+$$;
+
+COMMENT ON FUNCTION fn_ik52_sonlanmis_staj_kontrol() IS 'İK-52: tamamlandi/iptal staj başka duruma geçemez.';
+
+CREATE TRIGGER trg_staj_ik52_sonlanmis
+    BEFORE UPDATE OF durum ON staj
+    FOR EACH ROW
+    WHEN (OLD.durum IN ('tamamlandi', 'iptal') AND NEW.durum IS DISTINCT FROM OLD.durum)
+    EXECUTE FUNCTION fn_ik52_sonlanmis_staj_kontrol();
 
 -- -----------------------------------------------------------------------------
 -- İK-22: Başvuru kabul edildiğinde staj kaydı aynı işlemde oluşturulur.
