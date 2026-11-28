@@ -1,0 +1,96 @@
+import express, { type NextFunction, type Request, type Response } from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import type { Pool } from 'pg';
+import { logger } from './config/logger.js';
+import { createHealthRouter } from './health.routes.js';
+import { errorHandler } from './middleware/error-handler.js';
+import { notFound } from './middleware/not-found.js';
+import { requestId } from './middleware/request-id.js';
+import { createFirmaService } from './modules/firma/firma.service.js';
+import { createFirmaRouter } from './modules/firma/firma.routes.js';
+import { createSektorRouter } from './modules/firma/sektor.routes.js';
+import {
+  createKategoriRouter,
+  createYetkinlikRouter,
+} from './modules/yetkinlik/yetkinlik.routes.js';
+import { createYetkinlikService } from './modules/yetkinlik/yetkinlik.service.js';
+import { createStajRouter } from './modules/staj/staj.routes.js';
+import { createStajService } from './modules/staj/staj.service.js';
+
+export interface AppBagimliliklari {
+  pool: Pool;
+  corsOrigins: readonly string[];
+  bcryptRounds: number;
+}
+
+// Yalnızca yöntemler sözleşme 6.5'teki listeyle sınırlıdır.
+const CORS_YONTEMLERI = ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'];
+
+// Erişim log'u (sözleşme 6.7). Sorgu dizgisi (ara metni dahil) log'a yazılmaz; yalnızca yol.
+function erisimLoglayici(istek: Request, yanit: Response, sonraki: NextFunction): void {
+  const baslangic = process.hrtime.bigint();
+  // Yol, router'lar geri dönmeden ÖNCE alınır: Express bitişte req.path'i sıfırlar.
+  const yol = istek.path;
+  yanit.on('finish', () => {
+    const sureMs = Number(process.hrtime.bigint() - baslangic) / 1_000_000;
+    logger.info(
+      {
+        istekId: yanit.locals.istekId,
+        istemciIstekId: yanit.locals.istemciIstekId,
+        metot: istek.method,
+        yol,
+        durum: yanit.statusCode,
+        sureMs: Math.round(sureMs),
+        hataKodu: yanit.locals.hataKodu,
+        sqlstate: yanit.locals.sqlstate,
+        constraint: yanit.locals.constraint,
+      },
+      'istek',
+    );
+  });
+  sonraki();
+}
+
+// Uygulama fabrikası: dinleme yapmaz (test için Supertest bu nesneyi kullanır).
+export function createApp({ pool, corsOrigins, bcryptRounds }: AppBagimliliklari): express.Express {
+  const app = express();
+
+  // trust proxy kapalıdır (sözleşme 6.5): istemci IP başlıkları güvenilmez.
+  app.set('trust proxy', false);
+  app.disable('x-powered-by');
+
+  app.use(requestId);
+  app.use(helmet());
+  // Yalnızca açıkça listelenen origin'ler için CORS başlığı üretilir; kimlik bilgisi kapalıdır.
+  app.use(
+    cors({
+      origin: (origin, geriCagri) => {
+        geriCagri(null, origin !== undefined && corsOrigins.includes(origin));
+      },
+      methods: CORS_YONTEMLERI,
+      credentials: false,
+    }),
+  );
+  app.use(erisimLoglayici);
+  // Gövde boyutu sınırı (sözleşme 6.3): 100 KB üstü 413.
+  app.use(express.json({ limit: '100kb' }));
+
+  const firmaServisi = createFirmaService({ pool, bcryptTurSayisi: bcryptRounds });
+  const yetkinlikServisi = createYetkinlikService(pool);
+  const stajServisi = createStajService(pool);
+
+  const api = express.Router();
+  api.use(createHealthRouter(pool));
+  api.use('/sektorler', createSektorRouter(firmaServisi));
+  api.use('/firmalar', createFirmaRouter(firmaServisi));
+  api.use('/yetkinlik-kategorileri', createKategoriRouter(yetkinlikServisi));
+  api.use('/yetkinlikler', createYetkinlikRouter(yetkinlikServisi));
+  api.use('/stajlar', createStajRouter(stajServisi));
+
+  app.use('/api/v1', api);
+  app.use(notFound);
+  app.use(errorHandler);
+
+  return app;
+}
