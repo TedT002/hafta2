@@ -1,7 +1,7 @@
 # 08 — Normalizasyon Analizi
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v0.1 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v0.2 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Analist / Veri tabanı tasarımı — Tahir TAŞ
 **Tarih:** 28.11.2026
 **İlgili görev:** P2-07 — Normalizasyon analizi yap
@@ -11,6 +11,7 @@
 | Sürüm | Tarih | Değişiklik | Yazan |
 |---|---|---|---|
 | v0.1 | 28.11.2026 | İlk taslak: normalize edilmemiş görünümden 3NF'ye ayrıştırma, 16 tablonun fonksiyonel bağımlılık ve normal form gerekçesi, türetilmiş veriler | Tahir TAŞ |
+| v0.2 | 28.11.2026 | `basvuru.durum = 'kapandi'` bilinçli tekrar olarak eklendi (sözlük v0.8, İK-51) | Tahir TAŞ |
 
 > Bu belge şemanın neden en az 3NF düzeyinde olduğunu gerekçelendirir. Tablo ve alan tanımları için esas belge `06-veri-sozlugu.md`'dir.
 
@@ -155,7 +156,7 @@ Her tabloda: aday anahtarlar, anahtar dışı alanların bağımlılığı ve 1N
 | 10 | `pozisyon` | `pozisyon_id`; `(firma_id, baslik)` | `pozisyon_id → firma_id, baslik, aciklama, pozisyon_turu, calisma_sekli, sehir, aktif_mi, olusturma_tarihi` | ✓ | ✓ | ✓ | Sektör tutulmaz (`firma` üzerinden türetilir). `sehir` pozisyonun çalışma yeridir, firmanın şehrinden türemez |
 | 11 | `pozisyon_yetkinlik` | `(pozisyon_id, yetkinlik_id)` | `(pozisyon_id, yetkinlik_id) → min_seviye_id, min_onay_duzeyi_id, onem` | ✓ | ✓ | ✓ | Bileşik anahtarlı tek tablo: üç alan da anahtarın **tamamına** bağlı; yetkinliğin kategorisi veya pozisyonun firması burada tutulmaz (kısmi bağımlılık yok) |
 | 12 | `ogrenci_yetkinlik` | `ogrenci_yetkinlik_id`; `(ogrenci_id, yetkinlik_id, seviye_id)` | `ogrenci_yetkinlik_id → ogrenci_id, yetkinlik_id, seviye_id, kanit, eklenme_tarihi, koordinator_durum, koordinator_karar_tarihi, koordinator_aciklama, firma_durum, onaylayan_firma_id, firma_karar_tarihi, firma_aciklama` | ✓ | ✓ | ✓ | Onay alanları kaydın kendisine aittir. Onay düzeyi saklanmaz (Bölüm 6). Aday anahtar `(ogrenci, yetkinlik, seviye)`'nin hiçbir parçası tek başına anahtar dışı bir alanı belirlemez |
-| 13 | `basvuru` | `basvuru_id` | `basvuru_id → ogrenci_id, pozisyon_id, basvuru_tarihi, durum, karar_tarihi, karar_aciklama` | ✓ | ✓ | ✓ | `(ogrenci_id, pozisyon_id)` aday anahtar **değildir**: ret/geri çekme sonrası aynı çift için yeni satır açılabilir; yalnızca etkin başvurular kısmi UNIQUE indeksle tekildir |
+| 13 | `basvuru` | `basvuru_id` | `basvuru_id → ogrenci_id, pozisyon_id, basvuru_tarihi, durum, karar_tarihi, karar_aciklama` | ✓ | ✓ | ✓ | `(ogrenci_id, pozisyon_id)` aday anahtar **değildir**: ret, geri çekme veya kapanma (`kapandi`) sonrası aynı çift için yeni satır açılabilir; yalnızca etkin başvurular kısmi UNIQUE indeksle tekildir |
 | 14 | `staj` | `staj_id`; `basvuru_id` | `staj_id → basvuru_id, baslangic_tarihi, bitis_tarihi, durum` | ✓ | ✓ | ✓ | Öğrenci, pozisyon ve firma tutulmaz (Bölüm 5.1) |
 
 **BCNF kontrolü:** Tüm tablolarda fonksiyonel bağımlılıkların sol tarafı (belirleyici) bir aday anahtardır; anahtar olmayan bir alan başka bir alanı belirlemez. Bu nedenle şema **BCNF**'yi de sağlar. `pozisyon_yetkinlik` ve `ogrenci_yetkinlik` gibi bileşik aday anahtarlı tablolarda anahtarın bir parçasını belirleyen anahtar dışı alan yoktur.
@@ -198,7 +199,7 @@ Her tabloda: aday anahtarlar, anahtar dışı alanların bağımlılığı ve 1N
 
 ### 5.5 Türetilebilen veri saklanmaz
 
-Sektör beklentisi, profil özeti, onay düzeyi ve sayaçlar her sorguda kaynak tablolardan hesaplanır (ayrıntı: Bölüm 6). Saklansalardı kaynak veri değiştikçe (pozisyon pasifleşmesi, onayın geri alınması, firma reddi) güncellenmeleri gerekirdi; bu bir güncelleme anomalisi kaynağıdır.
+Sektör beklentisi, profil özeti, onay düzeyi ve sayaçlar her sorguda kaynak tablolardan hesaplanır (ayrıntı: Bölüm 6). Saklansalardı kaynak veri değiştikçe (pozisyon pasifleşmesi, onayın geri alınması, firma reddi) güncellenmeleri gerekirdi; bu bir güncelleme anomalisi kaynağıdır. Tek istisna, bir veri tabanı kısıtının ihtiyaç duyduğu `basvuru.durum = 'kapandi'` bilgisidir; trigger ile yazılır ve denetlenir (Bölüm 7).
 
 ---
 
@@ -228,6 +229,7 @@ Aşağıdaki durumlar ilk bakışta tekrar gibi görünür; neden normal form ih
 |---|---|
 | `kullanici.rol` ile kullanıcının hangi rol tablosunda kaydı olduğu | Aynı bilgi iki yerden çıkarılabilir (tablolar arası tekrar; tek tablo içindeki bir FB ihlali değildir). Girişte rolü birleştirme yapmadan bilmek için tutulur; tutarlılık İK-28 ile (trigger / uygulama) sağlanır |
 | `yetkinlik_talebi.onerilen_ad` / `kategori_id` ile oluşan `yetkinlik.ad` / `kategori_id` | Talep, **talep anındaki öneriyi** kaydeder; koordinatör yetkinliği sonradan yeniden adlandırabilir. İki değer farklı zamanlardaki farklı olgulardır, biri diğerinden türetilmez. Aynı durum `sektor_talebi` için de geçerlidir |
+| `basvuru.durum = 'kapandi'` ile `staj.durum` | Başvurunun kapandığı, stajının `tamamlandi` veya `iptal` olmasından türetilebilir (tablolar arası tekrar; `basvuru` içinde FB ihlali yoktur, `durum` yine yalnızca `basvuru_id`'ye bağlıdır). Tutulma nedeni: "aynı anda tek etkin başvuru" kuralını (İK-19) zorlayan kısmi benzersiz indeks yalnızca kendi tablosunun sütunlarına bakabilir. Değeri yalnızca `trg_staj_ik51_basvuru_kapat` yazar; `trg_basvuru_ik51_kapanma` başka yoldan yazılmasını ve geri alınmasını, İK-52 de sonlanmış stajın yeniden açılmasını engeller. Böylece iki tablo çelişemez |
 | `firma.sehir` ile `pozisyon.sehir` | Farklı anlamlar: firmanın merkezi ve pozisyonun çalışma yeri (ör. uzaktan veya başka şubede) |
 | `ogrenci.bolum` ile `koordinator.bolum` | Öğrenci başka bölümden bir koordinatöre atanabilir (otomatik atama bölüme bakmaz); aralarında bağımlılık yoktur |
 | Koordinatör kararını veren kişi `ogrenci_yetkinlik`'te tutulmaz | Kararı veren, öğrencinin o anki koordinatörüdür (`ogrenci.koordinator_id`). Öğrenci aktarılırsa eski kararları kimin verdiği bilgisi kaybolur; karar geçmişi kapsam dışı olduğu için (01, Bölüm 4.2) kabul edilmiştir. Firma kararında ise karar veren firma stajdan tek başına türetilemediği (öğrenci birden çok firmada staj yapabilir) için `onaylayan_firma_id` saklanır |
@@ -239,5 +241,5 @@ Aşağıdaki durumlar ilk bakışta tekrar gibi görünür; neden normal form ih
 - Normalize edilmemiş görünümdeki üç tekrarlayan grup (yetkinlikler, başvurular, pozisyon beklentileri) çoktan çoğa ilişki tablolarına ayrılmıştır: `ogrenci_yetkinlik`, `basvuru`, `pozisyon_yetkinlik` (**1NF**).
 - Bileşik anahtarlı tablolarda kısmi bağımlılık kalmamıştır; öğrenci, firma, pozisyon, yetkinlik ve seviye bilgileri kendi tablolarındadır (**2NF**).
 - Koordinatör, sektör, kategori, seviye ve onay düzeyi bilgileri yalnızca kimlikle referans alınır; `staj` ve `pozisyon` türetilebilen bilgileri tekrar tutmaz (**3NF**).
-- Tüm belirleyiciler aday anahtar olduğu için şema **BCNF**'yi de sağlar. Bilinçli olarak tutulan tek tablolar arası tekrar `kullanici.rol`'dür ve İK-28 ile denetlenir.
-- Türetilebilen hiçbir bilgi (onay düzeyi, sektör beklentisi, profil özeti, sayaçlar) saklanmaz.
+- Tüm belirleyiciler aday anahtar olduğu için şema **BCNF**'yi de sağlar. Bilinçli olarak tutulan iki tablolar arası tekrar vardır: `kullanici.rol` (İK-28 ile denetlenir) ve `basvuru.durum = 'kapandi'` (İK-51 ve İK-52 trigger'larıyla denetlenir).
+- Raporlarda kullanılan türetilebilir bilgiler (onay düzeyi, sektör beklentisi, profil özeti, sayaçlar) saklanmaz; tek istisna kısmi benzersiz indeksin ihtiyaç duyduğu `kapandi` durumudur (Bölüm 7).

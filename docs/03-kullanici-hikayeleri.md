@@ -1,7 +1,7 @@
 # 03 — Kullanıcı Hikâyeleri ve Kabul Kriterleri
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v0.5 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v0.6 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Analist — Tahir TAŞ
 **Tarih:** 26.11.2026
 **İlgili görev:** P2-01 — Paydaş ve kullanım senaryolarını belirle
@@ -151,7 +151,8 @@ Toplam: 39 hikâye (M: 28 · S: 10 · C: 1)
 **Öğrenci** olarak, henüz onaylanmamış bir yetkinlik kaydımı silmek istiyorum, böylece yanlış eklediğim kayıtları düzeltebilirim.
 
 - **AC-06.1** Verilen `beyan`, `bekliyor` veya `reddedildi` durumundaki kayıt · Ne zaman öğrenci silerse · O zaman kayıt profilden kaldırılır.
-- **AC-06.2** Verilen koordinatör veya firma tarafından onaylanmış kayıt · Ne zaman öğrenci silmeye çalışırsa · O zaman işlem reddedilir ve "Onaylı kayıtlar silinemez" mesajı gösterilir.
+- **AC-06.2** Verilen firma tarafından onaylanmış ya da koordinatör tarafından onaylanıp firma tarafından reddedilmemiş kayıt · Ne zaman öğrenci silmeye çalışırsa · O zaman işlem reddedilir ve "Onaylı kayıtlar silinemez" mesajı gösterilir.
+- **AC-06.3** Verilen koordinatör onaylı ama firma tarafından reddedilmiş kayıt · Ne zaman öğrenci silerse · O zaman kayıt kaldırılır; öğrenci aynı seviyeyi yeniden ekleyebilir (İK-46, İK-47).
 
 İlgili İK: İK-06
 
@@ -323,7 +324,7 @@ Toplam: 39 hikâye (M: 28 · S: 10 · C: 1)
 - **AC-16.3** Verilen pasif bir pozisyon · Ne zaman başvuru denenirse · O zaman işlem reddedilir.
 - **AC-16.4** Verilen `beklemede` başvuru · Ne zaman öğrenci geri çekerse · O zaman durum `geri_cekildi` olur; karar verilmiş başvuru geri çekilemez.
 - **AC-16.5** Verilen başvuru ekranı · Ne zaman açılırsa · O zaman öğrenci başvurmadan önce o pozisyon için boşluk analizi sonucunu görebilir.
-- **AC-16.6** Verilen aynı pozisyona önceki başvurusu `ret` veya `geri_cekildi` olan öğrenci · Ne zaman yeniden başvurursa · O zaman yeni başvuru `beklemede` olarak oluşturulur; eski başvuru geçmişte görünmeye devam eder.
+- **AC-16.6** Verilen aynı pozisyona önceki başvurusu `ret`, `geri_cekildi` veya `kapandi` (staj tamamlandı ya da iptal edildi) olan öğrenci · Ne zaman yeniden başvurursa · O zaman yeni başvuru `beklemede` olarak oluşturulur; eski başvuru geçmişte görünmeye devam eder.
 
 İlgili İK: İK-18, İK-19, İK-21
 
@@ -346,8 +347,10 @@ Toplam: 39 hikâye (M: 28 · S: 10 · C: 1)
 - **AC-18.2** Verilen `devam_ediyor` durumundaki staj · Ne zaman firma bitiş tarihi girerek tamamlarsa · O zaman durum `tamamlandi` olur.
 - **AC-18.3** Verilen başlangıçtan önceki bir bitiş tarihi · Ne zaman kaydedilmek istenirse · O zaman reddedilir.
 - **AC-18.4** Verilen başka bir firmanın stajı · Ne zaman firma güncellemeye çalışırsa · O zaman erişim engellenir.
+- **AC-18.5** Verilen `planlandi` veya `devam_ediyor` durumundaki staj · Ne zaman firma stajı tamamlar ya da iptal ederse · O zaman stajın başvurusu aynı işlemde `kapandi` olur ve öğrenci aynı pozisyona yeniden başvurabilir.
+- **AC-18.6** Verilen `tamamlandi` veya `iptal` durumundaki staj · Ne zaman durumu değiştirilmek istenirse · O zaman işlem reddedilir.
 
-İlgili İK: İK-25, İK-26
+İlgili İK: İK-25, İK-26, İK-51, İK-52
 
 ### US-19 — Bağlı öğrencilerin başvuru ve stajlarını izleme · S
 

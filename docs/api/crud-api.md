@@ -587,7 +587,7 @@ Hatalar:
 |---|---|---|
 | 422 | `DOGRULAMA_HATASI` | Alan doğrulaması; `bitis_tarihi`: "Bitiş tarihi başlangıç tarihinden önce olamaz" |
 | 422 | `DOGRULAMA_HATASI` | `basvuru_id`: "Seçilen başvuru bulunamadı" |
-| 409 | `DURUM_CAKISMASI` | Başvuru beklemede değil (kabul/ret/geri_cekildi) |
+| 409 | `DURUM_CAKISMASI` | Başvuru beklemede değil (kabul/ret/geri_cekildi/kapandi) |
 | 409 | `BENZERSIZ_CAKISMA` | `uq_staj_basvuru` → `basvuru_id`: "Bu başvuru için zaten bir staj kaydı var" (yarış koşulu güvenlik ağı) |
 | 413 | `ICERIK_COK_BUYUK` | Gövde 100 KB üstü |
 

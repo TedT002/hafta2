@@ -1,7 +1,7 @@
 # ER Diyagramı v1
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v1.3 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v1.4 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Veri tabanı tasarımı — Tahir TAŞ
 **Gözden geçiren:** Geliştirici — Tarık Kılıç
 **Tarih:** 28.11.2026
@@ -13,6 +13,7 @@
 | Sürüm | Tarih | Değişiklik | Yazan |
 |---|---|---|---|
 | v1.3 | 28.11.2026 | db/schema.sql ile eşitlendi; şema atıfları güncellendi | Tarık Kılıç |
+| v1.4 | 28.11.2026 | `basvuru.durum` değerlerine `kapandi` eklendi (sözlük v0.8, İK-51) | Tahir TAŞ |
 
 **Dosyalar**
 
@@ -180,7 +181,7 @@ erDiagram
         integer ogrenci_id FK "etkin başvuru tekil (kısmi UK)"
         integer pozisyon_id FK
         timestamptz basvuru_tarihi
-        varchar durum "beklemede | kabul | ret | geri_cekildi"
+        varchar durum "beklemede | kabul | ret | geri_cekildi | kapandi"
         timestamptz karar_tarihi
         text karar_aciklama
     }

@@ -1,7 +1,7 @@
 # 07 — İlişkisel Şema ve İlişki Matrisi
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v1.1
+**Belge sürümü:** v1.2
 **Hazırlayan:** Geliştirici — Tarık Kılıç
 **Tarih:** 28.11.2026
 **İlgili görev:** P2-06 — İlişkisel şema, PK/FK ve kısıtları tasarla
@@ -119,11 +119,11 @@ Aşağıda şemadaki 26 CHECK kısıtının tamamı listelenmiştir. Yalnızca `
 | `ck_yetkinlik_talebi_durum` | yetkinlik_talebi | Durum `beklemede`, `onaylandi`, `reddedildi` |
 | `ck_yetkinlik_talebi_karar_alanlari` | yetkinlik_talebi | Beklemedeyken karar alanları boş; karar verildiyse koordinatör ve tarih dolu |
 | `ck_yetkinlik_talebi_olusturulan` | yetkinlik_talebi | Yalnızca `onaylandi` talep bir yetkinliğe bağlanır (İK-17) |
-| `ck_yetkinlik_talebi_ret_gerekcesi` | yetkinlik_talebi | Reddedilen talepte gerekçe zorunlu |
+| `ck_yetkinlik_talebi_ret_gerekcesi` | yetkinlik_talebi | Reddedilen talepte gerekçe zorunlu; boş veya yalnızca boşluk kabul edilmez |
 | `ck_sektor_talebi_durum` | sektor_talebi | Durum `beklemede`, `onaylandi`, `reddedildi` |
 | `ck_sektor_talebi_karar_alanlari` | sektor_talebi | Karar alanlarının durumla tutarlılığı (yetkinlik_talebi ile aynı) |
 | `ck_sektor_talebi_olusturulan` | sektor_talebi | Yalnızca `onaylandi` talep bir sektöre bağlanır (İK-40) |
-| `ck_sektor_talebi_ret_gerekcesi` | sektor_talebi | Reddedilen talepte gerekçe zorunlu |
+| `ck_sektor_talebi_ret_gerekcesi` | sektor_talebi | Reddedilen talepte gerekçe zorunlu; boş veya yalnızca boşluk kabul edilmez |
 | `ck_pozisyon_pozisyon_turu` | pozisyon | Tür `staj` veya `giris_seviyesi` |
 | `ck_pozisyon_calisma_sekli` | pozisyon | Çalışma şekli `yerinde`, `uzaktan`, `hibrit` |
 | `ck_pozisyon_yetkinlik_onem` | pozisyon_yetkinlik | Önem `zorunlu` veya `tercih` |
@@ -131,10 +131,10 @@ Aşağıda şemadaki 26 CHECK kısıtının tamamı listelenmiştir. Yalnızca `
 | `ck_ogrenci_yetkinlik_firma_durum` | ogrenci_yetkinlik | Firma durumu `yok`, `onaylandi`, `reddedildi` |
 | `ck_ogrenci_yetkinlik_koordinator_karar` | ogrenci_yetkinlik | Onay/ret varsa karar tarihi dolu, yoksa boş (İK-13) |
 | `ck_ogrenci_yetkinlik_firma_karar` | ogrenci_yetkinlik | Firma kararı yoksa firma ve tarih boş; varsa ikisi dolu (İK-13) |
-| `ck_ogrenci_yetkinlik_koordinator_ret` | ogrenci_yetkinlik | Koordinatör reddinde gerekçe zorunlu (İK-14) |
-| `ck_ogrenci_yetkinlik_firma_ret` | ogrenci_yetkinlik | Firma reddinde gerekçe zorunlu (İK-14) |
-| `ck_basvuru_durum` | basvuru | Durum `beklemede`, `kabul`, `ret`, `geri_cekildi` |
-| `ck_basvuru_karar_tarihi` | basvuru | `kabul`/`ret` iken karar tarihi dolu; diğerlerinde boş |
+| `ck_ogrenci_yetkinlik_koordinator_ret` | ogrenci_yetkinlik | Koordinatör reddinde gerekçe zorunlu; boş veya yalnızca boşluk kabul edilmez (İK-14) |
+| `ck_ogrenci_yetkinlik_firma_ret` | ogrenci_yetkinlik | Firma reddinde gerekçe zorunlu; boş veya yalnızca boşluk kabul edilmez (İK-14) |
+| `ck_basvuru_durum` | basvuru | Durum `beklemede`, `kabul`, `ret`, `geri_cekildi`, `kapandi` |
+| `ck_basvuru_karar_tarihi` | basvuru | `kabul`/`ret`/`kapandi` iken karar tarihi dolu; diğerlerinde boş |
 | `ck_staj_bitis_tarihi` | staj | Bitiş tarihi boş olabilir; doluysa başlangıçtan sonra veya aynı gün (İK-26) |
 | `ck_staj_durum` | staj | Durum `planlandi`, `devam_ediyor`, `tamamlandi`, `iptal` |
 
@@ -166,12 +166,15 @@ Kural kodları `06-veri-sozlugu.md` Bölüm 3 ile eşleşir. Trigger hata kodlar
 | İK | Fonksiyon | Trigger | Tablo / olay |
 |---|---|---|---|
 | İK-04 | `fn_ik04_seviye_artisi_kontrol` | `trg_ogrenci_yetkinlik_ik04_seviye` | ogrenci_yetkinlik / INSERT, UPDATE OF ogrenci_id, yetkinlik_id, seviye_id |
-| İK-06 | `fn_ik06_onayli_kayit_silme_kontrol` | `trg_ogrenci_yetkinlik_ik06_silme` | ogrenci_yetkinlik / DELETE (öğrenci silinmesinden gelen CASCADE hariç) |
+| İK-06 | `fn_ik06_onayli_kayit_silme_kontrol` | `trg_ogrenci_yetkinlik_ik06_silme` | ogrenci_yetkinlik / DELETE: firma onaylı veya firma reddi olmayan koordinatör onaylı kayıt silinemez (öğrenci silinmesinden gelen CASCADE hariç) |
 | İK-11, İK-37 (kısmen) | `fn_ik11_firma_karar_kontrol` | `trg_ogrenci_yetkinlik_ik11_firma_karar` | ogrenci_yetkinlik / INSERT, UPDATE OF firma_durum, onaylayan_firma_id, ogrenci_id (başka firmanın kararını doğrudan ezmek de reddedilir) |
 | İK-22 | `fn_ik22_kabul_staj_kontrol` | `trg_basvuru_ik22_kabul_staj` | basvuru / AFTER INSERT, UPDATE OF durum — CONSTRAINT TRIGGER, `DEFERRABLE INITIALLY DEFERRED`: commit anında kabul edilen başvurunun stajı yoksa işlem geri alınır |
 | İK-18 | `fn_ik18_aktif_pozisyon_kontrol` | `trg_basvuru_ik18_aktif_pozisyon` | basvuru / INSERT, UPDATE OF pozisyon_id |
 | İK-23 | `fn_ik23_staj_basvuru_kontrol` | `trg_staj_ik23_kabul_basvuru` | staj / INSERT, UPDATE OF basvuru_id |
-| İK-23 | `fn_ik23_kabul_geri_alma_kontrol` | `trg_basvuru_ik23_kabul_geri_alma` | basvuru / UPDATE OF durum (kabulden çıkışta staj varsa) |
+| İK-23 | `fn_ik23_kabul_geri_alma_kontrol` | `trg_basvuru_ik23_kabul_geri_alma` | basvuru / UPDATE OF durum (kabulden çıkışta staj varsa; `kabul → kapandi` hariç, bkz. İK-51) |
+| İK-51 | `fn_ik51_staj_sonu_basvuru_kapat` | `trg_staj_ik51_basvuru_kapat` | staj / AFTER INSERT, UPDATE OF durum: staj `tamamlandi`/`iptal` olunca başvuru `kabul → kapandi` |
+| İK-51 | `fn_ik51_basvuru_kapanma_kontrol` | `trg_basvuru_ik51_kapanma` | basvuru / INSERT, UPDATE OF durum: `kapandi` yalnızca stajı sonlanmış kabulden oluşur ve geri alınamaz |
+| İK-52 | `fn_ik52_sonlanmis_staj_kontrol` | `trg_staj_ik52_sonlanmis` | staj / UPDATE OF durum (sonlanmış staj başka duruma geçemez) |
 | İK-28 | `fn_ik28_profil_rol_kontrol` | `trg_koordinator_ik28_rol`, `trg_ogrenci_ik28_rol`, `trg_firma_ik28_rol` | koordinator, ogrenci, firma / INSERT, UPDATE OF kullanici_id |
 | İK-28 | `fn_ik28_rol_degisikligi_kontrol` | `trg_kullanici_ik28_rol_degisikligi` | kullanici / UPDATE OF rol (profili olan hesapta) |
 | İK-39 | `fn_ik39_firma_sektor_kontrol` | `trg_pozisyon_ik39_firma_sektor` | pozisyon / INSERT, UPDATE OF firma_id, aktif_mi |
@@ -206,7 +209,7 @@ Kural kodları `06-veri-sozlugu.md` Bölüm 3 ile eşleşir. Trigger hata kodlar
 | `ix_basvuru_pozisyon` | basvuru (`pozisyon_id`) | Firmanın gelen başvuruları |
 | `uq_kullanici_kullanici_adi` | kullanici (`lower(kullanici_adi COLLATE "und-x-icu")`) | Büyük/küçük harf duyarsız benzersiz kullanıcı adı |
 | `uq_kullanici_eposta` | kullanici (`lower(eposta COLLATE "und-x-icu")`) | Büyük/küçük harf duyarsız benzersiz e-posta |
-| `uq_basvuru_etkin` | basvuru (`ogrenci_id`, `pozisyon_id`) WHERE `durum IN ('beklemede','kabul')` | Kısmi benzersiz indeks; aynı çiftte en fazla bir etkin başvuru (İK-19). Ret/geri çekme sonrası yeniden başvuru mümkündür |
+| `uq_basvuru_etkin` | basvuru (`ogrenci_id`, `pozisyon_id`) WHERE `durum IN ('beklemede','kabul')` | Kısmi benzersiz indeks; aynı çiftte en fazla bir etkin başvuru (İK-19). Ret, geri çekme veya staj sonlanması (`kapandi`, İK-51) sonrası yeniden başvuru mümkündür |
 
 ### 6.2 Benzersizlik ile oluşan indeksler
 
