@@ -1,0 +1,165 @@
+import type { Pool } from 'pg';
+import { withTransaction } from '../../db/query.js';
+import { sayfaliYanitOlustur, type SayfaliYanit } from '../../db/sql-helpers.js';
+import {
+  dogrulamaHatasi,
+  durumCakismasi,
+  kayitBulunamadi,
+  sunucuHatasi,
+} from '../../errors/app-error.js';
+import { islemde } from '../../errors/pg-error-map.js';
+import { MESAJ, basvuruDurumMesaji, gecisMesaji } from '../../errors/messages.js';
+import {
+  findStajDetay,
+  insertStaj,
+  kabulEtBasvuru,
+  listStajlar,
+  lockBasvuru,
+  lockStaj,
+  updateStaj,
+  type StajDetayRow,
+  type StajDurum,
+} from './staj.repository.js';
+import type { StajGuncellemeGovde, StajListeSorgusu, StajOlusturGovde } from './staj.schemas.js';
+
+// Sözleşme 4.3.4 durum geçiş tablosu. Tamamlandi ve iptal sonlanmıştır.
+const GECISLER: Readonly<Record<StajDurum, readonly StajDurum[]>> = {
+  planlandi: ['devam_ediyor', 'iptal'],
+  devam_ediyor: ['tamamlandi', 'iptal'],
+  tamamlandi: [],
+  iptal: [],
+};
+
+// Sözleşme 4.3.2 / 4.0.5 StajDTO. İç içe nesneler başvuru zincirinden gelir.
+export interface StajDTO {
+  staj_id: number;
+  durum: StajDurum;
+  baslangic_tarihi: string;
+  bitis_tarihi: string | null;
+  basvuru: { basvuru_id: number; karar_tarihi: string };
+  ogrenci: { ogrenci_id: number; ad: string; soyad: string; ogrenci_no: string };
+  pozisyon: { pozisyon_id: number; baslik: string };
+  firma: { firma_id: number; ad: string };
+}
+
+function stajDtoOlustur(satir: StajDetayRow): StajDTO {
+  return {
+    staj_id: satir.staj_id,
+    durum: satir.durum,
+    baslangic_tarihi: satir.baslangic_tarihi,
+    bitis_tarihi: satir.bitis_tarihi,
+    basvuru: {
+      basvuru_id: satir.basvuru_id,
+      karar_tarihi: satir.karar_tarihi,
+    },
+    ogrenci: {
+      ogrenci_id: satir.ogrenci_id,
+      ad: satir.ogrenci_ad,
+      soyad: satir.ogrenci_soyad,
+      ogrenci_no: satir.ogrenci_no,
+    },
+    pozisyon: { pozisyon_id: satir.pozisyon_id, baslik: satir.pozisyon_baslik },
+    firma: { firma_id: satir.firma_id, ad: satir.firma_ad },
+  };
+}
+
+export interface StajServisi {
+  listele(sorgu: StajListeSorgusu): Promise<SayfaliYanit<StajDTO>>;
+  getir(id: number): Promise<StajDTO>;
+  kabulEt(girdi: StajOlusturGovde): Promise<StajDTO>;
+  guncelle(id: number, girdi: StajGuncellemeGovde): Promise<StajDTO>;
+}
+
+export function createStajService(pool: Pool): StajServisi {
+  async function stajGetirZorunlu(id: number): Promise<StajDetayRow> {
+    const satir = await findStajDetay(pool, id);
+    if (satir === null) {
+      throw kayitBulunamadi(MESAJ.staj.bulunamadi);
+    }
+    return satir;
+  }
+
+  return {
+    async listele(sorgu) {
+      const { rows, toplam } = await listStajlar(pool, {
+        limit: sorgu.limit,
+        offset: sorgu.offset,
+        durum: sorgu.durum,
+        firma_id: sorgu.firma_id,
+        ogrenci_id: sorgu.ogrenci_id,
+      });
+      return sayfaliYanitOlustur(rows.map(stajDtoOlustur), sorgu.limit, sorgu.offset, toplam);
+    },
+
+    async getir(id) {
+      return stajDtoOlustur(await stajGetirZorunlu(id));
+    },
+
+    async kabulEt(girdi) {
+      // Tek transaction (FR-21, İK-22, İK-23). Sıra zorunludur: başvuru 'kabul' yapılmadan
+      // staj eklenemez (fn_ik23 kontrolü). İK-22 ertelenmiş kontrolü COMMIT anında çalışır.
+      const stajId = await islemde('ekleme', () =>
+        withTransaction(pool, async (client) => {
+          const basvuru = await lockBasvuru(client, girdi.basvuru_id);
+          if (basvuru === null) {
+            throw dogrulamaHatasi({ basvuru_id: MESAJ.staj.basvuruBulunamadi });
+          }
+          if (basvuru.durum !== 'beklemede') {
+            throw durumCakismasi(basvuruDurumMesaji(basvuru.durum));
+          }
+
+          await kabulEtBasvuru(client, girdi.basvuru_id, girdi.karar_aciklama ?? null);
+          const staj = await insertStaj(client, {
+            basvuru_id: girdi.basvuru_id,
+            baslangic_tarihi: girdi.baslangic_tarihi,
+            bitis_tarihi: girdi.bitis_tarihi ?? null,
+          });
+          return staj.staj_id;
+        }),
+      );
+
+      const satir = await findStajDetay(pool, stajId);
+      if (satir === null) {
+        throw sunucuHatasi();
+      }
+      return stajDtoOlustur(satir);
+    },
+
+    async guncelle(id, girdi) {
+      await islemde('guncelleme', () =>
+        withTransaction(pool, async (client) => {
+          const mevcut = await lockStaj(client, id);
+          if (mevcut === null) {
+            throw kayitBulunamadi(MESAJ.staj.bulunamadi);
+          }
+          if (mevcut.durum === 'tamamlandi' || mevcut.durum === 'iptal') {
+            throw durumCakismasi(MESAJ.staj.sonlanmis);
+          }
+
+          // Aynı durum gönderilmesi no-op kabul edilir; farklıysa tabloya bakılır.
+          if (girdi.durum !== undefined && girdi.durum !== mevcut.durum) {
+            if (!GECISLER[mevcut.durum].includes(girdi.durum)) {
+              throw durumCakismasi(gecisMesaji(mevcut.durum, girdi.durum));
+            }
+          }
+
+          // Gönderilmeyen alanlar mevcut değerden alınır; sonuç üzerinde çapraz kurallar denenir.
+          const baslangic = girdi.baslangic_tarihi ?? mevcut.baslangic_tarihi;
+          const bitis = girdi.bitis_tarihi !== undefined ? girdi.bitis_tarihi : mevcut.bitis_tarihi;
+          const durum = girdi.durum ?? mevcut.durum;
+
+          // Tarih karşılaştırması YYYY-MM-DD metniyle yapılır; biçim şemada doğrulanmıştır.
+          if (bitis !== null && bitis < baslangic) {
+            throw dogrulamaHatasi({ bitis_tarihi: MESAJ.alan.bitisBaslangictanOnce });
+          }
+          if (durum === 'tamamlandi' && bitis === null) {
+            throw dogrulamaHatasi({ bitis_tarihi: MESAJ.alan.tamamlananBitisZorunlu });
+          }
+
+          await updateStaj(client, id, girdi);
+        }),
+      );
+      return stajDtoOlustur(await stajGetirZorunlu(id));
+    },
+  };
+}
