@@ -1,0 +1,111 @@
+// Kullanıcıya gösterilen tüm Türkçe mesajlar tek sözlükte toplanır.
+// Veri tabanı trigger metinleri veya zod'un İngilizce varsayılanları asla
+// doğrudan istemciye gönderilmez; her zaman bu sözlükten bir karşılık seçilir.
+// Metinler sözleşme (docs/api/crud-api.md) ile birebir aynıdır.
+
+export const MESAJ = {
+  genel: {
+    sunucuHatasi: 'Beklenmeyen bir hata oluştu. Lütfen daha sonra tekrar deneyin.',
+    veritabaniErisilemiyor: 'Veri tabanına şu anda erişilemiyor.',
+    gecersizIstek: 'Geçersiz istek.',
+    gecersizKimlik: 'Geçersiz kimlik değeri.',
+    bozukJson: 'İstek gövdesi geçerli bir JSON nesnesi değil.',
+    icerikCokBuyuk: 'İstek gövdesi en fazla 100 KB olabilir.',
+    yolBulunamadi: 'İstenen adres bulunamadı.',
+    yontemDesteklenmez: 'Bu kaynakta istenen yöntem desteklenmiyor.',
+    dogrulama: 'Girilen bilgilerde hata var.',
+    eszamanliIslem:
+      'İşlem eşzamanlı bir değişiklik nedeniyle tamamlanamadı. Lütfen tekrar deneyin.',
+    kayitZatenVar: 'Kayıt zaten mevcut',
+    kullanimdaGenel: 'Bu kayıt kullanımda olduğu için silinemez.',
+    iliskiliKayitYok: 'İlişkili kayıt bulunamadı.',
+    bicimGecersiz: 'Girilen değer biçimi geçersiz.',
+    kuralaUymuyor: 'Girilen değer kurallara uymuyor.',
+    isKuraliGenel: 'İş kuralı ihlal edildi; işlem tamamlanamadı.',
+  },
+  alan: {
+    zorunlu: 'Bu alan zorunludur',
+    bosOlamaz: 'Bu alan boş olamaz',
+    kabulEdilmez: 'Bu alan kabul edilmez',
+    tamSayi: 'Bu alan bir tam sayı olmalıdır',
+    metin: 'Bu alan metin olmalıdır',
+    gecersizDeger: 'Geçersiz değer',
+    gecersizKarakter: 'Geçersiz karakter içeriyor',
+    eposta: 'Geçerli bir e-posta adresi girin',
+    webAdresi: 'Geçerli bir web adresi girin (http:// veya https:// ile başlamalı)',
+    tarih: 'Tarih YYYY-MM-DD biçiminde ve takvimde geçerli olmalıdır',
+    boolean: 'Yalnızca true veya false girilebilir',
+    sifreKisa: 'Parola en az 8 karakter olmalıdır',
+    sifreUzun: 'Parola UTF-8 olarak en fazla 72 bayt olabilir',
+    bitisBaslangictanOnce: 'Bitiş tarihi başlangıç tarihinden önce olamaz',
+    tamamlananBitisZorunlu: 'Tamamlanan staj için bitiş tarihi zorunludur',
+    sektorKaldirilamaz: 'Sektör kaldırılamaz; listeden bir sektör seçin',
+    enAzBirAlan: 'En az bir alan gönderilmelidir',
+  },
+  firma: {
+    bulunamadi: 'Firma bulunamadı',
+    kullaniciAdiVar: 'Bu kullanıcı adı zaten kullanılıyor',
+    epostaVar: 'Bu e-posta adresi zaten kayıtlı',
+    firmaAdiVar: 'Bu firma adı zaten kayıtlı',
+    sektorBulunamadi: 'Seçilen sektör bulunamadı',
+  },
+  yetkinlik: {
+    bulunamadi: 'Yetkinlik bulunamadı',
+    zatenMevcut: 'Bu yetkinlik zaten mevcut',
+    kategoriBulunamadi: 'Seçilen kategori bulunamadı',
+    kullanimda: 'Bu yetkinlik kullanımda olduğu için silinemez.',
+    onayliKayitSilinemez: 'Onaylanmış yetkinlik kaydı silinemez.',
+  },
+  staj: {
+    bulunamadi: 'Staj bulunamadı',
+    basvuruBulunamadi: 'Seçilen başvuru bulunamadı',
+    basvuruZatenStajVar: 'Bu başvuru için zaten bir staj kaydı var',
+    sonlanmis: 'Sonlanmış staj güncellenemez.',
+    silinemez: 'Staj kayıtları silinemez; sonlandırmak için durumu iptal olarak güncelleyin.',
+  },
+  ik: {
+    IK04: 'Yeni seviye, mevcut en yüksek seviyeden yüksek olmalıdır.',
+    IK06: 'Onaylanmış yetkinlik kaydı silinemez.',
+    IK11: 'Firma yalnızca stajı devam eden veya tamamlanan öğrenciye karar verebilir.',
+    IK18: 'Pasif pozisyona başvuru yapılamaz.',
+    IK22: 'Kabul edilen başvuru için staj kaydı zorunludur.',
+    IK23Staj: 'Yalnızca kabul edilmiş başvurudan staj oluşturulabilir.',
+    IK23Geri: 'Stajı oluşturulmuş başvurunun kabul durumu değiştirilemez.',
+    IK28: 'Hesap rolü ile profil türü uyuşmuyor.',
+    IK39Pozisyon: 'Sektörü seçilmemiş firma pozisyon açamaz.',
+    IK39Kaldirma: 'Aktif pozisyonu olan firmanın sektörü kaldırılamaz.',
+  },
+} as const;
+
+// Yetkinlik silme kullanım yanıtında sayıların gösterildiği biçim.
+export function yetkinlikKullanimMesaji(sayilar: {
+  pozisyon: number;
+  ogrenciKaydi: number;
+  talep: number;
+}): string {
+  const parcalar: string[] = [];
+  if (sayilar.pozisyon > 0) parcalar.push(`pozisyon: ${String(sayilar.pozisyon)}`);
+  if (sayilar.ogrenciKaydi > 0) parcalar.push(`öğrenci kaydı: ${String(sayilar.ogrenciKaydi)}`);
+  if (sayilar.talep > 0) parcalar.push(`talep: ${String(sayilar.talep)}`);
+  return `Bu yetkinlik kullanımda olduğu için silinemez (${parcalar.join(', ')}).`;
+}
+
+export function enAzKarakter(min: number): string {
+  return `En az ${String(min)} karakter olmalıdır`;
+}
+
+export function enFazlaKarakter(max: number): string {
+  return `En fazla ${String(max)} karakter olabilir`;
+}
+
+export function aralikMesaji(min: number, max: number): string {
+  return `Değer ${String(min)} ile ${String(max)} arasında olmalıdır`;
+}
+
+export function gecisMesaji(eski: string, yeni: string): string {
+  return `Geçersiz durum geçişi: ${eski} → ${yeni}.`;
+}
+
+export function basvuruDurumMesaji(durum: string): string {
+  return `Yalnızca beklemedeki başvuru kabul edilebilir (başvurunun durumu: ${durum}).`;
+}
