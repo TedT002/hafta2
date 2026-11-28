@@ -1,0 +1,11 @@
+# Üretilen ve kilit dosyaları
+node_modules
+dist
+coverage
+package-lock.json
+
+# Markdown belgeleri ve SQL dosyaları bu kapsamın dışında (ayrı biçim kuralları)
+*.md
+docs
+db
+docker-compose.yml
