@@ -1,11 +1,18 @@
 # ER Diyagramı v1
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v1.2 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v1.3 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Veri tabanı tasarımı — Tahir TAŞ
+**Gözden geçiren:** Geliştirici — Tarık Kılıç
 **Tarih:** 28.11.2026
 **İlgili görev:** P2-04 — Kavramsal ER diyagramını çiz
-**Kaynak:** `06-veri-sozlugu.md` · Doğrulama: `sql/schema_taslak.sql` PostgreSQL 16'da hatasız kurulmuştur
+**Kaynak:** `06-veri-sozlugu.md` · Şema doğruluk kaynağı: `db/schema.sql` (PostgreSQL 16'da temiz kurulumla doğrulanmıştır)
+
+**Sürüm geçmişi**
+
+| Sürüm | Tarih | Değişiklik | Yazan |
+|---|---|---|---|
+| v1.3 | 28.11.2026 | db/schema.sql ile eşitlendi; şema atıfları güncellendi | Tarık Kılıç |
 
 **Dosyalar**
 
