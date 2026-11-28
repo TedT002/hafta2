@@ -1,7 +1,7 @@
 # 06 — Veri Sözlüğü
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v0.7 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v0.8 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Analist — Tahir TAŞ
 **Tarih:** 28.11.2026
 **İlgili görev:** P2-03 — Varlıkları ve veri sözlüğünü çıkar
@@ -16,6 +16,7 @@
 | v0.5 | 28.11.2026 | Veri tipi optimizasyonu (SMALLINT sözlük anahtarları, TIMESTAMPTZ, durum alanı uzunlukları); `onay_duzeyi` sözlük tablosu; büyük/küçük harf duyarsız benzersizlik; FK indeksleri; ret sonrası yeniden onay kuralı (İK-46). Şema PostgreSQL 16'da kurularak doğrulandı | Tahir TAŞ |
 | v0.6 | 28.11.2026 | Firma reddi koordinatör onayından ağır basar (İK-47); pozisyon/firma/öğrenci pasifleştirmenin başvurulara etkisi (İK-48 – İK-50) | Tahir TAŞ |
 | v0.7 | 28.11.2026 | Talep tablolarını ayırma gerekçesi düzeltildi (normal form ihlali değil, tasarım tercihi); normalizasyon notlarından `08-normalizasyon.md`'ye bağlantı | Tahir TAŞ |
+| v0.8 | 28.11.2026 | Şema incelemesindeki karar noktaları (#17): stajı sonlanan başvuru `kapandi` olur ve yeniden başvuruya açılır (İK-19, İK-51); sonlanmış staj değiştirilemez (İK-52); firmanın reddettiği kayıt koordinatör onaylı olsa da silinebilir (İK-06); boş veya yalnızca boşluktan oluşan ret gerekçesi kabul edilmez; ilişki tablosuna `yetkinlik_talebi.kategori_id` eklendi | Tahir TAŞ |
 
 > Bu belge mantıksal tasarımın temelidir. ER diyagramı (P2-04) ve `schema.sql` (P2-08) bu belgeyle tutarlı olmalıdır.
 
@@ -166,9 +167,11 @@ CHECK (
 )
 -- Onaylanan talep bir yetkinliğe bağlı olmalı; diğerleri bağlanamaz
 CHECK ( (durum = 'onaylandi') = (olusturulan_yetkinlik_id IS NOT NULL) )
--- Ret gerekçesi zorunlu
-CHECK ( durum <> 'reddedildi' OR karar_aciklama IS NOT NULL )
+-- Ret gerekçesi zorunlu; boş veya yalnızca boşluktan oluşan metin kabul edilmez
+CHECK ( durum <> 'reddedildi' OR COALESCE(btrim(karar_aciklama), '') <> '' )
 ```
+
+> Not: `... OR btrim(karar_aciklama) <> ''` biçimi yanlış olur: gerekçe NULL iken ifade NULL döner ve CHECK geçer. `COALESCE` NULL'ı da boş metin gibi reddeder.
 
 ### 2.8a `sektor_talebi`
 
@@ -276,9 +279,9 @@ CHECK (
   (firma_durum <> 'yok' AND onaylayan_firma_id IS NOT NULL AND firma_karar_tarihi IS NOT NULL)
 )
 
--- Ret gerekçeleri zorunlu
-CHECK ( koordinator_durum <> 'reddedildi' OR koordinator_aciklama IS NOT NULL )
-CHECK ( firma_durum       <> 'reddedildi' OR firma_aciklama       IS NOT NULL )
+-- Ret gerekçeleri zorunlu; boş veya yalnızca boşluk kabul edilmez (bkz. 2.8 notu)
+CHECK ( koordinator_durum <> 'reddedildi' OR COALESCE(btrim(koordinator_aciklama), '') <> '' )
+CHECK ( firma_durum       <> 'reddedildi' OR COALESCE(btrim(firma_aciklama), '')       <> '' )
 ```
 
 ### 2.13 `basvuru` (M:N)
@@ -291,21 +294,24 @@ CHECK ( firma_durum       <> 'reddedildi' OR firma_aciklama       IS NOT NULL )
 | ogrenci_id | INTEGER | FK → ogrenci, NN | |
 | pozisyon_id | INTEGER | FK → pozisyon, NN | |
 | basvuru_tarihi | TIMESTAMPTZ | NN, DEFAULT now() | |
-| durum | VARCHAR(12) | NN, CHECK IN ('beklemede','kabul','ret','geri_cekildi'), DEFAULT 'beklemede' | |
-| karar_tarihi | TIMESTAMPTZ | | Firma kararı verildiğinde dolu |
+| durum | VARCHAR(12) | NN, CHECK IN ('beklemede','kabul','ret','geri_cekildi','kapandi'), DEFAULT 'beklemede' | `kapandi`: stajı sonlanmış kabul başvurusu (İK-51) |
+| karar_tarihi | TIMESTAMPTZ | | Firma kararı verildiğinde dolu; `kapandi` durumunda kabul tarihi korunur |
 | karar_aciklama | TEXT | | Firmanın notu / ret gerekçesi |
 
 Tablo düzeyi kısıtlar:
 
 ```sql
--- Firma kararı (kabul/ret) varsa karar tarihi dolu olmalı
-CHECK ( (durum IN ('kabul','ret')) = (karar_tarihi IS NOT NULL) )
+-- Firma kararı (kabul/ret) varsa karar tarihi dolu olmalı; kapandi kabulden geldiği için tarih korunur
+CHECK ( (durum IN ('kabul','ret','kapandi')) = (karar_tarihi IS NOT NULL) )
 
 -- Aynı öğrenci–pozisyon için aynı anda yalnızca bir etkin (beklemede veya kabul) başvuru olabilir.
--- Reddedilen veya geri çekilen başvurudan sonra yeniden başvurulabilir. (PostgreSQL kısmi benzersiz indeks)
+-- Reddedilen, geri çekilen veya stajı sonlanarak kapanan başvurudan sonra yeniden başvurulabilir.
+-- (PostgreSQL kısmi benzersiz indeks)
 CREATE UNIQUE INDEX uq_basvuru_etkin ON basvuru (ogrenci_id, pozisyon_id)
   WHERE durum IN ('beklemede','kabul');
 ```
+
+> Tasarım notu: `kapandi` bilgisi `staj.durum`'dan türetilebilir. Kısmi benzersiz indeks başka bir tabloya bakamadığı için bu bilgi başvuru satırında tutulur. Değeri yalnızca İK-51 trigger'ı yazar; böylece iki tablo birbiriyle çelişemez (bkz. `08-normalizasyon.md`, Bölüm 7).
 
 ### 2.14 `staj`
 
@@ -317,7 +323,7 @@ Yalnızca kabul edilmiş bir başvurudan oluşur. Öğrenci, pozisyon ve firma b
 | basvuru_id | INTEGER | FK → basvuru, NN, UQ | Bir başvurudan en fazla bir staj (1:0..1) |
 | baslangic_tarihi | DATE | NN | |
 | bitis_tarihi | DATE | CHECK (bitis_tarihi IS NULL OR bitis_tarihi >= baslangic_tarihi) | |
-| durum | VARCHAR(12) | NN, CHECK IN ('planlandi','devam_ediyor','tamamlandi','iptal'), DEFAULT 'planlandi' | Firma günceller |
+| durum | VARCHAR(12) | NN, CHECK IN ('planlandi','devam_ediyor','tamamlandi','iptal'), DEFAULT 'planlandi' | Firma günceller; `tamamlandi` ve `iptal` sonlanmıştır (İK-52) |
 
 ---
 
@@ -336,7 +342,7 @@ Kural numaraları eklenme sırasını izler; konuya göre gruplanmıştır.
 | İK-03 | Aynı öğrenci, aynı yetkinliği aynı seviyede iki kez ekleyemez | DB (UQ) |
 | İK-04 | Yeni kayıt, o yetkinlikteki mevcut en yüksek seviyeden yüksek olmalıdır. Hesaplamada yalnızca **sayılan** kayıtlar dikkate alınır; reddedilmiş kayıtlar (bkz. 3.5) hariçtir | TRG / APP |
 | İK-05 | Öğrenci yetkinlik kayıtları düzenlenmez; yalnızca eklenir/silinir | APP (düzenleme ekranı yok); onay alanları hariç |
-| İK-06 | Öğrenci yalnızca onaylanmamış kayıtlarını silebilir (koordinatör veya firma onayı olan kayıt silinemez) | TRG / APP |
+| İK-06 | Öğrenci yalnızca sayılan onayı olmayan kayıtlarını silebilir. Silinemeyen kayıt: `firma_durum = 'onaylandi'` **veya** (`koordinator_durum = 'onaylandi'` **ve** `firma_durum <> 'reddedildi'`). Firmanın reddettiği kayıt koordinatör onaylı olsa bile hiçbir hesapta sayılmadığı için (İK-47) silinebilir ve İK-46'ya göre yeniden eklenebilir | TRG / APP |
 | İK-07 | Kanıt isteğe bağlıdır | DB (NULL olabilir) |
 | İK-08 | Profili onaya gönderme, öğrencinin `beyan` durumundaki tüm kayıtlarını `bekliyor` yapar | APP |
 | İK-09 | Koordinatör yalnızca kendisine bağlı öğrencilerin `bekliyor` kayıtlarına karar verir; kayıt bazında veya toplu | APP |
@@ -366,7 +372,7 @@ Kural numaraları eklenme sırasını izler; konuya göre gruplanmıştır.
 | ID | Kural | Uygulama yeri |
 |---|---|---|
 | İK-18 | Öğrenci yalnızca aktif pozisyona başvurabilir | TRG / APP |
-| İK-19 | Bir öğrenci aynı pozisyona, önceki başvurusu `beklemede` veya `kabul` durumundayken tekrar başvuramaz; `ret` veya `geri_cekildi` sonrası yeniden başvurabilir | DB (kısmi UNIQUE indeks, bkz. 2.13) |
+| İK-19 | Bir öğrenci aynı pozisyona, önceki başvurusu `beklemede` veya `kabul` durumundayken tekrar başvuramaz; `ret`, `geri_cekildi` veya `kapandi` (staj sonlandı, İK-51) sonrası yeniden başvurabilir | DB (kısmi UNIQUE indeks, bkz. 2.13) |
 | İK-20 | Firma yalnızca kendi pozisyonlarına gelen başvurulara karar verir | APP |
 | İK-21 | Öğrenci, karar verilmemiş başvurusunu geri çekebilir | APP |
 | İK-22 | Başvuru kabul edildiğinde staj kaydı aynı işlemde oluşturulur | APP (transaction) / TRG |
@@ -376,6 +382,8 @@ Kural numaraları eklenme sırasını izler; konuya göre gruplanmıştır.
 | İK-26 | Staj bitiş tarihi başlangıçtan önce olamaz | DB (CHECK) |
 | İK-27 | Koordinatör kendisine bağlı öğrencilerin başvuru ve stajlarını görüntüler | APP |
 | İK-48 | Pozisyon pasifleştirildiğinde o pozisyonun `beklemede` başvuruları aynı işlemde `ret` olur; karar açıklaması "Pozisyon kapatıldı" yazılır. Pozisyon yeniden aktifleşirse başvurular geri gelmez; öğrenci yeniden başvurabilir (İK-19) | APP (transaction) |
+| İK-51 | Staj `tamamlandi` veya `iptal` olduğunda başvurusu aynı işlemde `kabul` → `kapandi` olur; kabul tarihi ve açıklaması korunur. Kapanan başvuru etkin sayılmaz, öğrenci aynı pozisyona yeniden başvurabilir (İK-19). `kapandi` başka yoldan oluşamaz ve geri alınamaz | TRG |
+| İK-52 | Sonlanmış staj (`tamamlandi` veya `iptal`) başka bir duruma geçemez | TRG + APP |
 
 ### 3.4 Hesap ve güvenlik
 
@@ -458,6 +466,7 @@ Uygulama notu: İK-42'deki eşitlik kuralı sorguda açıkça uygulanmalıdır (
 | firma – pozisyon | 1 : N | pozisyon.firma_id | RESTRICT |
 | yetkinlik_kategori – yetkinlik | 1 : N | yetkinlik.kategori_id | RESTRICT |
 | firma – yetkinlik_talebi | 1 : N | yetkinlik_talebi.firma_id | RESTRICT |
+| yetkinlik_kategori – yetkinlik_talebi (önerilen) | 1 : N | yetkinlik_talebi.kategori_id | RESTRICT |
 | koordinator – yetkinlik_talebi (karar veren) | 0..1 : N | yetkinlik_talebi.karar_veren_koordinator_id | RESTRICT |
 | yetkinlik_talebi – yetkinlik (oluşan) | 0..1 : 0..1 | yetkinlik_talebi.olusturulan_yetkinlik_id | RESTRICT |
 | firma – sektor_talebi | 1 : N | sektor_talebi.firma_id | RESTRICT |
