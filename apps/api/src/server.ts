@@ -1,17 +1,13 @@
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
 import { logger } from './config/logger.js';
+import { baslatmaEngeli } from './config/baslatma-korumasi.js';
 import { KonfigurasyonHatasi, loadConfig, type UygulamaAyarlari } from './config/env.js';
 import { createPool } from './db/pool.js';
 import { query } from './db/query.js';
 
 // Graceful shutdown: devam eden istekler en fazla 10 saniye beklenir (sözleşme 3.4).
 const KAPANIS_ZAMAN_ASIMI_MS = 10_000;
-
-// Fail-closed: kimlik doğrulama ve yetkilendirme uygulanana kadar production modunda
-// başlatılmaz. Aksi halde tüm uç noktalar kimliksiz ve internete açık olabilirdi.
-const YETKILENDIRME_UYGULANMADI_MESAJI =
-  'Yetkilendirme uygulanmadan production modunda başlatılamaz';
 
 function hataAdi(hata: unknown): string {
   return hata instanceof Error ? hata.name : 'BILINMEYEN';
@@ -31,13 +27,18 @@ function ayarlariYukle(): UygulamaAyarlari {
 async function baslat(): Promise<void> {
   const ayarlar = ayarlariYukle();
 
-  if (ayarlar.nodeEnv === 'production') {
-    logger.fatal(YETKILENDIRME_UYGULANMADI_MESAJI);
+  // Fail-closed: yetkilendirme uygulanana kadar production veya loopback dışı HOST ile başlatılmaz.
+  const engel = baslatmaEngeli(ayarlar);
+  if (engel !== null) {
+    // stderr'e SENKRON yazılır: log hedefi asenkron bir transport olursa process.exit() mesajı
+    // yutabilir; operatör neden başlamadığını görebilmeli.
+    process.stderr.write(`${engel}\n`);
+    logger.fatal(engel);
     process.exit(1);
   }
 
   logger.level = ayarlar.logLevel;
-  const pool = createPool(ayarlar.databaseUrl);
+  const pool = createPool(ayarlar.databaseUrl, ayarlar.lockTimeoutMs);
 
   // Açılış kontrolü: veri tabanına ulaşılamıyorsa süreç hata ile çıkar. Bağlantı dizesi yazılmaz.
   try {
@@ -71,7 +72,13 @@ async function baslat(): Promise<void> {
 
   let kapaniyor = false;
   const kapat = (sinyal: NodeJS.Signals): void => {
-    if (kapaniyor) return;
+    // İkinci sinyal (ör. operatörün tekrar Ctrl+C'si) "beklemeyi bırak" demektir: 10 saniyelik
+    // zaman aşımını beklemeden hemen çıkılır. Devam eden istekler yarım kalabilir; bu bilinçli.
+    if (kapaniyor) {
+      logger.warn({ sinyal }, 'İkinci kapatma sinyali alındı; hemen çıkılıyor');
+      // Kabuk geleneği: 128 + sinyal numarası (SIGINT=2 → 130, SIGTERM=15 → 143).
+      process.exit(sinyal === 'SIGINT' ? 130 : 143);
+    }
     kapaniyor = true;
     logger.info({ sinyal }, 'Kapatma başladı; yeni bağlantı kabul edilmeyecek');
 
