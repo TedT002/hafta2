@@ -5,6 +5,7 @@ import {
   dogrulamaHatasiMesajli,
   eszamanliIslem,
   isKuraliIhlali,
+  kilitZamanAsimi,
   kullanimda,
   sunucuHatasi,
   veritabaniErisilemiyor,
@@ -202,6 +203,10 @@ function esleIc(hata: unknown, islem?: Islem): AppError | null {
     case '40001':
     case '40P01':
       return eszamanliIslem();
+    case '55P03':
+      // lock_timeout aşıldı: yeniden denenmez (kilit sahibi uzun sürüyor olabilir),
+      // istemciye "tekrar deneyin" denir; 500 değil 409'dur.
+      return kilitZamanAsimi();
     default:
       return null;
   }
