@@ -44,7 +44,7 @@ export const stajOlusturSemasi = z
     basvuru_id: basvuruIdAlani(),
     baslangic_tarihi: tarihAlani(),
     bitis_tarihi: tarihAlani().nullable().optional(),
-    karar_aciklama: opsiyonelMetin(2000),
+    karar_aciklama: opsiyonelMetin(2000, { cokSatirli: true }),
   })
   .superRefine((govde, ctx) => {
     const bitis = govde.bitis_tarihi;

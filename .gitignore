@@ -4,6 +4,10 @@
 !.env.example
 *.pem
 *.key
+*.p12
+*.pfx
+# Paket yöneticisi yapılandırması kayıt defteri token'ı içerebilir
+.npmrc
 
 # --- Node.js ---
 node_modules/
@@ -40,6 +44,10 @@ logs/
 
 # --- Ders belgelerinin orijinalleri (kişisel veri içerir; Markdown sürümü docs/ders/ altında) ---
 docs/ders/*.docx
+
+# --- Ofis/PDF çıktıları (kişisel veri içerebilir; yanlışlıkla commit edilmesin) ---
+*.pdf
+*.xlsx
 
 # --- Yerel veri / yüklemeler ---
 uploads/

@@ -19,8 +19,15 @@
 
 services:
   db:
-    # Alt sürüme sabitlenir: herkes aynı sürümle kurar, sürpriz güncelleme olmaz.
-    image: postgres:16.16-alpine
+    # Alt sürüme VE digest'e sabitlenir: etiketler (tag) sonradan başka bir
+    # imaja taşınabilir; digest ise değişmez içerik karmasıdır. Böylece herkes
+    # (ve CI) birebir aynı imajı çeker, tedarik zinciri sürprizi olmaz.
+    # Güncelleme: yeni sürüme geçerken
+    #   docker pull postgres:<yeni-sürüm>-alpine
+    #   docker image inspect postgres:<yeni-sürüm>-alpine --format '{{index .RepoDigests 0}}'
+    # çıktısındaki sha256 değerini aşağıya yazın; etiketi de birlikte güncelleyin.
+    # (CI'daki services.postgres imajı da aynı sürümde tutulmalıdır.)
+    image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-staj_yetkinlik}
       POSTGRES_USER: ${POSTGRES_USER:-staj_admin}

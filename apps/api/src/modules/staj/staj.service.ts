@@ -96,6 +96,14 @@ export function createStajService(pool: Pool): StajServisi {
     },
 
     async kabulEt(girdi) {
+      // Bilinçli karar (#24): kabulEt pozisyonun/firmanın aktifliğini AYRICA kontrol etmez.
+      // Neden güvenli? Başvuru satırı FOR UPDATE ile kilitlenir. Firma pasifleştirmesinin
+      // beklemedeki başvuruları reddeden UPDATE'i (firma.repository.ts) aynı satırda bekler.
+      //  - Önce kabul commit olursa: satır artık 'kabul' olduğundan pasifleştirme onu atlar
+      //    (İK-48/49 yalnızca 'beklemede' başvuruları etkiler). Sonuç "önce kabul, sonra
+      //    pasifleştirme" seri sırasıyla aynıdır; kabul edilmiş staj pasif firmada kalabilir.
+      //  - Önce pasifleştirme commit olursa: başvuru 'ret' olur, aşağıdaki durum kontrolü
+      //    409 DURUM_CAKISMASI döner.
       // Tek transaction (FR-21, İK-22, İK-23). Sıra zorunludur: başvuru 'kabul' yapılmadan
       // staj eklenemez (fn_ik23 kontrolü). İK-22 ertelenmiş kontrolü COMMIT anında çalışır.
       const stajId = await islemde('ekleme', () =>

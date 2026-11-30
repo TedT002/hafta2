@@ -6,6 +6,7 @@ import { kayitBulunamadi, sunucuHatasi } from '../../errors/app-error.js';
 import { islemde } from '../../errors/pg-error-map.js';
 import { MESAJ } from '../../errors/messages.js';
 import {
+  aktiflestirFirma,
   findFirmaById,
   insertFirma,
   insertKullanici,
@@ -187,9 +188,12 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
 
     async aktiflestir(id) {
       // Pozisyonlar otomatik açılmaz (İK-49); yalnızca hesap aktif edilir.
-      // Idempotent: zaten aktif hesapta UPDATE aynı değeri yazar.
-      const firma = await firmaGetirZorunlu(id);
-      await islemde('guncelleme', () => setKullaniciAktif(pool, firma.kullanici_id, true));
+      // Idempotent: zaten aktif hesapta UPDATE aynı değeri yazar. Tek UPDATE (sözleşme 4.1.7):
+      // önceden SELECT yapılmaz; firma yoksa UPDATE satır döndürmez → 404.
+      const bulundu = await islemde('guncelleme', () => aktiflestirFirma(pool, id));
+      if (!bulundu) {
+        throw kayitBulunamadi(MESAJ.firma.bulunamadi);
+      }
       return firmaDtoOlustur(await firmaGetirZorunlu(id));
     },
 

@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import {
+  EN_AZ_KILIT_ZAMAN_ASIMI_MS,
+  EN_FAZLA_KILIT_ZAMAN_ASIMI_MS,
+  VARSAYILAN_KILIT_ZAMAN_ASIMI_MS,
+} from './zaman-asimlari.js';
 
 // Ortam değişkenlerinin tek kaynağı (sözleşme 7.1). Doğrulama hatasında
 // yalnızca EKSİK veya GEÇERSİZ anahtar adları raporlanır; değerler asla
@@ -14,6 +19,7 @@ export interface UygulamaAyarlari {
   corsOrigins: string[];
   bcryptRounds: number;
   logLevel: LogSeviyesi;
+  lockTimeoutMs: number;
 }
 
 export interface TestAyarlari {
@@ -80,12 +86,19 @@ const corsOriginSemasi = z
 const uygulamaSemasi = z.object({
   DATABASE_URL: postgresUrlSemasi,
   PORT: tamSayiDizgisi(1, 65535).optional(),
-  // Varsayılan yalnızca yerel makine. Konteyner içinde 0.0.0.0 gerekir (bkz. .env.example).
+  // Varsayılan yalnızca yerel makine. Loopback dışı değerler yetkilendirme uygulanana kadar
+  // başlatmada reddedilir (bkz. config/baslatma-korumasi.ts).
   HOST: z.string().trim().min(1).max(255).optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']).optional(),
   CORS_ORIGIN: corsOriginSemasi.optional(),
   BCRYPT_ROUNDS: tamSayiDizgisi(10, 14).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+  // Satır kilidi bekleme sınırı (ms). Alt sınır: çok kısa değer sağlıklı işlemleri de düşürür.
+  // Üst sınır statement_timeout'tan küçüktür (bkz. zaman-asimlari.ts).
+  LOCK_TIMEOUT_MS: tamSayiDizgisi(
+    EN_AZ_KILIT_ZAMAN_ASIMI_MS,
+    EN_FAZLA_KILIT_ZAMAN_ASIMI_MS,
+  ).optional(),
 });
 
 const testSemasi = z.object({
@@ -113,6 +126,7 @@ export function loadConfig(ortam: Ortam = process.env): UygulamaAyarlari {
     corsOrigins: veri.CORS_ORIGIN ?? [],
     bcryptRounds: veri.BCRYPT_ROUNDS ?? 12,
     logLevel: veri.LOG_LEVEL ?? 'info',
+    lockTimeoutMs: veri.LOCK_TIMEOUT_MS ?? VARSAYILAN_KILIT_ZAMAN_ASIMI_MS,
   };
 }
 

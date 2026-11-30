@@ -7,9 +7,8 @@ import {
   firmaGuncellemeSemasi,
   firmaKayitSemasi,
   firmaListeSorgusu,
-  sayfalamaSorgusu,
-  takvimTarihiMi,
 } from '../../../src/modules/firma/firma.schemas.js';
+import { sayfalamaSorgusu, takvimTarihiMi } from '../../../src/validation/ortak.js';
 import {
   yetkinlikGuncellemeSemasi,
   yetkinlikListeSorgusu,
@@ -21,7 +20,7 @@ import {
   stajOlusturSemasi,
 } from '../../../src/modules/staj/staj.schemas.js';
 import { zodHatasiniAlanlaraCevir } from '../../../src/middleware/validate.js';
-import { MESAJ } from '../../../src/errors/messages.js';
+import { MESAJ, enAzKarakter, enFazlaKarakter } from '../../../src/errors/messages.js';
 
 // Başarılıysa boş nesne, başarısızsa alan → mesaj sözlüğü.
 function hatalar(sema: ZodType, girdi: unknown): Record<string, string> {
@@ -56,9 +55,48 @@ describe('firmaKayitSemasi (sözleşme 4.1.3)', () => {
     expect(gecerliMi(firmaKayitSemasi, { ...GECERLI_FIRMA, kullanici_adi: 'a'.repeat(50) })).toBe(
       true,
     );
-    expect(
-      hatalar(firmaKayitSemasi, { ...GECERLI_FIRMA, kullanici_adi: 'a'.repeat(51) }),
-    ).toHaveProperty('kullanici_adi');
+    expect(hatalar(firmaKayitSemasi, { ...GECERLI_FIRMA, kullanici_adi: 'a'.repeat(51) })).toEqual({
+      kullanici_adi: enFazlaKarakter(50),
+    });
+  });
+
+  it('kullanici_adi: 3 karakter kabul, 2 karakter reddedilir (alt sınır)', () => {
+    expect(gecerliMi(firmaKayitSemasi, { ...GECERLI_FIRMA, kullanici_adi: 'abc' })).toBe(true);
+    expect(hatalar(firmaKayitSemasi, { ...GECERLI_FIRMA, kullanici_adi: 'ab' })).toEqual({
+      kullanici_adi: enAzKarakter(3),
+    });
+  });
+
+  it.each(['ali.veli', 'ali_veli', 'ali-veli', 'a1b2c3', 'a_b', 'a-b', 'a.b.c', 'a_.b'])(
+    'kullanici_adi izin listesine uyan "%s" kabul edilir',
+    (ad) => {
+      expect(gecerliMi(firmaKayitSemasi, { ...GECERLI_FIRMA, kullanici_adi: ad })).toBe(true);
+    },
+  );
+
+  it.each([
+    ['Ali', 'büyük harf'],
+    ['ali veli', 'boşluk'],
+    ['ali@veli', '@ işareti'],
+    ['irem\u015f', 'Türkçe harf (ş)'],
+    ['ali\u0131', 'noktasız ı'],
+    ['\u0430li', 'Kiril "а" (Latin a taklidi)'],
+    ['ali/veli', 'eğik çizgi'],
+    ['ali\u200bveli', 'sıfır genişlikli boşluk'],
+    ['ali\u202eveli', 'yön değiştirme (RLO)'],
+    ['ali\nveli', 'satır sonu'],
+    ['ali😀', 'emoji'],
+    ['.ali', 'noktayla başlıyor'],
+    ['ali.', 'noktayla bitiyor'],
+    ['_ali', 'alt çizgiyle başlıyor'],
+    ['ali-', 'tireyle bitiyor'],
+    ['a..b', 'ardışık nokta'],
+    ['...', 'yalnızca noktalar'],
+    ['___', 'yalnızca alt çizgiler'],
+  ])('kullanici_adi "%s" reddedilir: %s', (ad) => {
+    expect(hatalar(firmaKayitSemasi, { ...GECERLI_FIRMA, kullanici_adi: ad })).toEqual({
+      kullanici_adi: MESAJ.alan.kullaniciAdiKarakter,
+    });
   });
 
   it('kullanici_adi trim edilir; boşluktan oluşan değer boş sayılır', () => {
@@ -475,6 +513,129 @@ describe('NUL karakter denetimi (metin ve parola alanları)', () => {
   it('ad alanında NUL karakter reddedilir (güncelleme şeması dahil)', () => {
     expect(hatalar(firmaGuncellemeSemasi, { ad: 'Firma\u0000' })).toEqual({
       ad: MESAJ.alan.gecersizKarakter,
+    });
+  });
+});
+
+describe('web_sitesi: URL içinde kullanıcı adı/parola (userinfo) reddi', () => {
+  it.each([
+    'https://kullanici:parola@ornek.example',
+    'https://kullanici@ornek.example',
+    'http://:parola@ornek.example/yol',
+    'https://@ornek.example',
+    'https://banka.example@kotu.example',
+  ])('"%s" reddedilir', (adres) => {
+    expect(hatalar(firmaKayitSemasi, { ...GECERLI_FIRMA, web_sitesi: adres })).toEqual({
+      web_sitesi: MESAJ.alan.webAdresiKimlikBilgisi,
+    });
+    expect(hatalar(firmaGuncellemeSemasi, { web_sitesi: adres })).toEqual({
+      web_sitesi: MESAJ.alan.webAdresiKimlikBilgisi,
+    });
+  });
+
+  it.each([
+    'https://ornek.example',
+    'https://ornek.example/yol?e=a@b.example',
+    'https://ornek.example/#kullanici@ornek',
+    'http://ornek.example:8080/a@b',
+  ])('kimlik bilgisi olmayan "%s" kabul edilir (@ yalnızca yol/sorgu/parçada)', (adres) => {
+    expect(gecerliMi(firmaKayitSemasi, { ...GECERLI_FIRMA, web_sitesi: adres })).toBe(true);
+  });
+});
+
+describe('görünen metinlerde kontrol (Cc) ve biçim (Cf) karakterleri', () => {
+  const ALANLAR = [
+    ['ad', 'ad'],
+    ['sehir', 'sehir'],
+  ] as const;
+
+  it.each([
+    ['\u200b', 'sıfır genişlikli boşluk (Cf)'],
+    ['\u200d', 'sıfır genişlikli birleştirici (Cf)'],
+    ['\u202e', 'sağdan sola geçersiz kılma (Cf)'],
+    ['\u2066', 'yön yalıtımı (Cf)'],
+    ['\ufeff', 'BOM (Cf)'],
+    ['\u00ad', 'yumuşak tire (Cf)'],
+    ['\u2028', 'satır ayırıcı (Zl)'],
+    ['\u2029', 'paragraf ayırıcı (Zp)'],
+    ['\ue000', 'özel kullanım (Co)'],
+    ['\ud800', 'eşlenmemiş surrogate (Cs)'],
+    ['\u0007', 'BEL kontrol karakteri (Cc)'],
+    ['\u001b', 'ESC kontrol karakteri (Cc)'],
+    ['\u007f', 'DEL (Cc)'],
+    ['\n', 'satır sonu (tek satırlık alanda)'],
+    ['\t', 'sekme (tek satırlık alanda)'],
+  ])('tek satırlık alanlar %s karakterini (%s) reddeder', (karakter) => {
+    for (const [alan] of ALANLAR) {
+      expect(hatalar(firmaKayitSemasi, { ...GECERLI_FIRMA, [alan]: `Ab${karakter}c` })).toEqual({
+        [alan]: MESAJ.alan.gecersizKarakter,
+      });
+    }
+    expect(hatalar(yetkinlikOlusturSemasi, { ad: `Ab${karakter}c`, kategori_id: 1 })).toEqual({
+      ad: MESAJ.alan.gecersizKarakter,
+    });
+  });
+
+  it('çok satırlı alanlar (aciklama) \\n, \\r ve \\t kabul eder; diğer Cc ve Cf karakterlerini reddeder', () => {
+    expect(
+      gecerliMi(firmaKayitSemasi, { ...GECERLI_FIRMA, aciklama: 'Satır 1\r\nSatır 2\tSütun' }),
+    ).toBe(true);
+    for (const karakter of [
+      '\u0007',
+      '\u001b',
+      '\u200b',
+      '\u202e',
+      '\u2028',
+      '\u2029',
+      '\ue000',
+      '\ud800',
+    ]) {
+      expect(hatalar(firmaKayitSemasi, { ...GECERLI_FIRMA, aciklama: `a${karakter}b` })).toEqual({
+        aciklama: MESAJ.alan.gecersizKarakter,
+      });
+    }
+    expect(
+      hatalar(stajOlusturSemasi, {
+        basvuru_id: 1,
+        baslangic_tarihi: '2027-02-01',
+        karar_aciklama: 'a\u202eb',
+      }),
+    ).toEqual({
+      karar_aciklama: MESAJ.alan.gecersizKarakter,
+    });
+  });
+
+  it('Cn eklenmedi: atanmamış kod noktası değil, güncel emoji ve Türkçe karakterler kabul edilir', () => {
+    expect(gecerliMi(firmaKayitSemasi, { ...GECERLI_FIRMA, ad: 'Firma 🫠' })).toBe(true);
+  });
+
+  it('Türkçe harfler, noktalama, boşluk ve emoji (Cf içermeyen) serbesttir', () => {
+    expect(
+      gecerliMi(firmaKayitSemasi, {
+        ...GECERLI_FIRMA,
+        ad: 'Çağrı Öğüt Şirketi İ.Ş. - ğüşıöç 😀',
+        sehir: 'Şanlıurfa',
+      }),
+    ).toBe(true);
+  });
+
+  it('web_sitesi ve arama metni de görünmez karakterleri reddeder', () => {
+    expect(
+      hatalar(firmaKayitSemasi, { ...GECERLI_FIRMA, web_sitesi: 'https://a.example/\u202e' }),
+    ).toEqual({
+      web_sitesi: MESAJ.alan.gecersizKarakter,
+    });
+    expect(hatalar(yetkinlikListeSorgusu, { ara: 'a\u200bb' })).toEqual({
+      ara: MESAJ.alan.gecersizKarakter,
+    });
+  });
+
+  it('PATCH şemaları da aynı denetimi uygular', () => {
+    expect(hatalar(firmaGuncellemeSemasi, { ad: 'A\u200bB' })).toEqual({
+      ad: MESAJ.alan.gecersizKarakter,
+    });
+    expect(hatalar(yetkinlikGuncellemeSemasi, { aciklama: 'A\u202eB' })).toEqual({
+      aciklama: MESAJ.alan.gecersizKarakter,
     });
   });
 });

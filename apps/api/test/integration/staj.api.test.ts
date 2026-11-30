@@ -15,6 +15,7 @@ import {
   stajliBasvuruEkle,
 } from '../setup/fixtures.js';
 import { MESAJ } from '../../src/errors/messages.js';
+import { loadTestConfig } from '../../src/config/env.js';
 
 const YOL = '/api/v1/stajlar';
 
@@ -38,7 +39,9 @@ let havuz: pg.Pool;
 let app: Express;
 
 beforeAll(() => {
-  havuz = createTestPool();
+  // lock_timeout bilinçli yükseltilir (8 sn): eşzamanlı kabul testi isteklerin kilitte beklediğini
+  // 4 sn'ye kadar yoklar; varsayılan 5 sn'lik sınır yavaş CI'da bu payı yetersiz bırakıp testi flaky yapardı.
+  havuz = createTestPool(8_000);
   app = createTestApp(havuz);
 });
 
@@ -79,6 +82,35 @@ async function bekleyenBasvuru(): Promise<{
     pozisyonId: temel.pozisyonId,
   });
   return { basvuruId, ...temel };
+}
+
+// FOR UPDATE içeren bir sorguda satır kilidi için bekleyen backend'lerin sayısı ('Lock' beklemesi).
+// application_name 'staj-api' yalnızca uygulama havuzunun bağlantılarıdır (kilitçi oturum hariç).
+async function kilitteBekleyenSayisi(): Promise<number> {
+  const sonuc = await havuz.query<{ n: number }>(
+    `SELECT count(*)::int AS n
+       FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND application_name = 'staj-api'
+        AND wait_event_type = 'Lock'
+        AND query ILIKE '%FOR UPDATE%'`,
+  );
+  return sonuc.rows[0]?.n ?? 0;
+}
+
+// İsteklerin kilitte beklediği kanıtlanana kadar yoklar. Zaman aşımı olursa test başarısız olur;
+// bu, kilidin (FOR UPDATE) gerçekten alınmadığı anlamına gelir. Sınır (4 sn), bu testin havuzundaki lock_timeout'tan (8 sn) kısadır.
+async function beklemeyiBekle(beklenen: number): Promise<void> {
+  const bitis = Date.now() + 4_000;
+  let son = 0;
+  while (Date.now() < bitis) {
+    son = await kilitteBekleyenSayisi();
+    if (son >= beklenen) return;
+    await new Promise((cozumle) => setTimeout(cozumle, 25));
+  }
+  throw new Error(
+    `İstekler FOR UPDATE kilidinde beklemedi (beklenen: ${String(beklenen)}, görülen: ${String(son)})`,
+  );
 }
 
 async function sayi(metin: string, params: unknown[] = []): Promise<number> {
@@ -142,8 +174,9 @@ describe('POST /api/v1/stajlar (başvuru kabulü, AK-10)', () => {
       pozisyon: { pozisyon_id: pozisyonId, baslik: 'Backend Stajyeri' },
       firma: { firma_id: firmaId, ad: 'Staj Firma A.Ş.' },
     });
+    // Sözleşme 3.1: TIMESTAMPTZ, toISOString() çıktısı olan UTC ISO 8601 (milisaniyeli, 'Z' ekli).
     expect(govdeOku<StajYanit>(yanit).basvuru.karar_tarihi).toMatch(
-      /^\d{4}-\d{2}-\d{2}T.*Z$|^\d{4}-\d{2}-\d{2}T/,
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
     );
   });
 
@@ -214,23 +247,64 @@ describe('POST /api/v1/stajlar (başvuru kabulü, AK-10)', () => {
     ).toBe(1);
   });
 
-  it('eşzamanlı iki kabul isteğinden yalnızca biri başarılı olur; diğeri 409 alır (yarış koşulu)', async () => {
+  // Neden Promise.all yetmez? İki isteği "aynı anda" başlatmak çakışmayı GARANTİ etmez: biri
+  // diğerinden önce bitebilir ve test FOR UPDATE olmasa da geçer. Burada çakışma zorlanır:
+  // ayrı bir oturum satırı FOR UPDATE ile kilitler, iki istek başlatılır, her ikisinin de
+  // kilitte beklediği pg_stat_activity'den DOĞRULANIR, sonra kilit bırakılır.
+  //
+  // FOR UPDATE koddan kaldırılırsa (lockBasvuru düz SELECT olur) test kırılır: düz SELECT
+  // satır kilidine takılmaz; istekler SELECT'te beklemez ve "FOR UPDATE içeren sorguda
+  // Lock beklemesi" koşulu hiç oluşmaz (en fazla sonraki UPDATE'te takılırlar, ama o sorgu
+  // metni FOR UPDATE içermez). Ayrıca iki bekleyen de ancak FOR UPDATE ile kuyruklanır.
+  // Test düzeyi zaman aşımı 15 sn: başarısızlık yolunda (lock_timeout 8 sn) vitest'in varsayılan 5 sn'lik
+  // sınırı önce dolup yanıltıcı "Test timed out" mesajı üretmesin.
+  it('kilitli satırda bekleyen iki eşzamanlı kabul isteğinden yalnızca biri başarılı olur; diğeri 409 alır', async () => {
     const { basvuruId } = await bekleyenBasvuru();
     const govde = { basvuru_id: basvuruId, baslangic_tarihi: '2027-02-01' };
 
-    const [a, b] = await Promise.all([
-      request(app).post(YOL).send(govde),
-      request(app).post(YOL).send(govde),
-    ]);
+    const kilitci = new pg.Client({
+      connectionString: loadTestConfig().testDatabaseUrl,
+      application_name: 'kilit-testi',
+    });
+    await kilitci.connect();
+    let kilitAcik = false;
+    try {
+      await kilitci.query('BEGIN');
+      kilitAcik = true;
+      await kilitci.query('SELECT 1 FROM basvuru WHERE basvuru_id = $1 FOR UPDATE', [basvuruId]);
 
-    const durumlar = [a.status, b.status].sort();
-    expect(durumlar).toEqual([201, 409]);
-    const basarisiz = a.status === 409 ? a : b;
-    expect(hataGovdesi(basarisiz).hata.kod).toBe('DURUM_CAKISMASI');
-    expect(
-      await sayi('SELECT count(*)::int AS n FROM staj WHERE basvuru_id = $1', [basvuruId]),
-    ).toBe(1);
-  });
+      // Süpertest isteği await edilene kadar gönderilmez; then() çağrısı isteği başlatır.
+      const istekA = request(app)
+        .post(YOL)
+        .send(govde)
+        .then((y) => y);
+      const istekB = request(app)
+        .post(YOL)
+        .send(govde)
+        .then((y) => y);
+
+      await beklemeyiBekle(2);
+
+      // Beklerken hiçbir şey yazılmamış olmalı: kilit, yazmayı gerçekten engelliyor.
+      expect(
+        await sayi('SELECT count(*)::int AS n FROM staj WHERE basvuru_id = $1', [basvuruId]),
+      ).toBe(0);
+
+      await kilitci.query('ROLLBACK');
+      kilitAcik = false;
+
+      const [a, b] = await Promise.all([istekA, istekB]);
+      expect([a.status, b.status].sort()).toEqual([201, 409]);
+      const basarisiz = a.status === 409 ? a : b;
+      expect(hataGovdesi(basarisiz).hata.kod).toBe('DURUM_CAKISMASI');
+      expect(
+        await sayi('SELECT count(*)::int AS n FROM staj WHERE basvuru_id = $1', [basvuruId]),
+      ).toBe(1);
+    } finally {
+      if (kilitAcik) await kilitci.query('ROLLBACK');
+      await kilitci.end();
+    }
+  }, 15_000);
 
   it('var olmayan basvuru_id için 422 basvuru_id "Seçilen başvuru bulunamadı" döner (404 değil)', async () => {
     const yanit = await request(app)

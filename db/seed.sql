@@ -1259,4 +1259,11 @@ BEGIN
 END;
 $$;
 
+-- pgcrypto yalnızca yukarıdaki tek seferlik hash üretimi için gerekliydi
+-- (db/schema.sql'de ona bağımlı fonksiyon/varsayılan değer yoktur). Hash artık
+-- tmp_ayar üzerinden düz metin olarak kullanıldığından eklenti kaldırılır:
+-- çalışma ortamındaki saldırı yüzeyi küçülür. COMMIT'ten önce, aynı transaction'da.
+DROP EXTENSION IF EXISTS pgcrypto;
+
 COMMIT;
+

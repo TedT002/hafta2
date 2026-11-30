@@ -8,6 +8,7 @@ import { createFirmaService } from '../../../src/modules/firma/firma.service.js'
 import { MESAJ } from '../../../src/errors/messages.js';
 
 vi.mock('../../../src/modules/firma/firma.repository.js', () => ({
+  aktiflestirFirma: vi.fn(),
   findFirmaById: vi.fn(),
   insertKullanici: vi.fn(),
   insertFirma: vi.fn(),
@@ -162,18 +163,30 @@ describe('FirmaServisi.pasiflestir (sözleşme 4.1.6, AK-04)', () => {
 });
 
 describe('FirmaServisi.aktiflestir (sözleşme 4.1.7, AK-05, İK-49)', () => {
-  it('yalnızca hesabı aktif yapar; pozisyon fonksiyonları çağrılmaz', async () => {
+  it('tek UPDATE ile hesabı aktif yapar; önceden okuma ve pozisyon fonksiyonları çağrılmaz', async () => {
     const { havuz } = sahteHavuz();
-    vi.mocked(repo.findFirmaById)
-      .mockResolvedValueOnce(firmaSatiri(false))
-      .mockResolvedValueOnce(firmaSatiri(true));
+    vi.mocked(repo.aktiflestirFirma).mockResolvedValue(true);
+    vi.mocked(repo.findFirmaById).mockResolvedValue(firmaSatiri(true));
 
     const firma = await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).aktiflestir(1);
 
     expect(firma.aktif_mi).toBe(true);
-    expect(repo.setKullaniciAktif).toHaveBeenCalledWith(havuz, 7, true);
+    expect(repo.aktiflestirFirma).toHaveBeenCalledExactlyOnceWith(havuz, 1);
+    // Yanıt için tek okuma var (UPDATE sonrası); UPDATE öncesi SELECT yapılmaz.
+    expect(repo.findFirmaById).toHaveBeenCalledTimes(1);
+    expect(repo.setKullaniciAktif).not.toHaveBeenCalled();
     expect(repo.pasiflestirPozisyonlar).not.toHaveBeenCalled();
     expect(repo.reddetBeklemedeBasvurular).not.toHaveBeenCalled();
+  });
+
+  it('firma yoksa (UPDATE satır döndürmez) 404 KAYIT_BULUNAMADI döner', async () => {
+    const { havuz } = sahteHavuz();
+    vi.mocked(repo.aktiflestirFirma).mockResolvedValue(false);
+
+    await expect(
+      createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).aktiflestir(1),
+    ).rejects.toMatchObject({ httpDurum: 404, kod: 'KAYIT_BULUNAMADI' });
+    expect(repo.findFirmaById).not.toHaveBeenCalled();
   });
 });
 

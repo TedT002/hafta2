@@ -1,6 +1,10 @@
 // Ortam değişkeni doğrulaması (sözleşme 7.1, AK-22). Fonksiyonlar saf olduğu için
 // process.env'e dokunulmaz; her test kendi ortam nesnesini verir.
 import { describe, expect, it } from 'vitest';
+import {
+  EN_FAZLA_KILIT_ZAMAN_ASIMI_MS,
+  STATEMENT_TIMEOUT_MS,
+} from '../../../src/config/zaman-asimlari.js';
 import { KonfigurasyonHatasi, loadConfig, loadTestConfig } from '../../../src/config/env.js';
 
 const GECERLI_URL = 'postgresql://staj_admin:gizli-parola@localhost:5432/staj_yetkinlik';
@@ -15,7 +19,32 @@ describe('loadConfig (uygulama ortam değişkenleri)', () => {
     expect(ayar.corsOrigins).toEqual([]);
     expect(ayar.bcryptRounds).toBe(12);
     expect(ayar.logLevel).toBe('info');
+    expect(ayar.lockTimeoutMs).toBe(5000);
   });
+
+  it("LOCK_TIMEOUT_MS üst sınırı statement_timeout'tan küçüktür: 9999 kabul, 10000 reddedilir", () => {
+    expect(EN_FAZLA_KILIT_ZAMAN_ASIMI_MS).toBeLessThan(STATEMENT_TIMEOUT_MS);
+    expect(loadConfig({ DATABASE_URL: GECERLI_URL, LOCK_TIMEOUT_MS: '9999' }).lockTimeoutMs).toBe(
+      9999,
+    );
+  });
+
+  it('LOCK_TIMEOUT_MS verilirse sayıya çevrilir', () => {
+    expect(loadConfig({ DATABASE_URL: GECERLI_URL, LOCK_TIMEOUT_MS: '2500' }).lockTimeoutMs).toBe(
+      2500,
+    );
+  });
+
+  it.each(['0', '99', '10000', '60000', 'abc', '-5', '1.5'])(
+    'geçersiz LOCK_TIMEOUT_MS (%s) reddedilir',
+    (deger) => {
+      const hata = konfigHatasi(() =>
+        loadConfig({ DATABASE_URL: GECERLI_URL, LOCK_TIMEOUT_MS: deger }),
+      );
+
+      expect(hata.anahtarlar).toContain('LOCK_TIMEOUT_MS');
+    },
+  );
 
   it('DATABASE_URL eksikken KonfigurasyonHatasi fırlatır ve anahtarı listeler', () => {
     const hata = konfigHatasi(() => loadConfig({}));

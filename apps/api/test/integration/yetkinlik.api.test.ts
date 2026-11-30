@@ -143,7 +143,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
     expect(sayi.rows[0]?.n).toBe(8);
   });
 
-  it('Türkçe büyük harf (İ) ile arama küçük harfli kaydı bulur', async () => {
+  it('küçük harfli arama (iletişim) büyük İ ile başlayan kaydı bulur', async () => {
     await aramaVerisiKur();
 
     expect(await adlar(`${YOL}?ara=${encodeURIComponent('iletişim')}`)).toEqual([
@@ -151,7 +151,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
     ]);
   });
 
-  it('nokta ve eğik çizgi içeren adı (CI/CD) küçük harfle bulur (tr-TR I/ı sorunu yok)', async () => {
+  it('eğik çizgi içeren adı (CI/CD) küçük harfle bulur (tr-TR I/ı sorunu yok)', async () => {
     await aramaVerisiKur();
 
     expect(await adlar(`${YOL}?ara=ci%2Fcd`)).toEqual(['CI/CD']);

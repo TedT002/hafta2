@@ -7,8 +7,8 @@ import { createPool } from '../../src/db/pool.js';
 const KORUNAN_TABLOLAR = ['seviye', 'onay_duzeyi'];
 
 // Yalnızca _test ile biten test veri tabanına bağlanır: loadTestConfig bu kapıyı zaten uygular.
-export function createTestPool(): pg.Pool {
-  return createPool(loadTestConfig().testDatabaseUrl);
+export function createTestPool(kilitZamanAsimiMs?: number): pg.Pool {
+  return createPool(loadTestConfig().testDatabaseUrl, kilitZamanAsimiMs);
 }
 
 // Her test öncesi çağrılır: kullanıcı tablolarını boşaltır, kimlik sayaçlarını sıfırlar.

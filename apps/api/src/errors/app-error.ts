@@ -92,6 +92,16 @@ export function eszamanliIslem(): AppError {
   });
 }
 
+// 55P03: kilit beklemesi lock_timeout'u aştı. Kodu ESZAMANLI_ISLEM (409) ile paylaşır
+// (yeni hata kodu eklemek sözleşme değişikliğidir); mesaj kilit durumunu ayrıca belirtir.
+export function kilitZamanAsimi(): AppError {
+  return new AppError({
+    httpDurum: 409,
+    kod: 'ESZAMANLI_ISLEM',
+    mesaj: MESAJ.genel.kilitZamanAsimi,
+  });
+}
+
 export function icerikCokBuyuk(): AppError {
   return new AppError({
     httpDurum: 413,

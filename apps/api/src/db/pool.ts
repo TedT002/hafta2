@@ -1,5 +1,9 @@
 import pg, { type Pool } from 'pg';
 import { logger } from '../config/logger.js';
+import {
+  STATEMENT_TIMEOUT_MS,
+  VARSAYILAN_KILIT_ZAMAN_ASIMI_MS,
+} from '../config/zaman-asimlari.js';
 
 // Tip ayarları modül yüklenirken bir kez uygulanır (sözleşme 3.1).
 // DATE: saat dilimi kaymasını önlemek için düz metin 'YYYY-MM-DD' olarak okunur.
@@ -18,13 +22,21 @@ pg.types.setTypeParser(
 // max=10: tek instance PostgreSQL varsayılan bağlantı sınırının içinde kalır.
 // connectionTimeoutMillis: havuz tükenince sonsuz beklemeyi engeller.
 // statement_timeout: takılan sorgu bağlantıyı kilitleyip havuzu tüketmez.
-export function createPool(baglantiDizesi: string): Pool {
+// lock_timeout: satır kilidi bekleyen sorgu en fazla bu kadar bekler, sonra 55P03 ile düşer
+// (→ 409). Neden statement_timeout yetmez? O 10 sn'dir; kilit bekleyen istekler bu sürede
+// havuz bağlantılarını tutar ve birkaç uzun kilit tüm havuzu (max=10) tüketir. Daha kısa
+// bir sınır, havuzun tükenmesini önler. Değer LOCK_TIMEOUT_MS ile yapılandırılabilir.
+export function createPool(
+  baglantiDizesi: string,
+  kilitZamanAsimiMs: number = VARSAYILAN_KILIT_ZAMAN_ASIMI_MS,
+): Pool {
   const pool = new pg.Pool({
     connectionString: baglantiDizesi,
     max: 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
-    statement_timeout: 10_000,
+    statement_timeout: STATEMENT_TIMEOUT_MS,
+    lock_timeout: kilitZamanAsimiMs,
     application_name: 'staj-api',
   });
 

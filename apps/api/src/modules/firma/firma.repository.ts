@@ -134,6 +134,16 @@ const SET_KULLANICI_AKTIF_SQL = `
      SET aktif_mi = $2
    WHERE kullanici_id = $1`;
 
+// Aktifleştirme TEK ifadedir: firma→kullanıcı eşlemesi alt sorguyla çözülür. Neden?
+// Önce SELECT, sonra UPDATE yapılırsa iki ifade arasında firma/kullanıcı durumu
+// değişebilir (gereksiz yarış penceresi + fazladan gidiş-dönüş). RETURNING boş dönerse firma yoktur.
+// Pasifleştirme FOR UPDATE ile aynı kullanıcı satırını kilitlediği için bu UPDATE onun bitmesini bekler.
+const AKTIFLESTIR_FIRMA_SQL = `
+  UPDATE kullanici
+     SET aktif_mi = TRUE
+   WHERE kullanici_id = (SELECT kullanici_id FROM firma WHERE firma_id = $1)
+  RETURNING kullanici_id`;
+
 // Pozisyon modülü henüz olmadığı için pozisyon/başvuru SQL'i burada durur
 // (sözleşme 4.1.6 ve 10.1 madde 8); pozisyon repository'si yazılınca taşınır.
 // İK-49 + İK-48: yalnızca aktif olanlar kapatılır; firma_id araması
@@ -239,6 +249,12 @@ export async function setKullaniciAktif(
   aktif: boolean,
 ): Promise<void> {
   await query(db, SET_KULLANICI_AKTIF_SQL, [kullanici_id, aktif]);
+}
+
+// Firma varsa hesabını aktif eder ve true döner; firma yoksa false.
+export async function aktiflestirFirma(db: Queryable, firma_id: number): Promise<boolean> {
+  const rows = await query<{ kullanici_id: number }>(db, AKTIFLESTIR_FIRMA_SQL, [firma_id]);
+  return rows.length > 0;
 }
 
 export async function pasiflestirPozisyonlar(db: Queryable, firma_id: number): Promise<number[]> {

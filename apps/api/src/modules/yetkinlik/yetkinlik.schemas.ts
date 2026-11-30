@@ -37,7 +37,7 @@ function kategoriIdAlani() {
 export const yetkinlikOlusturSemasi = z.strictObject({
   ad: zorunluMetin(100),
   kategori_id: kategoriIdAlani(),
-  aciklama: opsiyonelMetin(5000),
+  aciklama: opsiyonelMetin(5000, { cokSatirli: true }),
 });
 
 export type YetkinlikOlusturGovde = z.infer<typeof yetkinlikOlusturSemasi>;
@@ -47,7 +47,7 @@ export const yetkinlikGuncellemeSemasi = guncellemeGovdesi(
   z.strictObject({
     ad: zorunluMetin(100).optional(),
     kategori_id: kategoriIdAlani().optional(),
-    aciklama: opsiyonelMetin(5000),
+    aciklama: opsiyonelMetin(5000, { cokSatirli: true }),
   }),
 );
 

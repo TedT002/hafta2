@@ -150,7 +150,10 @@ describe('23001 onaylı kayıt silme (İK-06, sözleşme 5.4)', () => {
 describe('23514 kontrol ihlali ve İK trigger mesajları (sözleşme 5.5)', () => {
   it.each([
     ['İK-18: Pasif pozisyona başvuru yapılamaz (pozisyon_id=1)', MESAJ.ik.IK18],
-    ['İK-22: Kabul edilen başvuru için staj kaydı zorunludur (basvuru_id=1)', MESAJ.ik.IK22],
+    [
+      'İK-22: Kabul edilen başvurunun staj kaydı aynı işlemde oluşturulmalıdır (basvuru_id=1)',
+      MESAJ.ik.IK22,
+    ],
     ['İK-28: firma profili yalnızca rolü "firma" olan kullanıcıya bağlanabilir', MESAJ.ik.IK28],
     [
       'İK-23: Staj yalnızca kabul edilmiş başvurudan oluşturulabilir (basvuru_id=1, durum=ret)',
@@ -307,7 +310,10 @@ describe('bilinmeyen hata ve 500 yolu', () => {
 describe('İK trigger hataları alan bilgisi taşır (sözleşme 5.5)', () => {
   it.each([
     ['İK-18: Pasif pozisyona başvuru yapılamaz (pozisyon_id=1)', 'pozisyon_id'],
-    ['İK-22: Kabul edilen başvuru için staj kaydı zorunludur (basvuru_id=1)', 'basvuru_id'],
+    [
+      'İK-22: Kabul edilen başvurunun staj kaydı aynı işlemde oluşturulmalıdır (basvuru_id=1)',
+      'basvuru_id',
+    ],
     [
       'İK-23: Staj yalnızca kabul edilmiş başvurudan oluşturulabilir (basvuru_id=1, durum=ret)',
       'basvuru_id',
@@ -333,6 +339,18 @@ describe('İK trigger hataları alan bilgisi taşır (sözleşme 5.5)', () => {
 
   it('İK-06 ve sözlükte alanı olmayan kurallar alan taşımaz', () => {
     expect(esle(pgHata('23001', 'trg_ogrenci_yetkinlik_ik06_silme')).alanlar).toEqual({});
+  });
+});
+
+describe('55P03 kilit zaman aşımı (lock_timeout, sözleşme 5.4)', () => {
+  it('409 ESZAMANLI_ISLEM ile kilit mesajını döner; 500 değildir', () => {
+    const sonuc = esle(pgHata('55P03', undefined, 'canceling statement due to lock timeout'));
+
+    expect(sonuc.httpDurum).toBe(409);
+    expect(sonuc.kod).toBe('ESZAMANLI_ISLEM');
+    expect(sonuc.message).toBe(MESAJ.genel.kilitZamanAsimi);
+    expect(sonuc.alanlar).toEqual({});
+    expect(sonuc.message).not.toContain('lock timeout');
   });
 });
 

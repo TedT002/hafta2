@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import '../../config/zod.js';
-import { guncellemeGovdesi } from '../../validation/ortak.js';
 import { MESAJ, aralikMesaji, enFazlaKarakter } from '../../errors/messages.js';
 import {
   bosIseNull,
+  gorunenMetinTemizMi,
+  guncellemeGovdesi,
+  kullaniciAdiAlani,
   metinHatasi,
   nulIcermez,
   opsiyonelMetin,
@@ -28,13 +30,32 @@ function webAdresiGecerliMi(deger: string): boolean {
   }
 }
 
+// URL içinde kullanıcı adı/parola (userinfo, "https://kullanici:parola@site.com") reddedilir.
+// Neden? (1) Parola düz metin olarak saklanır ve herkese açık profilde görünür;
+// (2) "https://banka.com@kotu.example" biçimi kullanıcıyı yanıltan klasik bir oltalama hilesidir.
+// Ham metindeki yetki (authority) bölümü de taranır: URL ayrıştırıcısı boş kullanıcı adlı
+// "https://@site.com" biçimini username='' olarak normalleştirip gizlerdi.
+function kimlikBilgisiVarMi(deger: string): boolean {
+  try {
+    const url = new URL(deger);
+    if (url.username !== '' || url.password !== '') return true;
+  } catch {
+    return false;
+  }
+  return /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(deger);
+}
+
 const webSitesiAlani = z
   .string({ error: metinHatasi })
   .trim()
   .refine(nulIcermez, { error: MESAJ.alan.gecersizKarakter })
+  .refine((deger) => gorunenMetinTemizMi(deger), { error: MESAJ.alan.gecersizKarakter })
   .max(255, { error: enFazlaKarakter(255) })
   .refine((deger) => deger === '' || webAdresiGecerliMi(deger), {
     error: MESAJ.alan.webAdresi,
+  })
+  .refine((deger) => !kimlikBilgisiVarMi(deger), {
+    error: MESAJ.alan.webAdresiKimlikBilgisi,
   })
   .transform(bosIseNull)
   .nullable()
@@ -49,13 +70,13 @@ const epostaAlani = z
 
 // Sözleşme 4.1.3: firma kaydı (kullanıcı + firma tek transaction). .strict() → bilinmeyen alan 422.
 export const firmaKayitSemasi = z.strictObject({
-  kullanici_adi: zorunluMetin(50),
+  kullanici_adi: kullaniciAdiAlani(),
   eposta: epostaAlani,
   sifre: sifreAlani,
   ad: zorunluMetin(150),
   sehir: opsiyonelMetin(50),
   web_sitesi: webSitesiAlani,
-  aciklama: opsiyonelMetin(5000),
+  aciklama: opsiyonelMetin(5000, { cokSatirli: true }),
 });
 
 export type FirmaKayitGovde = z.infer<typeof firmaKayitSemasi>;
@@ -67,7 +88,7 @@ export const firmaGuncellemeSemasi = guncellemeGovdesi(
     ad: zorunluMetin(150).optional(),
     sehir: opsiyonelMetin(50),
     web_sitesi: webSitesiAlani,
-    aciklama: opsiyonelMetin(5000),
+    aciklama: opsiyonelMetin(5000, { cokSatirli: true }),
     sektor_id: z
       .number({
         error: (sorun) =>
@@ -91,7 +112,3 @@ export const firmaListeSorgusu = sayfalamaSorgusu.extend({
 });
 
 export type FirmaListeSorgusu = z.infer<typeof firmaListeSorgusu>;
-
-// Geriye dönük uyumluluk: ortak şema yardımcıları artık src/validation/ortak.ts'dedir.
-// Mevcut içe aktarımlar bozulmasın diye bu adlar burada yeniden dışa aktarılır.
-export { sayfalamaSorgusu, takvimTarihiMi, tarihAlani } from '../../validation/ortak.js';

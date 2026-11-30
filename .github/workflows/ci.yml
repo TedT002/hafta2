@@ -1,0 +1,121 @@
+# Sürekli entegrasyon: lint + tip denetimi, PostgreSQL'li testler, güvenlik taraması.
+#
+# Action'lar tam commit SHA'sına sabitlenmiştir (yanındaki yorum okunabilir sürümdür):
+# etiketler değiştirilebilir, SHA değiştirilemez. Güncellemek için yeni sürümün SHA'sını
+# `gh api repos/<sahip>/<repo>/git/ref/tags/<etiket>` ile alıp hem SHA'yı hem yorumu değiştirin.
+#
+# Branch koruması için "Required status checks" listesine şu job adları eklenir:
+#   "Lint ve tip denetimi", "Test (PostgreSQL 16)", "Güvenlik"
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# En az yetki: yalnızca depoyu okuma.
+permissions:
+  contents: read
+
+# Aynı dal/PR'da yeni çalışma başlayınca eskisini iptal et.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-typecheck:
+    name: Lint ve tip denetimi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npx tsc -p apps/api/tsconfig.json --noEmit
+
+  test:
+    name: Test (PostgreSQL 16)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # DİKKAT: aşağıdaki kimlik bilgileri yalnızca bu job'ın ömrü boyunca yaşayan,
+    # dışarıya açık olmayan geçici CI konteyneri içindir; gerçek bir sır değildir.
+    env:
+      PGUSER: ci_user
+      PGPASSWORD: ci-gecici-konteyner-sifresi
+      PGHOST: localhost
+      PGPORT: '5432'
+      # global-setup _test veri tabanını kendisi (DROP/CREATE) kurar; uygulama
+      # DATABASE_URL'si ise ondan farklı bir veri tabanını gösterir (kapı kontrolü).
+      TEST_DATABASE_URL: postgresql://ci_user:ci-gecici-konteyner-sifresi@localhost:5432/staj_yetkinlik_test
+      DATABASE_URL: postgresql://ci_user:ci-gecici-konteyner-sifresi@localhost:5432/staj_yetkinlik
+    services:
+      postgres:
+        # Digest ile sabitlenmiştir ve docker-compose.yml'deki imajla AYNI olmalıdır.
+        # Sürüm yükseltirken İKİ yerde (burada ve docker-compose.yml) etiketi ve digest'i
+        # birlikte güncelleyin; aksi halde CI ile yerel ortam farklı imajla çalışır.
+        image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci-gecici-konteyner-sifresi
+          POSTGRES_DB: staj_yetkinlik
+          # Şema ICU tr-TR collation'ına dayanır (docker-compose.yml ile aynı).
+          POSTGRES_INITDB_ARGS: '--locale-provider=icu --icu-locale=tr-TR --locale=C.UTF-8'
+        ports:
+          - 5432:5432
+        # Yorumlar blok skalerinin İÇİNE yazılmaz (yorum sayılmaz, değere karışır); bu yüzden burada.
+        # -h 127.0.0.1: initdb sırasındaki geçici sunucu yalnızca unix soketini dinler; TCP
+        # denetimi, gerçek sunucu açılana kadar "hazır" demez.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci_user -d staj_yetkinlik"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      # Temiz kurulum doğrulaması: şema ve seed, ON_ERROR_STOP=1 ile hatasız uygulanmalı.
+      # Testlerin kullandığı veri tabanlarından ayrı, tek kullanımlık bir veri tabanına kurulur.
+      - name: Şema ve seed temiz kurulumu
+        run: |
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE kurulum_dogrulama TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER icu ICU_LOCALE 'tr-TR' LOCALE 'C.UTF-8'"
+          psql -d kurulum_dogrulama -v ON_ERROR_STOP=1 -f db/schema.sql
+          psql -d kurulum_dogrulama -v ON_ERROR_STOP=1 -f db/seed.sql
+          psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE kurulum_dogrulama"
+
+      - run: npm test
+
+  security:
+    name: Güvenlik
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gitleaks tüm commit geçmişini taramak için tam geçmişe ihtiyaç duyar.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # npm ci gerekmez: npm audit package-lock.json'u okur, node_modules'a ihtiyaç duymaz.
+      # Yalnızca üretim bağımlılıkları; yüksek ve kritik açıkta başarısız olur.
+      - run: npm audit --omit=dev --audit-level=high
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # PR'a yorum yazma kapalı: izin yalnızca contents:read; sızıntı bulgusu iş akışı günlüğünde görünür.
+          GITLEAKS_ENABLE_COMMENTS: 'false'
