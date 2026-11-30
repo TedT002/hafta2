@@ -2,9 +2,13 @@
 -- Sektör beklentisi
 -- Gereksinim : İK-41, İK-42, İK-44 (veri sözlüğü Bölüm 3.6)
 -- Parametre  : $1  sektor_id (SMALLINT, zorunlu)
--- Çıktı      : yetkinlik_id, yetkinlik, pozisyon_sayisi, pozisyon_orani,
---              beklenen_seviye_id, beklenen_seviye
---              pozisyon_orani yüzde olarak, bir ondalık basamaktır (ör. 30.0).
+-- Çıktı      : yetkinlik_id (smallint), yetkinlik (text), pozisyon_sayisi (int),
+--              pozisyon_orani (float8), beklenen_seviye_id (smallint),
+--              beklenen_seviye (text)
+--              pozisyon_orani yüzde olarak, en fazla bir ondalık basamaktır (float8; 30.0 JSON'da 30 gelir,
+--              bir ondalık gösterim istemcinin işidir: toFixed(1)).
+--              Sayım ::int, oran ::float8 döner (node-postgres bigint/numeric
+--              değerleri string verir; JS'te sayı olarak okunsun diye).
 -- Kurallar   :
 --   İK-41  Yetkinlik, sektördeki aktif pozisyonların en az %30'unda geçiyorsa
 --          beklenen yetkinliktir (zorunlu/tercih fark etmez). Karşılaştırma
@@ -15,7 +19,11 @@
 --          mode() eşitlikte hangi değeri seçeceğini garanti etmediği için
 --          kullanılmaz; sayım + ROW_NUMBER sıralamasıyla açıkça uygulanır.
 --   İK-44  Sektörde aktif pozisyon yoksa sonuç boştur; bilgi mesajını
---          uygulama katmanı gösterir.
+--          uygulama katmanı gösterir. Boş sonuç iki durumdan birini ifade
+--          eder: (a) aktif pozisyon yok, (b) aktif pozisyon var ama %30
+--          eşiğini geçen yetkinlik yok. Boş sonuçta uygulama
+--          sektor-aktif-pozisyon-sayisi.sql ile ayrım yapar; 0 → AC-27.4
+--          mesajı.
 --   Pozisyon aktif VE firmanın hesabı aktif olmalıdır (İK-41, İK-49).
 -- Sıralama   : pozisyon_sayisi azalan, eşitlikte yetkinlik adı.
 -- Örnek      : await pool.query(sql, [sektorId]);
@@ -59,8 +67,8 @@ seviye_sira AS (
 )
 SELECT y.yetkinlik_id,
        y.ad                                                          AS yetkinlik,
-       ys.pozisyon_sayisi,
-       round(100.0 * ys.pozisyon_sayisi / t.pozisyon_sayisi, 1)      AS pozisyon_orani,
+       ys.pozisyon_sayisi::int                                       AS pozisyon_sayisi,
+       round(100.0 * ys.pozisyon_sayisi / t.pozisyon_sayisi, 1)::float8 AS pozisyon_orani,
        ss.min_seviye_id                                              AS beklenen_seviye_id,
        s.ad                                                          AS beklenen_seviye
   FROM yetkinlik_sayim AS ys
