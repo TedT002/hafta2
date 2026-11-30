@@ -2,8 +2,12 @@
 -- Öğrenci–sektör karşılaştırması
 -- Gereksinim : FR-30, İK-43 (veri sözlüğü Bölüm 3.5 – 3.6)
 -- Parametre  : $1  ogrenci_id (INTEGER), $2  sektor_id (SMALLINT)
--- Çıktı      : yetkinlik_id, yetkinlik, pozisyon_orani, beklenen_seviye,
---              ogrenci_seviyesi, onay_duzeyi, sonuc
+-- Çıktı      : yetkinlik_id (smallint), yetkinlik (text),
+--              pozisyon_orani (float8), beklenen_seviye (text),
+--              ogrenci_seviyesi (text), onay_duzeyi (text), sonuc (text)
+--              pozisyon_orani yüzde, en fazla bir ondalık basamak; ::float8 döner (JSON'da 70.0 → 70;
+--              bir ondalık gösterim istemcinin işi: toFixed(1))
+--              (node-postgres numeric'i string verdiği için).
 --              sonuc ∈ { 'Karşılanıyor', 'Seviye yetersiz', 'Eksik' }
 --              Eksik satırlarda ogrenci_seviyesi ve onay_duzeyi NULL'dır.
 -- Kurallar   :
@@ -14,7 +18,10 @@
 --          (koordinatör onaylı olsa bile, İK-47) ve firma onayı olmayan,
 --          koordinatörün reddettiği kayıt. Yetkinlikteki en yüksek sayılan
 --          kaydın seviyesi karşılaştırılır; onay düzeyi bilgi olarak verilir.
---   İK-44  Sektörde aktif pozisyon yoksa sonuç boştur.
+--   İK-44  Sektörde aktif pozisyon yoksa sonuç boştur. Boş sonuç, aktif
+--          pozisyon olup %30 eşiğini geçen yetkinlik olmaması durumunda da
+--          oluşur; boş sonuçta uygulama sektor-aktif-pozisyon-sayisi.sql ile
+--          ayrım yapar; 0 → AC-27.4 mesajı.
 -- Sıralama   : pozisyon oranı azalan, eşitlikte yetkinlik adı.
 -- Örnek      : await pool.query(sql, [ogrenciId, sektorId]);
 -- =============================================================================
@@ -79,7 +86,7 @@ ogrenci_en_yuksek AS (
 )
 SELECT y.yetkinlik_id,
        y.ad                                                          AS yetkinlik,
-       round(100.0 * b.pozisyon_sayisi / t.pozisyon_sayisi, 1)       AS pozisyon_orani,
+       round(100.0 * b.pozisyon_sayisi / t.pozisyon_sayisi, 1)::float8 AS pozisyon_orani,
        bs.ad                                                         AS beklenen_seviye,
        os.ad                                                         AS ogrenci_seviyesi,
        od.ad                                                         AS onay_duzeyi,

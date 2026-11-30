@@ -177,6 +177,8 @@ docker compose up -d
 
 `-v` seçeneği veri birimini (volume) siler ve tüm verileri kaldırır. Şema ve seed betikleri yalnızca veri dizini boşken çalıştığı için değişikliklerin uygulanması bu sıfırlamayı gerektirir.
 
+> **Not:** `db/schema.sql` değiştiğinde (ör. `git pull` sonrası) yukarıdaki sıfırlama yapılmazsa eski şema ve veri kalır. Örneğin İK-51 öncesi kurulmuş bir veri tabanında sonlanmış stajların başvuruları `kabul` durumunda kalır.
+
 ### API
 
 Veri tabanı çalışırken:

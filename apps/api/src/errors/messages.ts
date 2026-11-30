@@ -71,6 +71,10 @@ export const MESAJ = {
     IK22: 'Kabul edilen başvuru için staj kaydı zorunludur.',
     IK23Staj: 'Yalnızca kabul edilmiş başvurudan staj oluşturulabilir.',
     IK23Geri: 'Stajı oluşturulmuş başvurunun kabul durumu değiştirilemez.',
+    IK51Kapanma:
+      'Başvuru yalnızca stajı sonlanmış (tamamlanan veya iptal edilen) kabul başvurusundan kapanabilir.',
+    IK51Geri: 'Kapanmış başvurunun durumu değiştirilemez.',
+    IK52: 'Sonlanmış (tamamlanan veya iptal edilen) staj başka bir duruma geçirilemez.',
     IK28: 'Hesap rolü ile profil türü uyuşmuyor.',
     IK39Pozisyon: 'Sektörü seçilmemiş firma pozisyon açamaz.',
     IK39Kaldirma: 'Aktif pozisyonu olan firmanın sektörü kaldırılamaz.',

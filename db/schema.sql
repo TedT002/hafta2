@@ -1000,7 +1000,7 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    RAISE EXCEPTION 'İK-52: Sonlanmış staj güncellenemez (staj_id=%, % → %)',
+    RAISE EXCEPTION 'İK-52: Sonlanmış staj başka bir duruma geçemez (staj_id=%, % → %)',
                     OLD.staj_id, OLD.durum, NEW.durum
           USING ERRCODE = 'check_violation';
 END;
