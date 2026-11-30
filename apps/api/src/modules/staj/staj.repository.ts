@@ -5,7 +5,7 @@ import { query, queryOne, type Queryable } from '../../db/query.js';
 import { buildSetClause } from '../../db/sql-helpers.js';
 
 export type StajDurum = 'planlandi' | 'devam_ediyor' | 'tamamlandi' | 'iptal';
-export type BasvuruDurum = 'beklemede' | 'kabul' | 'ret' | 'geri_cekildi';
+export type BasvuruDurum = 'beklemede' | 'kabul' | 'ret' | 'geri_cekildi' | 'kapandi';
 
 export interface BasvuruKilitRow {
   basvuru_id: number;

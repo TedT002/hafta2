@@ -93,7 +93,7 @@ Table yetkinlik_talebi {
   Note: '''
   CHECK: beklemede ise karar alanları boş; değilse karar_veren_koordinator_id ve karar_tarihi dolu
   CHECK: (durum = 'onaylandi') = (olusturulan_yetkinlik_id IS NOT NULL)
-  CHECK: durum <> 'reddedildi' OR karar_aciklama IS NOT NULL
+  CHECK: durum <> 'reddedildi' OR COALESCE(btrim(karar_aciklama), '') <> ''
   '''
 }
 
@@ -181,8 +181,8 @@ Table ogrenci_yetkinlik {
   M:N — öğrenci ↔ yetkinlik (her seviye ayrı kayıt)
   CHECK: (koordinator_durum IN ('onaylandi','reddedildi')) = (koordinator_karar_tarihi IS NOT NULL)
   CHECK: firma_durum = 'yok' ise onaylayan_firma_id ve firma_karar_tarihi boş; değilse ikisi de dolu
-  CHECK: koordinator_durum <> 'reddedildi' OR koordinator_aciklama IS NOT NULL
-  CHECK: firma_durum <> 'reddedildi' OR firma_aciklama IS NOT NULL
+  CHECK: koordinator_durum <> 'reddedildi' OR COALESCE(btrim(koordinator_aciklama), '') <> ''
+  CHECK: firma_durum <> 'reddedildi' OR COALESCE(btrim(firma_aciklama), '') <> ''
   '''
 }
 
@@ -195,7 +195,7 @@ Table basvuru {
   ogrenci_id integer [not null]
   pozisyon_id integer [not null]
   basvuru_tarihi timestamptz [not null, default: `now()`]
-  durum varchar(12) [not null, default: 'beklemede', note: "CHECK IN ('beklemede','kabul','ret','geri_cekildi')"]
+  durum varchar(12) [not null, default: 'beklemede', note: "CHECK IN ('beklemede','kabul','ret','geri_cekildi','kapandi')"]
   karar_tarihi timestamptz
   karar_aciklama text
 
@@ -203,7 +203,7 @@ Table basvuru {
   M:N — öğrenci ↔ pozisyon
   Kısmi UNIQUE indeks: (ogrenci_id, pozisyon_id) WHERE durum IN ('beklemede','kabul')
   (ret / geri çekme sonrası yeniden başvuru yapılabilir; DBML kısmi indeksi desteklemediği için not olarak yazılmıştır)
-  CHECK: (durum IN ('kabul','ret')) = (karar_tarihi IS NOT NULL)
+  CHECK: (durum IN ('kabul','ret','kapandi')) = (karar_tarihi IS NOT NULL)
   '''
 }
 
