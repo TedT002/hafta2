@@ -2,12 +2,14 @@
 
 | Alan | Değer |
 |---|---|
-| Belge sürümü | v1.2 |
+| Belge sürümü | v1.3 |
 | Hazırlayan | Geliştirici — Tarık Kılıç |
 | Tarih | 28.11.2026 |
 | İlgili görev | P2-09 (#9) — Veritabanı erişimi ve temel CRUD geliştir |
 | Bağlayıcı kaynaklar | `db/schema.sql` (doğruluk kaynağı), `docs/06-veri-sozlugu.md`, `docs/05-gereksinimler.md`, `docs/03-kullanici-hikayeleri.md` |
 | Kapsam dizini | `apps/api/` |
+
+**v1.3 değişiklik notu.** KIRICI DEĞİŞİKLİK: `kullanici_adi` kuralı daraldı (4.1.3); önceden kabul edilen büyük harfli, özel karakterli, noktayla başlayan/biten veya 3 karakterden kısa adlar artık 422 döner. Mevcut kayıtlar etkilenmez, yalnızca yeni kayıt doğrulanır. Diğer eklemeler geriye dönük uyumludur: görünen metinlerde Cc/Cf/Cs/Zl/Zp/Co reddi, `web_sitesi` userinfo reddi, 55P03 → 409, `lock_timeout` / `LOCK_TIMEOUT_MS`, loopback HOST kuralı, 22021 eşlemesi.
 
 > Bu belge geliştirme için bağlayıcıdır. Burada tanımlanmayan bir davranış tahminle uygulanmaz; eksik görülürse uygulama durdurulup belge güncellenir.
 > Çelişki durumunda öncelik sırası: `db/schema.sql` > bu sözleşme > sözlük > gereksinim belgeleri.
@@ -145,6 +147,7 @@ insertFirma(db, { kullanici_id, ad, sehir, web_sitesi, aciklama }): { firma_id: 
 updateFirmaProfil(db, id, patch: FirmaProfilPatch): boolean                          // SET listesi whitelist'ten
 lockFirma(db, id): { firma_id; kullanici_id; aktif_mi } | null                       // FOR UPDATE
 setKullaniciAktif(db, kullanici_id, aktif: boolean): void
+aktiflestirFirma(db, firma_id): boolean                                               // tek UPDATE (4.1.7); firma yoksa false
 pasiflestirPozisyonlar(db, firma_id): number[]                                        // dönen: pozisyon_id'ler
 reddetBeklemedeBasvurular(db, firma_id): number                                       // etkilenen satır sayısı
 listSektorler(db): SektorRow[]
@@ -186,6 +189,7 @@ Servis dönüş tipleri, repository satırlarından ayrı DTO'dur; yanıt gövde
 | `idleTimeoutMillis` | 30000 | Boşta kalan bağlantıyı bırakır |
 | `connectionTimeoutMillis` | 5000 | Havuz tükenince sonsuz beklemeyi engeller |
 | `statement_timeout` | 10000 ms | Takılan sorgu bağlantıyı kilitlemez |
+| `lock_timeout` | 5000 ms (`LOCK_TIMEOUT_MS` ile değiştirilebilir, 100..9999; `statement_timeout` 10000 ms'den küçük olmalı, aksi halde kilit beklemesi 57014 → 500 olurdu) | Satır kilidi bekleyen sorgu havuzu tüketmesin; aşılırsa 55P03 → 409 (5.4) |
 | `application_name` | `staj-api` | Sunucu tarafı izleme (`pg_stat_activity`) |
 
 - `pool.on('error')` olayı loglanır; süreç düşürülmez.
@@ -223,7 +227,8 @@ Kurallar:
 2. Devam eden istekler en fazla 10 saniye beklenir.
 3. `pool.end()` çağrılır; süreç kodu 0 ile çıkar.
 4. 10 saniye içinde tamamlanmazsa zorla çıkılır (kod 1) ve bu durum loglanır.
-5. Başlangıçta `SELECT 1` ile veri tabanı kontrolü yapılır; başarısızsa süreç kod 1 ile çıkar ve log'a yalnızca "Veri tabanına bağlanılamadı" yazılır (bağlantı dizesi yazılmaz).
+5. Kapatma sürerken ikinci bir `SIGINT`/`SIGTERM` gelirse beklenmeden hemen çıkılır (SIGINT için 130, SIGTERM için 143).
+6. Başlangıçta `SELECT 1` ile veri tabanı kontrolü yapılır; başarısızsa süreç kod 1 ile çıkar ve log'a yalnızca "Veri tabanına bağlanılamadı" yazılır (bağlantı dizesi yazılmaz).
 
 ---
 
@@ -369,13 +374,15 @@ Gövde (zod, `.strict()`):
 
 | Alan | Tip | Zorunlu | Kural | Veri tabanı karşılığı |
 |---|---|---|---|---|
-| `kullanici_adi` | string | evet | trim sonrası 1–50 karakter | `kullanici.kullanici_adi` VARCHAR(50); `uq_kullanici_kullanici_adi` (büyük/küçük harf duyarsız) |
+| `kullanici_adi` | string | evet | trim sonrası `^[a-z0-9](?:[a-z0-9_-]\|\.(?!\.)){1,48}[a-z0-9]$` (3–50 karakter): küçük harf, rakam, `.`, `_`, `-`; ilk ve son karakter harf/rakam; ardışık nokta yok. Büyük harf sessizce küçültülmez (422). Karakter hatası: "Kullanıcı adı küçük harf veya rakamla başlayıp bitmeli; yalnızca küçük harf (a-z), rakam, nokta, alt çizgi ve tire içerebilir; ardışık nokta kullanılamaz"; uzunluk hatası: "En az 3 karakter olmalıdır" / "En fazla 50 karakter olabilir" | `kullanici.kullanici_adi` VARCHAR(50); `uq_kullanici_kullanici_adi` (büyük/küçük harf duyarsız) |
 | `eposta` | string | evet | e-posta biçimi, 1–255 karakter | `kullanici.eposta` VARCHAR(255); `uq_kullanici_eposta` |
 | `sifre` | string | evet | en az 8 karakter; UTF-8 olarak en fazla 72 bayt (bcrypt sınırı) | yalnızca hash saklanır: `kullanici.sifre_hash` VARCHAR(255) |
 | `ad` | string | evet | trim sonrası 1–150 karakter | `firma.ad` VARCHAR(150); `uq_firma_ad` |
 | `sehir` | string \| null | hayır | trim sonrası 1–50; boşsa `null` | `firma.sehir` VARCHAR(50) |
-| `web_sitesi` | string \| null | hayır | `http://` veya `https://` ile başlayan geçerli URL, en fazla 255; boşsa `null` | `firma.web_sitesi` VARCHAR(255) |
+| `web_sitesi` | string \| null | hayır | `http://` veya `https://` ile başlayan geçerli URL, en fazla 255; boşsa `null`. URL içinde kullanıcı adı/parola (userinfo, ör. `https://k:p@site`) reddedilir: "Web adresi kullanıcı adı veya parola içeremez" | `firma.web_sitesi` VARCHAR(255) |
 | `aciklama` | string \| null | hayır | en fazla 5000 karakter (şemada sınır yok; uygulama sınırı) | `firma.aciklama` TEXT |
+
+Görünen metin alanları (`ad`, `sehir`, `aciklama`; yetkinlik `ad`/`aciklama`; staj `karar_aciklama`; `web_sitesi`; `ara`) kontrol (Unicode Cc) ve biçim (Cf: yön değiştirme, sıfır genişlikli, BOM, yumuşak tire), eşlenmemiş surrogate (Cs), satır/paragraf ayırıcı (Zl, Zp: U+2028/2029) ve özel kullanım (Co) karakterlerini içeremez (atanmamış Cn bilerek denetlenmez: Unicode sürümüne bağlı yeni emojiler reddedilmesin); 422 "Geçersiz karakter içeriyor". Çok satırlı alanlarda (`aciklama`, `karar_aciklama`) yalnızca `\n`, `\r`, `\t` serbesttir. Not: Cf sınıfı ZWJ'yi de kapsadığından ZWJ ile birleşen emoji dizileri reddedilir. Kullanıcı adı kuralı `docs/06-veri-sozlugu.md` ile çelişmez (sözlük yalnızca VARCHAR(50) ve büyük/küçük harf duyarsız benzersizlik der).
 
 Servis akışı:
 
@@ -451,12 +458,14 @@ Yanıt 200:
 
 Hatalar: 400 (id), 404 (firma yok).
 
+Eşzamanlı staj kabulü (bilinçli karar, #24): `POST /stajlar` başvuruyu `FOR UPDATE` kilitler; pasifleştirmenin `beklemede` başvuruları reddeden UPDATE'i o satırda bekler. Önce kabul commit olursa satır `kabul` olduğu için atlanır ("önce kabul, sonra pasifleştirme"; İK-48/49 yalnızca `beklemede` başvuruları etkiler, kabul edilen staj pasif firmada kalabilir). Önce pasifleştirme commit olursa başvuru `ret` olur ve kabul 409 `DURUM_CAKISMASI` alır. Kabul, pozisyon/firma aktifliğini ayrıca denetlemez. Her iki sıra testle doğrulanır.
+
 Kapsam notu: Pozisyon tablosuna dokunan SQL, pozisyon modülü henüz olmadığı için `firma.repository.ts` içinde yer alır ve yorumla belgelenir.
 
 #### 4.1.7 `POST /api/v1/firmalar/:id/aktiflestir` — yeniden aktifleştirme
 
 - Gövde yok.
-- Tek `UPDATE kullanici` (firmanın `kullanici_id`'si üzerinden) → `aktif_mi = TRUE`. Idempotent.
+- Tek `UPDATE kullanici ... WHERE kullanici_id = (SELECT kullanici_id FROM firma WHERE firma_id = $1) RETURNING` → `aktif_mi = TRUE`. Önceden SELECT yapılmaz; satır dönmezse 404. Idempotent.
 - **Pozisyonlar otomatik açılmaz** (İK-49). Firma, pozisyonlarını kendisi yeniden açar.
 - Yanıt 200: `FirmaDTO` (`aktif_mi: true`).
 - Hatalar: 400 (id), 404 (firma yok).
@@ -701,8 +710,9 @@ Girdi: SQLSTATE, `constraint`, `message`, işlem bağlamı (`ekleme`, `guncellem
 | 23514 | `ck_staj_bitis_tarihi` | 422 | `DOGRULAMA_HATASI` | `bitis_tarihi`: "Bitiş tarihi başlangıç tarihinden önce olamaz" |
 | 23514 | diğer `ck_*` | 422 | `DOGRULAMA_HATASI` | `{}`: "Girilen değer kurallara uymuyor." |
 | 23502 | herhangi | 500 | `SUNUCU_HATASI` | Zod'un kaçırdığı boş alan bir kod hatasıdır; log'a `WARN` olarak yazılır. |
-| 22001, 22P02, 22007, 22008 | herhangi | 422 | `DOGRULAMA_HATASI` | `{}`: "Girilen değer biçimi geçersiz." (zod'un kaçırdığı güvenlik ağı) |
+| 22001, 22P02, 22007, 22008, 22021 | herhangi | 422 | `DOGRULAMA_HATASI` | `{}`: "Girilen değer biçimi geçersiz." (zod'un kaçırdığı güvenlik ağı) |
 | 40001, 40P01 | yeniden deneme sonrası | 409 | `ESZAMANLI_ISLEM` | `{}`: "İşlem eşzamanlı bir değişiklik nedeniyle tamamlanamadı. Lütfen tekrar deneyin." |
+| 55P03 | herhangi (`lock_timeout` aşıldı) | 409 | `ESZAMANLI_ISLEM` | `{}`: "Kayıt şu anda başka bir işlem tarafından kullanılıyor. Lütfen kısa süre sonra tekrar deneyin." Yeniden denenmez. |
 | 08xxx, 57P01, 53300 | herhangi | 503 | `VERITABANI_ERISILEMIYOR` | `{}`: "Veri tabanına şu anda erişilemiyor." |
 | diğer | herhangi | 500 | `SUNUCU_HATASI` | Genel mesaj |
 
@@ -815,10 +825,11 @@ Doğrulama `src/config/env.ts` içinde zod ile yapılır. Doğrulama hatasında 
 | `DATABASE_URL` | evet | — | `postgresql://` ile başlamalı |
 | `TEST_DATABASE_URL` | yalnızca `npm test` için | — | `postgresql://` ile başlamalı; veri tabanı adı `_test` ile bitmeli (aksi halde test başlamaz, bkz. 8.4) |
 | `PORT` | hayır | 3000 | 1..65535 |
-| `HOST` | hayır | `127.0.0.1` | Dinlenecek arayüz. Konteyner içinde `0.0.0.0` verilir |
+| `HOST` | hayır | `127.0.0.1` | Dinlenecek arayüz. Yetkilendirme uygulanana kadar yalnızca loopback (`127.0.0.1`, `::1`, `localhost`) kabul edilir; başka değer (ör. `0.0.0.0`) `NODE_ENV`'den bağımsız olarak başlatmayı reddeder. Konteyner içinde `0.0.0.0` gerekse bile bu kısıt, yetkilendirme eklenene kadar geçerlidir |
 | `NODE_ENV` | hayır | `development` | `development` \| `test` \| `production`. Kimlik doğrulama uygulanana kadar `production` değeriyle uygulama başlamaz (fail-closed) |
 | `CORS_ORIGIN` | hayır | boş (CORS kapalı) | virgülle ayrılmış tam origin listesi; her biri `http(s)://` ile başlar |
 | `BCRYPT_ROUNDS` | hayır | 12 | 10..14 |
+| `LOCK_TIMEOUT_MS` | hayır | 5000 | 100..9999 (`statement_timeout` 10000 ms'den küçük olmalı; aksi halde kilit beklemesi 57014 → 500 olurdu); satır kilidi bekleme sınırı (3.1) |
 | `LOG_LEVEL` | hayır | `info` | `fatal` \| `error` \| `warn` \| `info` \| `debug` \| `trace` \| `silent` |
 
 `LOG_LEVEL` sözleşmeye ek olarak eklenmiştir; log seviyesinin ortamdan ayarlanabilmesi için gereklidir.
@@ -830,7 +841,7 @@ Doğrulama `src/config/env.ts` içinde zod ile yapılır. Doğrulama hatasında 
 ```
 # --- API (apps/api) ---
 PORT=3000
-# Yerelde yalnızca bu makineden erişim; konteyner içinde 0.0.0.0
+# Yetkilendirme uygulanana kadar yalnızca loopback (127.0.0.1, ::1, localhost)
 HOST=127.0.0.1
 NODE_ENV=development
 # Virgülle ayrılmış tam origin listesi; web arayüzünün adresi
@@ -838,6 +849,8 @@ CORS_ORIGIN=http://localhost:5173
 # Parola hash maliyeti (10..14). Üretimde 12 veya üzeri.
 BCRYPT_ROUNDS=12
 LOG_LEVEL=info
+# Satır kilidi bekleme sınırı (ms)
+LOCK_TIMEOUT_MS=5000
 
 # --- Test (npm test); docker-compose ile aynı sunucu, ayrı veri tabanı ---
 # Veri tabanı adı _test ile bitmelidir. Oluşturma: bkz. 8.4
@@ -906,17 +919,19 @@ Uç noktaya özel zorunlu senaryolar:
 | `PATCH /stajlar/:id` | Geçerli geçişler; geçersiz geçiş → 409; `tamamlandi` ve bitiş yok → 422; sonlanmış staj → 409 |
 | `DELETE /stajlar/:id` | 405 ve `Allow` başlığı; kayıt değişmez |
 | `GET /stajlar` | Filtreler (durum, firma_id, ogrenci_id) ve JOIN alanları |
+| Eşzamanlı kabul | Satır `FOR UPDATE` ile ayrı oturumda kilitlenir; iki isteğin `pg_stat_activity`'de `Lock` beklediği doğrulanır; kilit bırakılınca biri 201, diğeri 409 |
+| `withTransaction` | Stajsız kabul → COMMIT'te 422 `IS_KURALI_IHLALI`, başvuru `beklemede`, havuzda sızıntı yok (gerçek tetikleyici) |
 | Genel | Bozuk JSON → 400; 100 KB üstü → 413; bilinmeyen alan → 422; `limit=101` → 422; tanımsız yol → 404 |
 
-Yanıtta ham hata alanı kontrolü: Her hata yanıtında `stack`, `detail`, `constraint`, `table`, `column`, `sifre`, `sifre_hash` anahtarlarının bulunmadığı yardımcı fonksiyonla denetlenir.
+Yanıtta ham hata alanı kontrolü: `createTestApp` uygulamayı bir kayıt katmanıyla sarar; HTTP >= 400 her yanıt test sonunda (`afterEach`) otomatik denetlenir (açık `expectTemizHataYaniti` çağrısı gerekmez; sağlık ucunun 503 gövdesinde yalnızca sızıntı denetimi uygulanır). Her hata yanıtında `stack`, `detail`, `constraint`, `table`, `column`, `sifre`, `sifre_hash` anahtarlarının bulunmadığı yardımcı fonksiyonla denetlenir.
 
 ### 8.4 Test veri tabanı stratejisi
 
 - Gerekçe: Servisler kendi transaction'ını açtığı için "her test transaction içinde ROLLBACK" yaklaşımı kullanılamaz. Bunun yerine temiz veri tabanı yaklaşımı kullanılır.
 - Test veri tabanı, `docker compose` sunucusunda ayrı bir veri tabanıdır (ör. `staj_yetkinlik_test`). Oluşturma komutu README'de belgelenir.
-- **Güvenlik kapısı:** `global-setup.ts` veri tabanı adının `_test` ile bittiğini doğrular. Değilse hiçbir tablo değiştirilmeden test süreci hata ile sonlanır. Geliştirme veri tabanı yanlışlıkla sıfırlanamaz.
+- **Güvenlik kapısı:** `global-setup.ts` DROP öncesi şunları doğrular: veri tabanı adı `_test` ile biter; sunucu yerel (`localhost`, `127.0.0.1`, `::1`; `host`/`hostaddr` sorgu parametresi yok) ve `TEST_DATABASE_URL`, `DATABASE_URL` ile aynı veri tabanını (sunucu+port+ad) göstermiyor. CI'daki servis konteyneri localhost'tan erişildiği için etkilenmez. Değilse hiçbir tablo değiştirilmeden test süreci hata ile sonlanır. Geliştirme veri tabanı yanlışlıkla sıfırlanamaz.
 - Oturum başına (global setup): `public` şemasını sıfırla → `db/schema.sql` dosyasını `psql -v ON_ERROR_STOP=1` eşdeğeri ile uygula.
-- Her test dosyası öncesi (`beforeAll`): `TRUNCATE` ile şemanın sabit tablolar (`seviye`, `onay_duzeyi`) dışındaki tüm tabloları `RESTART IDENTITY CASCADE` ile temizle; `fixtures.ts` ile gereken minimum veriyi (kategori, sektör, öğrenci-koordinatör zinciri, pozisyon, başvuru) doğrudan SQL ile kur.
+- Her test öncesi (`beforeEach`): `TRUNCATE` ile şemanın sabit tablolar (`seviye`, `onay_duzeyi`) dışındaki tüm tabloları `RESTART IDENTITY CASCADE` ile temizle; `fixtures.ts` ile gereken minimum veriyi (kategori, sektör, öğrenci-koordinatör zinciri, pozisyon, başvuru) doğrudan SQL ile kur.
 - Test dosyaları **sıralı** çalışır (`fileParallelism: false`); paylaşılan veri tabanı nedeniyle.
 - Test verisi sentetiktir (NFR-09): gerçek kişi adı, gerçek e-posta alan adı yok (`ornek.example` gibi).
 
