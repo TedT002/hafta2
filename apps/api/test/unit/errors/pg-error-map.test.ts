@@ -160,6 +160,19 @@ describe('23514 kontrol ihlali ve İK trigger mesajları (sözleşme 5.5)', () =
       'İK-23: Stajı oluşturulmuş başvurunun kabul durumu değiştirilemez (basvuru_id=1, kabul → ret)',
       MESAJ.ik.IK23Geri,
     ],
+    [
+      'İK-51: Kapanmış başvurunun durumu değiştirilemez (basvuru_id=1, kapandi → kabul)',
+      MESAJ.ik.IK51Geri,
+    ],
+    [
+      'İK-51: Başvuru yalnızca stajı sonlanmış (tamamlandi/iptal) kabul başvurusundan kapanabilir (basvuru_id=1)',
+      MESAJ.ik.IK51Kapanma,
+    ],
+    [
+      'İK-52: Sonlanmış staj başka bir duruma geçemez (staj_id=1, tamamlandi → devam_ediyor)',
+      MESAJ.ik.IK52,
+    ],
+    ['İK-52: Sonlanmış staj güncellenemez (staj_id=1, iptal → planlandi)', MESAJ.ik.IK52],
     ['İK-39: Sektörü seçilmemiş firma pozisyon açamaz (firma_id=1)', MESAJ.ik.IK39Pozisyon],
     [
       'İK-39: Aktif pozisyonu olan firmanın sektörü kaldırılamaz (firma_id=1)',
@@ -303,6 +316,12 @@ describe('İK trigger hataları alan bilgisi taşır (sözleşme 5.5)', () => {
       'İK-23: Stajı oluşturulmuş başvurunun kabul durumu değiştirilemez (basvuru_id=1, kabul → ret)',
       'durum',
     ],
+    ['İK-51: Kapanmış başvurunun durumu değiştirilemez (basvuru_id=1, kapandi → kabul)', 'durum'],
+    [
+      'İK-51: Başvuru yalnızca stajı sonlanmış (tamamlandi/iptal) kabul başvurusundan kapanabilir (basvuru_id=1)',
+      'durum',
+    ],
+    ['İK-52: Sonlanmış staj başka bir duruma geçemez (staj_id=1, iptal → planlandi)', 'durum'],
     ['İK-39: Sektörü seçilmemiş firma pozisyon açamaz (firma_id=1)', 'sektor_id'],
     ['İK-39: Aktif pozisyonu olan firmanın sektörü kaldırılamaz (firma_id=1)', 'sektor_id'],
   ])('"%s" → alanlar.%s', (mesaj, alan) => {

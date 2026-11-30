@@ -128,6 +128,11 @@ const IK_KURALLARI: readonly IkKurali[] = [
     alan: 'durum',
   },
   { kod: 'IK-28', mesaj: MESAJ.ik.IK28 },
+  // İK-51: iki trigger mesajı metindeki ayırt edici ifadeyle seçilir.
+  { kod: 'IK-51', eslesme: /Kapanmış başvurunun/, mesaj: MESAJ.ik.IK51Geri, alan: 'durum' },
+  { kod: 'IK-51', eslesme: /yalnızca stajı sonlanmış/, mesaj: MESAJ.ik.IK51Kapanma, alan: 'durum' },
+  // İK-52: mesaj metni değişse de 'İK-52:' öneki sabit olduğu için ifadesiz eşleşir.
+  { kod: 'IK-52', mesaj: MESAJ.ik.IK52, alan: 'durum' },
   { kod: 'IK-39', eslesme: /kaldırılamaz/, mesaj: MESAJ.ik.IK39Kaldirma, alan: 'sektor_id' },
   { kod: 'IK-39', eslesme: /pozisyon açamaz/, mesaj: MESAJ.ik.IK39Pozisyon, alan: 'sektor_id' },
 ];
