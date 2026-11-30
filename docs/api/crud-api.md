@@ -2,7 +2,7 @@
 
 | Alan | Değer |
 |---|---|
-| Belge sürümü | v1.1 |
+| Belge sürümü | v1.2 |
 | Hazırlayan | Geliştirici — Tarık Kılıç |
 | Tarih | 28.11.2026 |
 | İlgili görev | P2-09 (#9) — Veritabanı erişimi ve temel CRUD geliştir |
@@ -620,6 +620,8 @@ Servis akışı (tek transaction):
    - Birleştirilmiş `durum = 'tamamlandi'` ve `bitis_tarihi` boşsa 422 `bitis_tarihi`: "Tamamlanan staj için bitiş tarihi zorunludur" (AC-18.2).
 5. `updateStaj(id, patch)`. Sonuç `findStajDetay` ile okunur.
 
+Yan etki (İK-51, İK-52): `durum` `tamamlandi` veya `iptal` olduğunda ilgili başvuru aynı işlemde `kabul` → `kapandi` olur (veri tabanı trigger'ı, API ek sorgu atmaz); sonlanmış staj başka duruma geçemez. Adım 2'deki 409 kontrolü bu kuralın önünde servis düzeyinde bir güvenlik katmanıdır; trigger'a ulaşan ihlal 5.5'e göre 422 döner.
+
 Yanıt 200: `StajDTO`. Hatalar: 400, 404, 409 (`DURUM_CAKISMASI`), 422.
 
 Kapsam notu: Stajı güncelleyen kişinin firma olduğunun doğrulanması (İK-25, AC-18.4) yetkilendirme görevindedir.
@@ -723,6 +725,9 @@ Trigger'lar `RAISE EXCEPTION` ile `check_violation` (23514) üretir ancak `const
 | İK-23 | `trg_staj_ik23_kabul_basvuru` | `basvuru_id` | "Yalnızca kabul edilmiş başvurudan staj oluşturulabilir." |
 | İK-23 | `trg_basvuru_ik23_kabul_geri_alma` | `durum` | "Stajı oluşturulmuş başvurunun kabul durumu değiştirilemez." (bu kapsamda erişilmez) |
 | İK-28 | rol profili trigger'ları | — | "Hesap rolü ile profil türü uyuşmuyor." (bu kapsamda erişilmez) |
+| İK-51 | `trg_basvuru_ik51_kapanma` (kapandi başka yoldan oluşamaz) | `durum` | "Başvuru yalnızca stajı sonlanmış (tamamlanan veya iptal edilen) kabul başvurusundan kapanabilir." (bu kapsamda erişilmez) |
+| İK-51 | `trg_basvuru_ik51_kapanma` (kapandi geri alınamaz) | `durum` | "Kapanmış başvurunun durumu değiştirilemez." (bu kapsamda erişilmez) |
+| İK-52 | `trg_staj_ik52_sonlanmis` | `durum` | "Sonlanmış (tamamlanan veya iptal edilen) staj başka bir duruma geçirilemez." (normal akışta servis 409 ile önceden yakalar) |
 | İK-37 | `trg_ogrenci_yetkinlik_ik11_firma_karar` | — | bu kapsamda erişilmez |
 | İK-39 | `trg_pozisyon_ik39_firma_sektor` | `sektor_id` | "Sektörü seçilmemiş firma pozisyon açamaz." (bu kapsamda erişilmez) |
 | İK-39 | `trg_firma_ik39_sektor_kaldirma` | `sektor_id` | "Aktif pozisyonu olan firmanın sektörü kaldırılamaz." |
