@@ -1,7 +1,7 @@
 # 06 — Veri Sözlüğü
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v0.8 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v0.8.1 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Analist — Tahir TAŞ
 **Tarih:** 28.11.2026
 **İlgili görev:** P2-03 — Varlıkları ve veri sözlüğünü çıkar
@@ -17,6 +17,7 @@
 | v0.6 | 28.11.2026 | Firma reddi koordinatör onayından ağır basar (İK-47); pozisyon/firma/öğrenci pasifleştirmenin başvurulara etkisi (İK-48 – İK-50) | Tahir TAŞ |
 | v0.7 | 28.11.2026 | Talep tablolarını ayırma gerekçesi düzeltildi (normal form ihlali değil, tasarım tercihi); normalizasyon notlarından `08-normalizasyon.md`'ye bağlantı | Tahir TAŞ |
 | v0.8 | 28.11.2026 | Şema incelemesindeki karar noktaları (#17): stajı sonlanan başvuru `kapandi` olur ve yeniden başvuruya açılır (İK-19, İK-51); sonlanmış staj değiştirilemez (İK-52); firmanın reddettiği kayıt koordinatör onaylı olsa da silinebilir (İK-06); boş veya yalnızca boşluktan oluşan ret gerekçesi kabul edilmez; ilişki tablosuna `yetkinlik_talebi.kategori_id` eklendi | Tahir TAŞ |
+| v0.8.1 | 30.11.2026 | İK-41'e firma hesabı aktiflik koşulu açıkça eklendi (İK-49 ile uyum); İK-52 tetikleyici mesajı kurala göre daraltıldı | Tahir TAŞ |
 
 > Bu belge mantıksal tasarımın temelidir. ER diyagramı (P2-04) ve `schema.sql` (P2-08) bu belgeyle tutarlı olmalıdır.
 
@@ -441,7 +442,7 @@ Sektör beklentileri ayrı bir tabloda tutulmaz; her sorguda `sektor → firma �
 
 | ID | Kural |
 |---|---|
-| İK-41 | Bir yetkinlik, sektördeki **aktif** pozisyonların **en az %30'unda** (zorunlu veya tercih fark etmeksizin) geçiyorsa o sektörün **beklenen yetkinliği** sayılır |
+| İK-41 | Bir yetkinlik, sektördeki **aktif** pozisyonların **en az %30'unda** (zorunlu veya tercih fark etmeksizin) geçiyorsa o sektörün **beklenen yetkinliği** sayılır. Pozisyonun aktif sayılması için firma hesabı da aktif olmalıdır; firma pasifleşince pozisyonları zaten kapanır (İK-49), hesap kontrolü ikinci güvencedir |
 | İK-42 | Beklenen seviye, o yetkinliği isteyen pozisyonlardaki minimum seviyelerin en sık görülenidir; eşitlikte düşük olan seçilir |
 | İK-43 | Sektör karşılaştırmasında onay düzeyi şartı aranmaz; öğrencinin sayılan kayıtları kullanılır ve en yüksek kaydın onay düzeyi bilgi olarak gösterilir |
 | İK-44 | Sektörde hiç aktif pozisyon yoksa karşılaştırma yapılmaz, bilgi mesajı gösterilir |
