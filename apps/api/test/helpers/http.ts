@@ -34,31 +34,50 @@ const YASAKLI_ANAHTARLAR = new Set([
 ]);
 
 // Yanıt gövdesinde yasaklı anahtar olup olmadığını derinlemesine tarar.
+// İstisna: hata.alanlar bir ALAN ADI sözlüğüdür; "sifre" orada yalnızca doğrulama hatası verilen
+// alanın adıdır (ör. { sifre: "Parola en az 8 karakter olmalıdır" }), parola değeri değildir.
+// alanlar içinde diğer yasaklı anahtarlar yine yakalanır.
 export function yasakliAnahtarlar(deger: unknown, yol = 'kok'): string[] {
   if (Array.isArray(deger)) {
     return deger.flatMap((oge, indeks) => yasakliAnahtarlar(oge, `${yol}[${String(indeks)}]`));
   }
   if (typeof deger !== 'object' || deger === null) return [];
+  const alanAdlari = yol === 'kok.hata.alanlar';
   const bulunanlar: string[] = [];
   for (const [anahtar, alt] of Object.entries(deger)) {
-    if (YASAKLI_ANAHTARLAR.has(anahtar)) bulunanlar.push(`${yol}.${anahtar}`);
+    if (YASAKLI_ANAHTARLAR.has(anahtar) && !(alanAdlari && anahtar === 'sifre')) {
+      bulunanlar.push(`${yol}.${anahtar}`);
+    }
     bulunanlar.push(...yasakliAnahtarlar(alt, `${yol}.${anahtar}`));
   }
   return bulunanlar;
 }
 
-// Hata yanıtı için ortak denetim: biçim, yasaklı alan yok, yığın izi veya SQL metni yok.
-export function expectTemizHataYaniti(yanit: Response): void {
-  const govde = hataGovdesi(yanit);
-  expect(govde).toHaveProperty('hata');
-  expect(typeof govde.hata.kod).toBe('string');
-  expect(typeof govde.hata.mesaj).toBe('string');
-  expect(govde.hata.alanlar).toBeTypeOf('object');
-  expect(yasakliAnahtarlar(yanit.body)).toEqual([]);
-  const metin = JSON.stringify(yanit.body);
+// Hata gövdesi için ortak denetim: biçim, yasaklı alan yok, yığın izi veya SQL metni yok.
+// Hem açık çağrı (expectTemizHataYaniti) hem de otomatik denetim (helpers/otomatik-hata-denetimi.ts)
+// bu fonksiyonu kullanır; kural tek yerde durur.
+//
+// zarfOlmali=false: sağlık ucu (503 { durum: 'hata', ... }) sözleşmede kendi gövdesini döner;
+// bu durumda hata zarfı biçimi aranmaz, ama sızıntı denetimi (yasaklı alan, SQL, yığın izi) yine uygulanır.
+export function expectTemizHataGovdesi(body: unknown, zarfOlmali = true): void {
+  if (zarfOlmali) {
+    const govde = body as HataGovdesi;
+    expect(govde).toHaveProperty('hata');
+    expect(typeof govde.hata.kod).toBe('string');
+    expect(typeof govde.hata.mesaj).toBe('string');
+    expect(govde.hata.alanlar).toBeTypeOf('object');
+  }
+  expect(yasakliAnahtarlar(body)).toEqual([]);
+  const metin = JSON.stringify(body);
   expect(metin).not.toMatch(/\n\s+at /);
   expect(metin).not.toMatch(/node_modules/);
   expect(metin).not.toMatch(
     /duplicate key|violates|null value in column|syntax error|SELECT |INSERT |UPDATE /i,
   );
+}
+
+// Her hata yanıtı createTestApp ile OTOMATİK denetlenir; bu çağrı yalnızca açık niyet belirtmek
+// için (veya createTestApp kullanmayan testlerde) kullanılabilir.
+export function expectTemizHataYaniti(yanit: Response): void {
+  expectTemizHataGovdesi(yanit.body);
 }

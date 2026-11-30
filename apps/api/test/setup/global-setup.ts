@@ -1,11 +1,12 @@
 // Oturum başına test veri tabanı kurulumu (sözleşme 8.4).
 //
-// Akış: _test güvenlik kapısı → yönetici bağlantısıyla (postgres veri tabanı) DROP/CREATE
+// Akış: _test + yerel sunucu + DATABASE_URL'den farklı olma güvenlik kapıları → yönetici bağlantısıyla (postgres veri tabanı) DROP/CREATE
 // → test veri tabanına db/schema.sql uygulanır. Test dosyaları kendi verisini
 // beforeEach içinde TRUNCATE ile temizler; seed.sql'e bağımlı değildir.
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { KonfigurasyonHatasi, loadTestConfig } from '../../src/config/env.js';
+import { kurulumEngeli, veritabaniAdi as veritabaniAdiAl } from './guvenlik.js';
 
 // apps/api/test/setup → kök: dört üst dizin.
 const SEMA_YOLU = fileURLToPath(new URL('../../../../db/schema.sql', import.meta.url));
@@ -34,12 +35,19 @@ export default async function globalSetup(): Promise<void> {
   const { testDatabaseUrl } = testAyarlariniAl();
 
   const hedef = new URL(testDatabaseUrl);
-  const veritabaniAdi = decodeURIComponent(hedef.pathname.replace(/^\//, ''));
+  // Hatalı yüzde kodlaması AdCozumlemeHatasi (Türkçe, kapı hatası) olarak yükselir.
+  const veritabaniAdi = veritabaniAdiAl(hedef);
   if (!GUVENLI_AD_KALIBI.test(veritabaniAdi)) {
     throw new Error(
       'Test veri tabanı adı güvenli biçimde değil (yalnızca a-z, 0-9, _ ve _test ile bitmeli). ' +
         'Hiçbir veri tabanı değiştirilmedi.',
     );
+  }
+
+  // Sunucu yerel mi ve DATABASE_URL ile aynı veri tabanı değil mi? İhlalde bağlantı bile kurulmaz.
+  const engel = kurulumEngeli(hedef, process.env.DATABASE_URL);
+  if (engel !== null) {
+    throw new Error(`${engel} Hiçbir veri tabanı değiştirilmedi.`);
   }
 
   // Yönetici bağlantısı: DROP/CREATE DATABASE, hedef veri tabanına bağlanılarak yapılamaz.

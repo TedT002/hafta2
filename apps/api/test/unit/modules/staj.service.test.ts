@@ -293,7 +293,8 @@ describe('StajServisi.kabulEt (sözleşme 4.3.3, AK-10)', () => {
     });
   });
 
-  it('COMMIT aşamasında İK-22 ertelenmiş kontrolü hata verirse 422 IS_KURALI_IHLALI döner', async () => {
+  // Uçtan uca karşılığı: test/integration/transaction.api.test.ts (gerçek trigger ile).
+  it('COMMIT hatası (mock, gerçek trigger metniyle) İK-22 ise 422 IS_KURALI_IHLALI döner', async () => {
     const { havuz, sorgu } = sahteHavuz();
     vi.mocked(repo.lockBasvuru).mockResolvedValue({ basvuru_id: 9, durum: 'beklemede' });
     vi.mocked(repo.insertStaj).mockResolvedValue({ staj_id: 1 });
@@ -303,7 +304,7 @@ describe('StajServisi.kabulEt (sözleşme 4.3.3, AK-10)', () => {
             pgHata(
               '23514',
               '',
-              'İK-22: Kabul edilen başvuru için staj kaydı zorunludur (basvuru_id=9)',
+              'İK-22: Kabul edilen başvurunun staj kaydı aynı işlemde oluşturulmalıdır (basvuru_id=9)',
             ),
           )
         : Promise.resolve({ rows: [], rowCount: 0 }),

@@ -17,6 +17,7 @@ import {
   stajliBasvuruEkle,
 } from '../setup/fixtures.js';
 import { MESAJ } from '../../src/errors/messages.js';
+import { loadTestConfig } from '../../src/config/env.js';
 
 const YOL = '/api/v1/firmalar';
 const GECERLI_KAYIT = {
@@ -240,10 +241,15 @@ describe('POST /api/v1/firmalar (firma kaydı, AK-02, AK-03)', () => {
   });
 
   it('büyük/küçük harf farklı mükerrer kullanıcı adı 409 ile kullanici_adi alanını işaret eder', async () => {
-    await firmaOlustur();
+    // API yalnızca küçük harfli kullanıcı adı kabul ettiği için çakışan kayıt doğrudan SQL ile
+    // karışık harfle açılır (eski veri / başka yoldan gelen kayıt); benzersizlik indeksi lower() ile çalışır.
+    await havuz.query(
+      `INSERT INTO kullanici (kullanici_adi, eposta, sifre_hash, rol)
+       VALUES ('Ornek.KULLANICI', 'eski@ornek.example', 'x', 'firma')`,
+    );
 
     const yanit = await firmaOlustur({
-      kullanici_adi: 'ORNEK.KULLANICI',
+      kullanici_adi: 'ornek.kullanici',
       eposta: 'baska@ornek.example',
       ad: 'Başka Firma A.Ş.',
     });
@@ -252,6 +258,35 @@ describe('POST /api/v1/firmalar (firma kaydı, AK-02, AK-03)', () => {
     expect(hataGovdesi(yanit).hata.kod).toBe('BENZERSIZ_CAKISMA');
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ kullanici_adi: MESAJ.firma.kullaniciAdiVar });
     expectTemizHataYaniti(yanit);
+  });
+
+  it('büyük harfli kullanıcı adı sessizce küçültülmez; 422 kullanici_adi ile reddedilir', async () => {
+    const yanit = await firmaOlustur({ kullanici_adi: 'ORNEK.KULLANICI' });
+
+    expect(yanit.status).toBe(422);
+    expect(hataGovdesi(yanit).hata.alanlar).toEqual({
+      kullanici_adi: MESAJ.alan.kullaniciAdiKarakter,
+    });
+    expect((await tekSatir<{ n: number }>('SELECT count(*)::int AS n FROM kullanici', [])).n).toBe(
+      0,
+    );
+  });
+
+  it('web_sitesi içinde kullanıcı adı/parola varsa 422 web_sitesi alanını işaretler', async () => {
+    const yanit = await firmaOlustur({ web_sitesi: 'https://kullanici:parola@ornek.example' });
+
+    expect(yanit.status).toBe(422);
+    expect(hataGovdesi(yanit).hata.alanlar).toEqual({
+      web_sitesi: MESAJ.alan.webAdresiKimlikBilgisi,
+    });
+    expect(JSON.stringify(yanit.body)).not.toContain('parola@');
+  });
+
+  it('görünen metinde yön değiştirme karakteri (U+202E) varsa 422 ad alanını işaretler', async () => {
+    const yanit = await firmaOlustur({ ad: 'Firma\u202eAŞ' });
+
+    expect(yanit.status).toBe(422);
+    expect(hataGovdesi(yanit).hata.alanlar).toEqual({ ad: MESAJ.alan.gecersizKarakter });
   });
 
   it('büyük/küçük harf farklı mükerrer e-posta 409 ile eposta alanını işaret eder', async () => {
@@ -823,6 +858,99 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
     expect(hesap.aktif_mi).toBe(true);
     expect(pozisyon.aktif_mi).toBe(true);
     expect(durum.durum).toBe('beklemede');
+  });
+});
+
+describe('DELETE /api/v1/firmalar/:id ile eşzamanlı staj kabulü (bilinçli karar, #24)', () => {
+  // Kabul işlemi (başvuruyu kabul + staj ekle) henüz COMMIT edilmemişken pasifleştirme başlar.
+  // Pasifleştirmenin beklemedeki başvuruları reddeden UPDATE'i o satırda bekler; kabul commit
+  // edince satır 'kabul' olduğu için atlanır: sonuç "önce kabul, sonra pasifleştirme" seri sırasıdır.
+  it('kabul önce commit olursa pasifleştirme o başvuruyu reddetmez (seri sıra: kabul → pasifleştirme)', async () => {
+    const koordinatorId = await koordinatorEkle(havuz);
+    const ogrenci = await ogrenciEkle(havuz, { koordinatorId });
+    const firma = await firmaEkle(havuz);
+    const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
+    const basvuru = await basvuruEkle(havuz, { ogrenciId: ogrenci, pozisyonId: poz });
+
+    const kabulOturumu = new pg.Client({ connectionString: loadTestConfig().testDatabaseUrl });
+    await kabulOturumu.connect();
+    let acik = false;
+    try {
+      await kabulOturumu.query('BEGIN');
+      acik = true;
+      await kabulOturumu.query(
+        "UPDATE basvuru SET durum = 'kabul', karar_tarihi = now() WHERE basvuru_id = $1",
+        [basvuru],
+      );
+      await kabulOturumu.query(
+        "INSERT INTO staj (basvuru_id, baslangic_tarihi) VALUES ($1, '2027-02-01')",
+        [basvuru],
+      );
+
+      const istek = request(app)
+        .delete(`${YOL}/${String(firma.firmaId)}`)
+        .then((y) => y);
+
+      // Pasifleştirmenin başvuru UPDATE'inde kilit beklediği kanıtlanır.
+      const bitis = Date.now() + 4_000;
+      let bekliyor = false;
+      while (!bekliyor && Date.now() < bitis) {
+        const sonuc = await havuz.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND application_name = 'staj-api'
+              AND wait_event_type = 'Lock' AND query LIKE '%Pozisyon kapatıldı%'`,
+        );
+        bekliyor = (sonuc.rows[0]?.n ?? 0) > 0;
+        if (!bekliyor) await new Promise((cozumle) => setTimeout(cozumle, 25));
+      }
+      expect(bekliyor).toBe(true);
+
+      await kabulOturumu.query('COMMIT');
+      acik = false;
+
+      const yanit = await istek;
+      expect(yanit.status).toBe(200);
+      expect(govdeOku<{ etkilenen: { basvuru_reddedilen: number } }>(yanit).etkilenen).toEqual({
+        pozisyon_pasiflesen: 1,
+        basvuru_reddedilen: 0,
+      });
+    } finally {
+      if (acik) await kabulOturumu.query('ROLLBACK');
+      await kabulOturumu.end();
+    }
+
+    const durum = await tekSatir<{ durum: string }>(
+      'SELECT durum FROM basvuru WHERE basvuru_id = $1',
+      [basvuru],
+    );
+    expect(durum.durum).toBe('kabul');
+    const staj = await tekSatir<{ n: number }>(
+      'SELECT count(*)::int AS n FROM staj WHERE basvuru_id = $1',
+      [basvuru],
+    );
+    expect(staj.n).toBe(1);
+    const hesap = await tekSatir<{ aktif_mi: boolean }>(
+      'SELECT aktif_mi FROM kullanici WHERE kullanici_id = $1',
+      [firma.kullaniciId],
+    );
+    expect(hesap.aktif_mi).toBe(false);
+  });
+
+  it('pasifleştirme önce commit olursa başvuru ret olur ve sonraki kabul 409 alır (seri sıra: pasifleştirme → kabul)', async () => {
+    const koordinatorId = await koordinatorEkle(havuz);
+    const ogrenci = await ogrenciEkle(havuz, { koordinatorId });
+    const firma = await firmaEkle(havuz);
+    const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
+    const basvuru = await basvuruEkle(havuz, { ogrenciId: ogrenci, pozisyonId: poz });
+
+    const silme = await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+    const kabul = await request(app)
+      .post('/api/v1/stajlar')
+      .send({ basvuru_id: basvuru, baslangic_tarihi: '2027-02-01' });
+
+    expect(silme.status).toBe(200);
+    expect(kabul.status).toBe(409);
+    expect(hataGovdesi(kabul).hata.kod).toBe('DURUM_CAKISMASI');
   });
 });
 
