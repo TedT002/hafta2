@@ -16,6 +16,9 @@ export const MESAJ = {
     dogrulama: 'Girilen bilgilerde hata var.',
     eszamanliIslem:
       'İşlem eşzamanlı bir değişiklik nedeniyle tamamlanamadı. Lütfen tekrar deneyin.',
+    // 55P03 (lock_timeout): başka bir işlem aynı kaydı kilitli tuttuğu için beklenen süre aşıldı.
+    kilitZamanAsimi:
+      'Kayıt şu anda başka bir işlem tarafından kullanılıyor. Lütfen kısa süre sonra tekrar deneyin.',
     kayitZatenVar: 'Kayıt zaten mevcut',
     kullanimdaGenel: 'Bu kayıt kullanımda olduğu için silinemez.',
     iliskiliKayitYok: 'İlişkili kayıt bulunamadı.',
@@ -31,8 +34,11 @@ export const MESAJ = {
     metin: 'Bu alan metin olmalıdır',
     gecersizDeger: 'Geçersiz değer',
     gecersizKarakter: 'Geçersiz karakter içeriyor',
+    kullaniciAdiKarakter:
+      'Kullanıcı adı küçük harf veya rakamla başlayıp bitmeli; yalnızca küçük harf (a-z), rakam, nokta, alt çizgi ve tire içerebilir; ardışık nokta kullanılamaz',
     eposta: 'Geçerli bir e-posta adresi girin',
     webAdresi: 'Geçerli bir web adresi girin (http:// veya https:// ile başlamalı)',
+    webAdresiKimlikBilgisi: 'Web adresi kullanıcı adı veya parola içeremez',
     tarih: 'Tarih YYYY-MM-DD biçiminde ve takvimde geçerli olmalıdır',
     boolean: 'Yalnızca true veya false girilebilir',
     sifreKisa: 'Parola en az 8 karakter olmalıdır',
@@ -54,7 +60,6 @@ export const MESAJ = {
     zatenMevcut: 'Bu yetkinlik zaten mevcut',
     kategoriBulunamadi: 'Seçilen kategori bulunamadı',
     kullanimda: 'Bu yetkinlik kullanımda olduğu için silinemez.',
-    onayliKayitSilinemez: 'Onaylanmış yetkinlik kaydı silinemez.',
   },
   staj: {
     bulunamadi: 'Staj bulunamadı',

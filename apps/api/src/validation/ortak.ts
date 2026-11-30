@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import '../config/zod.js';
-import { MESAJ, aralikMesaji, enFazlaKarakter } from '../errors/messages.js';
+import { MESAJ, aralikMesaji, enAzKarakter, enFazlaKarakter } from '../errors/messages.js';
 
 // Modüller arasında ortak kullanılan girdi şema yardımcıları (sözleşme 4.0.1, 4.0.2).
 // Kural: bu dosya iş kuralı içermez; yalnızca biçim ve sınır denetimi yapar.
@@ -10,6 +10,27 @@ const NUL_KARAKTERI = '\u0000';
 // NUL karakteri metin alanlarında veri tabanına ve log'a sorun çıkarabilir; reddedilir.
 export function nulIcermez(deger: string): boolean {
   return !deger.includes(NUL_KARAKTERI);
+}
+
+// Görünen metinlerde (ad, açıklama, başlık vb.) kontrol (Cc) ve biçim (Cf) karakterleri
+// reddedilir. Neden? Cf sınıfı yön değiştirme (U+202E "RLO"), sıfır genişlikli (U+200B)
+// ve BOM gibi GÖRÜNMEZ karakterleri içerir: bunlarla "Ali" adlı iki ayrı kayıt ya da
+// ekranda sahte görünen bir metin üretilebilir (spoofing / Trojan Source benzeri).
+// Cc sınıfı satır sonu, sekme, ESC gibi kontrol karakterlerini içerir; log enjeksiyonuna
+// ve bozuk çıktıya yol açar. Çok satırlı alanlarda (açıklama) yalnızca \n, \r ve \t serbesttir.
+// Ek sınıflar: Zl/Zp (U+2028/2029) satır/paragraf ayırıcıdır (log ve JSON tüketicilerinde satır
+// bölme); Cs eşlenmemiş (yalnız) surrogate'tır, geçersiz Unicode'dur; Co özel kullanım alanıdır.
+// Cn (atanmamış) bilerek EKLENMEZ: motorun Unicode sürümüne bağlıdır, yeni emojileri yanlışlıkla reddederdi.
+const YASAKLI_TEK_SATIR = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Co}]/u;
+const YASAKLI_COK_SATIR = /(?![\t\n\r])\p{Cc}|[\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Co}]/u;
+
+export function gorunenMetinTemizMi(deger: string, cokSatirli = false): boolean {
+  return !(cokSatirli ? YASAKLI_COK_SATIR : YASAKLI_TEK_SATIR).test(deger);
+}
+
+export interface MetinSecenekleri {
+  // true: açıklama gibi çok satırlı alanlar; \n, \r, \t serbest kalır.
+  cokSatirli?: boolean;
 }
 
 // Eksik alan "zorunlu", null "boş olamaz", diğer tipler "metin olmalıdır" olur.
@@ -24,22 +45,29 @@ export function bosIseNull(deger: string): string | null {
   return deger === '' ? null : deger;
 }
 
-// Trim edilmiş, zorunlu metin alanı.
-export function zorunluMetin(maksimum: number) {
+// Tüm metin alanlarının ortak doğrulaması: NUL yok, görünmez/kontrol karakteri yok.
+// Sıra önemlidir: aynı alanda ilk başarısız kontrolün mesajı istemciye gider.
+function temizMetin(secenek: MetinSecenekleri | undefined) {
+  const cokSatirli = secenek?.cokSatirli === true;
   return z
     .string({ error: metinHatasi })
     .trim()
     .refine(nulIcermez, { error: MESAJ.alan.gecersizKarakter })
+    .refine((deger) => gorunenMetinTemizMi(deger, cokSatirli), {
+      error: MESAJ.alan.gecersizKarakter,
+    });
+}
+
+// Trim edilmiş, zorunlu metin alanı.
+export function zorunluMetin(maksimum: number, secenek?: MetinSecenekleri) {
+  return temizMetin(secenek)
     .min(1, { error: MESAJ.alan.bosOlamaz })
     .max(maksimum, { error: enFazlaKarakter(maksimum) });
 }
 
 // Trim edilmiş, opsiyonel ve null kabul eden metin alanı. Boş → null.
-export function opsiyonelMetin(maksimum: number) {
-  return z
-    .string({ error: metinHatasi })
-    .trim()
-    .refine(nulIcermez, { error: MESAJ.alan.gecersizKarakter })
+export function opsiyonelMetin(maksimum: number, secenek?: MetinSecenekleri) {
+  return temizMetin(secenek)
     .max(maksimum, { error: enFazlaKarakter(maksimum) })
     .transform(bosIseNull)
     .nullable()
@@ -48,12 +76,32 @@ export function opsiyonelMetin(maksimum: number) {
 
 // Trim edilmiş arama metni (sorgu parametresi). Boş değer 422 döner.
 export function aramaMetni(maksimum: number) {
+  return temizMetin(undefined)
+    .min(1, { error: MESAJ.alan.bosOlamaz })
+    .max(maksimum, { error: enFazlaKarakter(maksimum) });
+}
+
+// Kullanıcı adı: izin listesi (küçük harf, rakam, . _ -; bkz. KULLANICI_ADI_KALIBI) (docs/06-veri-sozlugu.md yalnızca
+// VARCHAR(50) ve büyük/küçük harf duyarsız benzersizlik der; karakter kümesi sözlükte yoktur).
+// Neden dar ASCII? (1) lower() ICU kökünde 'İ' ≠ 'i' olduğundan Türkçe harflerle
+// "İrem"/"irem" ayrı hesap sayılırdı; (2) homoglif (Kiril 'а' ≈ Latin 'a') taklidi kapanır;
+// (3) kullanıcı adı log ve URL'lerde güvenle kullanılır. Karakter ve uzunluk için ayrı
+// mesaj verilir ki kullanıcı neyi düzelteceğini bilsin. Büyük harf SESSİZCE küçültülmez:
+// girilen değerin kaydedilenle aynı olması şaşırtıcı davranışı önler.
+// İlk ve son karakter harf/rakam; noktalar yalnızca tek ve ortada (ardışık nokta yok). Uzunluk 3-50.
+// Neden? ".ali", "ali." veya "a..b" biçimleri e-posta/URL benzeri bağlamlarda belirsizlik ve
+// taklit (görsel benzerlik) üretir.
+export const KULLANICI_ADI_KALIBI = /^[a-z0-9](?:[a-z0-9_-]|\.(?!\.)){1,48}[a-z0-9]$/;
+
+export function kullaniciAdiAlani() {
   return z
-    .string({ error: MESAJ.alan.metin })
+    .string({ error: metinHatasi })
     .trim()
     .refine(nulIcermez, { error: MESAJ.alan.gecersizKarakter })
     .min(1, { error: MESAJ.alan.bosOlamaz })
-    .max(maksimum, { error: enFazlaKarakter(maksimum) });
+    .min(3, { error: enAzKarakter(3) })
+    .max(50, { error: enFazlaKarakter(50) })
+    .regex(KULLANICI_ADI_KALIBI, { error: MESAJ.alan.kullaniciAdiKarakter });
 }
 
 // Tam sayı (sorgu dizgisi için). Sorgu değerleri metin gelir; yalnızca
