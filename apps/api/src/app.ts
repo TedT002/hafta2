@@ -20,6 +20,8 @@ import { createOgrenciRouter } from './modules/ogrenci/ogrenci.routes.js';
 import { createOgrenciService } from './modules/ogrenci/ogrenci.service.js';
 import { createPozisyonRouter } from './modules/pozisyon/pozisyon.routes.js';
 import { createPozisyonService } from './modules/pozisyon/pozisyon.service.js';
+import { createRaporRouter } from './modules/rapor/rapor.routes.js';
+import { createRaporService } from './modules/rapor/rapor.service.js';
 import { createStajRouter } from './modules/staj/staj.routes.js';
 import { createStajService } from './modules/staj/staj.service.js';
 
@@ -95,6 +97,7 @@ export function createApp({
   const stajServisi = createStajService(pool);
   const pozisyonServisi = createPozisyonService(pool);
   const ogrenciServisi = createOgrenciService(pool);
+  const raporServisi = createRaporService(pool);
 
   const api = express.Router();
   api.use(createHealthRouter(pool));
@@ -105,6 +108,9 @@ export function createApp({
   api.use('/stajlar', createStajRouter(stajServisi));
   api.use('/pozisyonlar', createPozisyonRouter(pozisyonServisi));
   api.use('/ogrenciler', createOgrenciRouter(ogrenciServisi));
+  // Rapor router'ı kök altında tam yollarla çalışır; /sektorler ve /ogrenciler router'ları
+  // yalnızca '/' tanımladığı için alt yollar buraya düşer. Sıra bilerek en sondadır.
+  api.use(createRaporRouter(raporServisi));
 
   app.use('/api/v1', api);
   app.use(notFound);
