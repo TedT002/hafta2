@@ -109,7 +109,9 @@ erDiagram
     basvuru ||--o| staj : "kabulde oluşur"
 ```
 
-![ER diyagramı](docs/er/er-diyagrami.png)
+Alanlar, tipler ve anahtarlarla birlikte tam ER diyagramı (büyütmek için görsele tıklayın):
+
+[![ER diyagramı](docs/er/er-diyagrami.png)](docs/er/er-diyagrami.png)
 
 Gösterim: `||` tam olarak bir, `o|` sıfır veya bir, `o{` sıfır veya çok.
 
@@ -281,6 +283,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
 │   ├── web/                       Web arayüzü ekran ve kullanım akışı belgesi
+│   ├── docx/                      Analiz belgelerinin Word (.docx) sürümleri
 │   └── ders/                      Resmî ders belgeleri (Markdown)
 ├── .editorconfig                  Biçim kuralları (UTF-8, LF, girinti)
 ├── .env.example                   Ortam değişkenleri örneği
@@ -303,6 +306,8 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/08-normalizasyon.md](docs/08-normalizasyon.md) | Normalizasyon: fonksiyonel bağımlılıklar, 1NF–3NF ve BCNF gerekçesi, türetilen veriler |
 | [docs/er-diyagrami.md](docs/er-diyagrami.md) | ER diyagramı, varlıklar, kardinaliteler, aday anahtarlar |
 | [docs/er/er-diyagrami.dbml](docs/er/er-diyagrami.dbml) | ER diyagramının dbdiagram.io kaynağı |
+| [docs/er/er-diyagrami.png](docs/er/er-diyagrami.png) | Alanlar ve anahtarlarla tam ER diyagramı görseli |
+| [docs/docx/](docs/docx/) | 01–08 belgeleri ve ER diyagramının Word (.docx) sürümleri (Markdown'dan üretilmiştir) |
 | [docs/ders/README.md](docs/ders/README.md) | Ders belgeleri dizini |
 | [docs/ders/teknik-dokuman.md](docs/ders/teknik-dokuman.md) | Resmî teknik proje dokümanı |
 | [docs/ders/eylem-plani.md](docs/ders/eylem-plani.md) | 4 haftalık eylem planı ve görev tanımları |
