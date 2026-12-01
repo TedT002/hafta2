@@ -40,6 +40,32 @@ export interface StajGuncelleFormDegerleri {
   durum: StajDurum;
 }
 
+// ---------------------------------------------------------------------------
+// Sunucu şemalarıyla eşit kurallar (apps/api/src/validation/ortak.ts ve modules/*/**.schemas.ts).
+// İstemci doğrulaması yalnızca kullanıcıya hızlı geri bildirim içindir; asıl denetim sunucudadır.
+// Sunucu kuralları değişirse BURASI da güncellenmeli (testler sınırları sabitler).
+// ---------------------------------------------------------------------------
+
+/** Sunucudaki KULLANICI_ADI_KALIBI ile aynı: 3-50 karakter, ilk/son harf-rakam, ardışık nokta yok. */
+export const KULLANICI_ADI_KALIBI = /^[a-z0-9](?:[a-z0-9_-]|\.(?!\.)){1,48}[a-z0-9]$/;
+
+// Görünen metinde kontrol (Cc), biçim (Cf: sıfır genişlikli/yön değiştirici), yalnız surrogate (Cs),
+// satır/paragraf ayırıcı (Zl/Zp) ve özel kullanım (Co) karakterleri reddedilir; çok satırlı
+// alanlarda yalnızca \n, \r, \t serbesttir.
+const YASAKLI_TEK_SATIR = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Co}]/u;
+const YASAKLI_COK_SATIR = /(?![\t\n\r])\p{Cc}|[\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Co}]/u;
+
+export function gorunenMetinTemizMi(deger: string, cokSatirli = false): boolean {
+  return (
+    !deger.includes('\u0000') && !(cokSatirli ? YASAKLI_COK_SATIR : YASAKLI_TEK_SATIR).test(deger)
+  );
+}
+
+/** bcrypt 72 bayt sınırı karakter değil UTF-8 bayt sayar; "ğ", emoji vb. 2-4 bayttır. */
+export function utf8BaytSayisi(metin: string): number {
+  return new TextEncoder().encode(metin).length;
+}
+
 export function webAdresiGecerliMi(deger: string): boolean {
   try {
     const url = new URL(deger);
@@ -47,6 +73,92 @@ export function webAdresiGecerliMi(deger: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * URL içinde kullanıcı adı/parola ("https://kullanici:parola@site.com") reddedilir: parola
+ * herkese açık profilde görünürdü ve "banka.com@kotu.example" klasik bir oltalama hilesidir.
+ * Ham metindeki yetki bölümü de taranır; çünkü ayrıştırıcı "https://@site.com" biçimini gizler.
+ */
+export function urlKimlikBilgisiVarMi(deger: string): boolean {
+  try {
+    const url = new URL(deger);
+    if (url.username !== '' || url.password !== '') {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(deger);
+}
+
+/** Boş değer geçerlidir (web sitesi isteğe bağlıdır). Sunucudaki sıra: karakter, uzunluk, biçim, kimlik bilgisi. */
+export function webSitesiHatasi(ham: string): string | undefined {
+  const deger = ham.trim();
+  if (deger.length === 0) {
+    return undefined;
+  }
+  if (!gorunenMetinTemizMi(deger)) {
+    return 'Web sitesi geçersiz karakter içeriyor.';
+  }
+  if (deger.length > 255) {
+    return 'Web sitesi en fazla 255 karakter olabilir.';
+  }
+  if (!webAdresiGecerliMi(deger)) {
+    return 'Web sitesi http:// veya https:// ile başlamalıdır.';
+  }
+  if (urlKimlikBilgisiVarMi(deger)) {
+    return 'Web sitesi kullanıcı adı veya parola içeremez.';
+  }
+  return undefined;
+}
+
+/** Zorunlu olmayan metin alanı için ortak sınır denetimi (trim sonrası uzunluk + karakter kümesi). */
+function metinHatasi(
+  ham: string,
+  etiket: string,
+  enFazla: number,
+  cokSatirli = false,
+): string | undefined {
+  const deger = ham.trim();
+  if (!gorunenMetinTemizMi(deger, cokSatirli)) {
+    return `${etiket} geçersiz karakter içeriyor.`;
+  }
+  if (deger.length > enFazla) {
+    return `${etiket} en fazla ${String(enFazla)} karakter olabilir.`;
+  }
+  return undefined;
+}
+
+function kullaniciAdiHatasi(ham: string): string | undefined {
+  const deger = ham.trim();
+  if (deger.length === 0) {
+    return 'Kullanıcı adı zorunludur.';
+  }
+  if (deger.length < 3) {
+    return 'Kullanıcı adı en az 3 karakter olmalıdır.';
+  }
+  if (deger.length > 50) {
+    return 'Kullanıcı adı en fazla 50 karakter olabilir.';
+  }
+  if (!KULLANICI_ADI_KALIBI.test(deger)) {
+    return 'Kullanıcı adı küçük harf veya rakamla başlayıp bitmeli; yalnızca küçük harf (a-z), rakam, nokta, alt çizgi ve tire içerebilir; ardışık nokta kullanılamaz.';
+  }
+  return undefined;
+}
+
+function sifreHatasi(sifre: string): string | undefined {
+  // Şifre trim EDİLMEZ: baştaki/sondaki boşluk parolanın parçasıdır (sunucuyla aynı).
+  if (sifre.includes('\u0000')) {
+    return 'Şifre geçersiz karakter içeriyor.';
+  }
+  if (Array.from(sifre).length < 8) {
+    return 'Şifre en az 8 karakter olmalıdır.';
+  }
+  if (utf8BaytSayisi(sifre) > 72) {
+    return 'Şifre en fazla 72 bayt (UTF-8) olabilir; Türkçe harf ve emoji birden çok bayt sayılır.';
+  }
+  return undefined;
 }
 
 export function takvimTarihiGecerliMi(deger: string): boolean {
@@ -78,18 +190,30 @@ export function pozitifTamSayiMi(deger: string, ustSinir = 2147483647): number |
   return sayi;
 }
 
+/** Boş olmayan hata varsa alanı kaydeder (undefined değerler sonuca girmez). */
+function hataYaz(hatalar: AlanHatalari, alan: string, mesaj: string | undefined): void {
+  if (mesaj !== undefined) {
+    hatalar[alan] = mesaj;
+  }
+}
+
+function adHatasi(
+  ham: string,
+  etiket: string,
+  enFazla: number,
+  bosMesaji: string,
+): string | undefined {
+  if (ham.trim().length === 0) {
+    return bosMesaji;
+  }
+  return metinHatasi(ham, etiket, enFazla);
+}
+
 export function firmaKayitDogrula(form: FirmaKayitFormDegerleri): AlanHatalari {
   const hatalar: AlanHatalari = {};
-  const kullaniciAdi = form.kullanici_adi.trim();
   const eposta = form.eposta.trim();
-  const ad = form.ad.trim();
-  const webSitesi = form.web_sitesi.trim();
 
-  if (kullaniciAdi.length === 0) {
-    hatalar.kullanici_adi = 'Kullanıcı adı zorunludur.';
-  } else if (kullaniciAdi.length > 50) {
-    hatalar.kullanici_adi = 'Kullanıcı adı en fazla 50 karakter olabilir.';
-  }
+  hataYaz(hatalar, 'kullanici_adi', kullaniciAdiHatasi(form.kullanici_adi));
 
   if (eposta.length === 0) {
     hatalar.eposta = 'E-posta adresi zorunludur.';
@@ -97,46 +221,23 @@ export function firmaKayitDogrula(form: FirmaKayitFormDegerleri): AlanHatalari {
     hatalar.eposta = 'Geçerli bir e-posta adresi girin.';
   }
 
-  if (Array.from(form.sifre).length < 8) {
-    hatalar.sifre = 'Şifre en az 8 karakter olmalıdır.';
-  }
-
-  if (ad.length === 0) {
-    hatalar.ad = 'Firma adı zorunludur.';
-  } else if (ad.length > 150) {
-    hatalar.ad = 'Firma adı en fazla 150 karakter olabilir.';
-  }
-
-  if (form.sehir.trim().length > 50) {
-    hatalar.sehir = 'Şehir adı en fazla 50 karakter olabilir.';
-  }
-
-  if (webSitesi.length > 0 && !webAdresiGecerliMi(webSitesi)) {
-    hatalar.web_sitesi = 'Web sitesi http:// veya https:// ile başlamalıdır.';
-  }
+  hataYaz(hatalar, 'sifre', sifreHatasi(form.sifre));
+  hataYaz(hatalar, 'ad', adHatasi(form.ad, 'Firma adı', 150, 'Firma adı zorunludur.'));
+  hataYaz(hatalar, 'sehir', metinHatasi(form.sehir, 'Şehir adı', 50));
+  hataYaz(hatalar, 'web_sitesi', webSitesiHatasi(form.web_sitesi));
+  hataYaz(hatalar, 'aciklama', metinHatasi(form.aciklama, 'Açıklama', 5000, true));
 
   return hatalar;
 }
 
 export function firmaGuncelleDogrula(form: FirmaGuncelleFormDegerleri): AlanHatalari {
   const hatalar: AlanHatalari = {};
-  const ad = form.ad.trim();
-  const webSitesi = form.web_sitesi.trim();
   const sektorId = form.sektor_id.trim();
 
-  if (ad.length === 0) {
-    hatalar.ad = 'Firma adı boş bırakılamaz.';
-  } else if (ad.length > 150) {
-    hatalar.ad = 'Firma adı en fazla 150 karakter olabilir.';
-  }
-
-  if (form.sehir.trim().length > 50) {
-    hatalar.sehir = 'Şehir adı en fazla 50 karakter olabilir.';
-  }
-
-  if (webSitesi.length > 0 && !webAdresiGecerliMi(webSitesi)) {
-    hatalar.web_sitesi = 'Web sitesi http:// veya https:// ile başlamalıdır.';
-  }
+  hataYaz(hatalar, 'ad', adHatasi(form.ad, 'Firma adı', 150, 'Firma adı boş bırakılamaz.'));
+  hataYaz(hatalar, 'sehir', metinHatasi(form.sehir, 'Şehir adı', 50));
+  hataYaz(hatalar, 'web_sitesi', webSitesiHatasi(form.web_sitesi));
+  hataYaz(hatalar, 'aciklama', metinHatasi(form.aciklama, 'Açıklama', 5000, true));
 
   if (sektorId.length > 0 && pozitifTamSayiMi(sektorId, 32767) === null) {
     hatalar.sektor_id = 'Geçerli bir sektör seçin.';
@@ -147,21 +248,14 @@ export function firmaGuncelleDogrula(form: FirmaGuncelleFormDegerleri): AlanHata
 
 export function yetkinlikFormDogrula(form: YetkinlikFormDegerleri): AlanHatalari {
   const hatalar: AlanHatalari = {};
-  const ad = form.ad.trim();
 
-  if (ad.length === 0) {
-    hatalar.ad = 'Yetkinlik adı zorunludur.';
-  } else if (ad.length > 100) {
-    hatalar.ad = 'Yetkinlik adı en fazla 100 karakter olabilir.';
-  }
+  hataYaz(hatalar, 'ad', adHatasi(form.ad, 'Yetkinlik adı', 100, 'Yetkinlik adı zorunludur.'));
 
   if (pozitifTamSayiMi(form.kategori_id, 32767) === null) {
     hatalar.kategori_id = 'Kategori seçimi zorunludur.';
   }
 
-  if (form.aciklama.trim().length > 5000) {
-    hatalar.aciklama = 'Açıklama en fazla 5000 karakter olabilir.';
-  }
+  hataYaz(hatalar, 'aciklama', metinHatasi(form.aciklama, 'Açıklama', 5000, true));
 
   return hatalar;
 }
@@ -187,6 +281,12 @@ export function stajOlusturDogrula(form: StajOlusturFormDegerleri): AlanHatalari
       hatalar.bitis_tarihi = 'Bitiş tarihi başlangıç tarihinden önce olamaz.';
     }
   }
+
+  hataYaz(
+    hatalar,
+    'karar_aciklama',
+    metinHatasi(form.karar_aciklama, 'Karar açıklaması', 2000, true),
+  );
 
   return hatalar;
 }

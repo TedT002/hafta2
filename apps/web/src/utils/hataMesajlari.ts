@@ -18,6 +18,9 @@ export const HATA_BASLIKLARI: Readonly<Record<HataKodu, string>> = {
   YETKISIZ: 'Bu işlem için yetkiniz yok',
 };
 
+export const AG_HATASI_MESAJI = 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.';
+export const FORM_HATASI_MESAJI = 'Formdaki hatalı alanları düzeltin.';
+
 export interface ApiIstemciHatasiParametreleri {
   httpDurum: number;
   kod: string;
@@ -66,7 +69,7 @@ export function hatayiNormalizeEt(hata: unknown): ApiIstemciHatasi {
     return new ApiIstemciHatasi({
       httpDurum: 0,
       kod: 'AG_HATASI',
-      mesaj: 'İstek zaman aşımına uğradı veya iptal edildi. Lütfen tekrar deneyin.',
+      mesaj: 'İstek tamamlanamadı. Lütfen tekrar deneyin.',
       agHatasiMi: true,
     });
   }
@@ -74,8 +77,8 @@ export function hatayiNormalizeEt(hata: unknown): ApiIstemciHatasi {
     return new ApiIstemciHatasi({
       httpDurum: 0,
       kod: 'AG_HATASI',
-      mesaj:
-        'API sunucusuna ulaşılamadı. Arka uç servisinin (http://127.0.0.1:3000) çalıştığından emin olun.',
+      // Son kullanıcı metni: adres/port gibi geliştirici ayrıntısı içermez.
+      mesaj: AG_HATASI_MESAJI,
       agHatasiMi: true,
     });
   }
@@ -91,4 +94,32 @@ export function hatayiNormalizeEt(hata: unknown): ApiIstemciHatasi {
     kod: 'BILINMEYEN_HATA',
     mesaj: 'Beklenmeyen bir hata oluştu.',
   });
+}
+
+/**
+ * Hata kutusunda görünen kullanıcı mesajı.
+ * - Alan hatası varsa kutuda yalnızca genel yönlendirme gösterilir; ayrıntı alanın altındadır
+ *   (aynı bilgiyi iki yerde göstermek ekran okuyucuda da tekrar eder).
+ * - `_genel` gibi alana bağlanamayan (alt çizgiyle başlayan) anahtarlar alan sayılmaz;
+ *   mesajları kutuda kalır, yoksa kullanıcı sebebi hiç göremezdi.
+ */
+export function kullaniciMesaji(hata: ApiIstemciHatasi): string {
+  const anahtarlar = Object.keys(hata.alanlar);
+  if (anahtarlar.some((a) => !a.startsWith('_'))) {
+    return FORM_HATASI_MESAJI;
+  }
+  const genel = anahtarlar.map((a) => hata.alanlar[a]).find((m) => m !== undefined && m !== '');
+  return genel ?? hata.message;
+}
+
+/** Alan altında gösterilecek hatalar: yalnızca bir form alanına bağlanabilenler. */
+export function alanaBagliHatalar(alanlar: AlanHatalari): AlanHatalari {
+  return Object.fromEntries(
+    Object.entries(alanlar).filter(([anahtar]) => !anahtar.startsWith('_')),
+  );
+}
+
+/** `<details>` içinde gösterilen teknik ayrıntı (destek talebinde işe yarar). */
+export function teknikAyrinti(hata: ApiIstemciHatasi): string {
+  return hata.httpDurum > 0 ? `${hata.kod} · HTTP ${String(hata.httpDurum)}` : hata.kod;
 }

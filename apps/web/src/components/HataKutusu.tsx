@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react';
 import type { ApiIstemciHatasi } from '../utils/hataMesajlari';
-import { hataBasligiGetir } from '../utils/hataMesajlari';
+import { hataBasligiGetir, kullaniciMesaji, teknikAyrinti } from '../utils/hataMesajlari';
 
 export interface HataKutusuProps {
   hata: ApiIstemciHatasi | null;
+  /** Yalnızca liste/yükleme hatalarında verin; form gönderim hatalarında "tekrar dene" listeyi yeniler, formu değil. */
   tekrarDene?: () => void;
   kapat?: () => void;
 }
@@ -13,34 +14,22 @@ export function HataKutusu({ hata, tekrarDene, kapat }: HataKutusuProps): ReactE
     return null;
   }
 
-  const alanGirdileri = Object.entries(hata.alanlar);
-
   return (
     <div className="uyari-kutusu uyari-hata" role="alert">
       <div className="uyari-ust">
-        <div>
-          <strong>{hataBasligiGetir(hata.kod)}</strong>
-          <span className="hata-kodu-etiketi">{hata.kod}</span>
-          {hata.httpDurum > 0 && (
-            <span className="hata-durum-etiketi">HTTP {String(hata.httpDurum)}</span>
-          )}
-        </div>
+        <strong>{hataBasligiGetir(hata.kod)}</strong>
         {kapat !== undefined && (
           <button type="button" className="buton buton-ikincil buton-kucuk" onClick={kapat}>
             Kapat
           </button>
         )}
       </div>
-      <p className="uyari-mesaj">{hata.message}</p>
-      {alanGirdileri.length > 0 && (
-        <ul className="hata-alan-listesi">
-          {alanGirdileri.map(([alan, mesaj]) => (
-            <li key={alan}>
-              <code>{alan}</code>: {mesaj}
-            </li>
-          ))}
-        </ul>
-      )}
+      <p className="uyari-mesaj">{kullaniciMesaji(hata)}</p>
+      {/* Ham kod ve HTTP durumu son kullanıcıya görünür metin olarak sunulmaz; destek için saklı. */}
+      <details className="hata-teknik">
+        <summary>Teknik ayrıntı</summary>
+        <code className="hata-kodu-etiketi">{teknikAyrinti(hata)}</code>
+      </details>
       {tekrarDene !== undefined && (
         <div className="uyari-alt">
           <button type="button" className="buton buton-ikincil buton-kucuk" onClick={tekrarDene}>

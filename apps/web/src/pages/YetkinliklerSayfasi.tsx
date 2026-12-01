@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type ReactElement, type SyntheticEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type SyntheticEvent,
+} from 'react';
 import {
   kategorileriGetir,
   yetkinlikGuncelle,
@@ -9,10 +16,19 @@ import {
 import type { AlanHatalari, KategoriDTO, SayfaBilgisi, YetkinlikDTO } from '../api/types';
 import { AlanHatasi } from '../components/AlanHatasi';
 import { BasariBildirimi } from '../components/BasariBildirimi';
+import { BilgiMesaji } from '../components/BilgiMesaji';
 import { HataKutusu } from '../components/HataKutusu';
+import { SatirIciOnay } from '../components/SatirIciOnay';
 import { Sayfalama } from '../components/Sayfalama';
+import { degisiklikVarMi, yetkinlikFarki } from '../utils/degisiklik';
 import { yetkinlikFormDogrula } from '../utils/dogrulama';
-import { hatayiNormalizeEt, type ApiIstemciHatasi } from '../utils/hataMesajlari';
+import { alanOzellikleri, ilkHataliAlanaOdaklan } from '../utils/erisilebilirlik';
+import {
+  alanaBagliHatalar,
+  hatayiNormalizeEt,
+  type ApiIstemciHatasi,
+} from '../utils/hataMesajlari';
+import { asiriOffsetDuzelt } from '../utils/sayfalama';
 
 const SAYFA_BOYUTU = 10;
 
@@ -25,7 +41,10 @@ export function YetkinliklerSayfasi(): ReactElement {
     toplam: 0,
   });
   const [yukleniyor, setYukleniyor] = useState<boolean>(false);
-  const [hata, setHata] = useState<ApiIstemciHatasi | null>(null);
+  // Hata kaynağına göre ayrı durumlar: yalnızca liste hatasında "Tekrar Dene" anlamlıdır.
+  const [listeHatasi, setListeHatasi] = useState<ApiIstemciHatasi | null>(null);
+  const [islemHatasi, setIslemHatasi] = useState<ApiIstemciHatasi | null>(null);
+  const [formHatasi, setFormHatasi] = useState<ApiIstemciHatasi | null>(null);
   const [basari, setBasari] = useState<string | null>(null);
 
   // Filtreler
@@ -33,97 +52,136 @@ export function YetkinliklerSayfasi(): ReactElement {
   const [filtreAra, setFiltreAra] = useState<string>('');
 
   // Ekle / Düzenle formu
-  const [duzenlenenId, setDuzenlenenId] = useState<number | null>(null);
+  // Düzenlenen kaydın kendisi tutulur: PATCH için başlangıç değeriyle fark alınır.
+  const [duzenlenen, setDuzenlenen] = useState<YetkinlikDTO | null>(null);
+  const [formBilgi, setFormBilgi] = useState<string | null>(null);
+  const [onayBekleyenId, setOnayBekleyenId] = useState<number | null>(null);
+  const [silinenId, setSilinenId] = useState<number | null>(null);
   const [formAd, setFormAd] = useState<string>('');
   const [formKategoriId, setFormKategoriId] = useState<string>('');
   const [formAciklama, setFormAciklama] = useState<string>('');
   const [alanHatalari, setAlanHatalari] = useState<AlanHatalari>({});
   const [kaydediliyor, setKaydediliyor] = useState<boolean>(false);
 
-  const listeyiGetir = useCallback(
-    async (offset: number, kategoriStr: string, araStr: string, signal?: AbortSignal) => {
-      setYukleniyor(true);
-      setHata(null);
-      try {
-        const kategoriId = kategoriStr === '' ? undefined : Number(kategoriStr);
-        const temizAra = araStr.trim();
-        const sonuc = await yetkinlikleriListele(
-          {
-            limit: SAYFA_BOYUTU,
-            offset,
-            kategori_id: kategoriId,
-            ara: temizAra.length > 0 ? temizAra : undefined,
-          },
-          signal,
-        );
-        if (signal?.aborted) return;
-        setYetkinlikler(sonuc.veri);
-        setSayfalama(sonuc.sayfalama);
-      } catch (err) {
-        if (signal?.aborted) return;
-        setHata(hatayiNormalizeEt(err));
-      } finally {
-        if (!signal?.aborted) {
-          setYukleniyor(false);
-        }
+  // Eski yanıt yarışı: her istek türü için tek denetleyici; yenisi eskisini iptal eder.
+  const listeIstegi = useRef<AbortController | null>(null);
+  const kategoriIstegi = useRef<AbortController | null>(null);
+  const baslikRef = useRef<HTMLHeadingElement>(null);
+
+  const listeyiGetir = useCallback(async function getir(
+    offset: number,
+    kategoriStr: string,
+    araStr: string,
+  ): Promise<void> {
+    listeIstegi.current?.abort();
+    const denetleyici = new AbortController();
+    listeIstegi.current = denetleyici;
+    const { signal } = denetleyici;
+
+    setYukleniyor(true);
+    setListeHatasi(null);
+    try {
+      const kategoriId = kategoriStr === '' ? undefined : Number(kategoriStr);
+      const temizAra = araStr.trim();
+      const sonuc = await yetkinlikleriListele(
+        {
+          limit: SAYFA_BOYUTU,
+          offset,
+          kategori_id: kategoriId,
+          ara: temizAra.length > 0 ? temizAra : undefined,
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      // Silme sonrası sayfa boşalmış olabilir: son geçerli sayfaya düş.
+      const duzeltilmis = asiriOffsetDuzelt(sonuc.sayfalama, sonuc.veri.length);
+      if (duzeltilmis !== null) {
+        await getir(duzeltilmis, kategoriStr, araStr);
+        return;
       }
-    },
-    [],
-  );
+      setYetkinlikler(sonuc.veri);
+      setSayfalama(sonuc.sayfalama);
+    } catch (err) {
+      if (signal.aborted) return;
+      setListeHatasi(hatayiNormalizeEt(err));
+    } finally {
+      if (!signal.aborted) {
+        setYukleniyor(false);
+      }
+    }
+  }, []);
+
+  const kategorileriYukle = useCallback(async (): Promise<void> => {
+    kategoriIstegi.current?.abort();
+    const denetleyici = new AbortController();
+    kategoriIstegi.current = denetleyici;
+    try {
+      const kat = await kategorileriGetir(denetleyici.signal);
+      if (denetleyici.signal.aborted) return;
+      setKategoriler(kat);
+      const ilk = kat[0];
+      // Varsayılan kategori yalnızca kullanıcı henüz seçim yapmadıysa atanır.
+      if (ilk !== undefined) {
+        setFormKategoriId((onceki) => (onceki === '' ? String(ilk.kategori_id) : onceki));
+      }
+    } catch (err) {
+      if (denetleyici.signal.aborted) return;
+      setListeHatasi(hatayiNormalizeEt(err));
+    }
+  }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const kat = await kategorileriGetir(controller.signal);
-        if (controller.signal.aborted) return;
-        setKategoriler(kat);
-        const ilk = kat[0];
-        if (ilk !== undefined) {
-          setFormKategoriId(String(ilk.kategori_id));
-        }
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        setHata(hatayiNormalizeEt(err));
-      }
-    })();
-    void listeyiGetir(0, '', '', controller.signal);
+    void kategorileriYukle();
+    void listeyiGetir(0, '', '');
     return () => {
-      controller.abort();
+      listeIstegi.current?.abort();
+      kategoriIstegi.current?.abort();
     };
-  }, [listeyiGetir]);
+  }, [listeyiGetir, kategorileriYukle]);
 
   function formuSifirla(): void {
-    setDuzenlenenId(null);
+    setDuzenlenen(null);
     setFormAd('');
     setFormAciklama('');
     setAlanHatalari({});
+    setFormHatasi(null);
+    setFormBilgi(null);
     const ilk = kategoriler[0];
     setFormKategoriId(ilk !== undefined ? String(ilk.kategori_id) : '');
   }
 
   function duzenlemeyeAl(y: YetkinlikDTO): void {
-    setDuzenlenenId(y.yetkinlik_id);
+    setDuzenlenen(y);
     setFormAd(y.ad);
     setFormKategoriId(String(y.kategori_id));
     setFormAciklama(y.aciklama ?? '');
     setAlanHatalari({});
+    setFormHatasi(null);
+    setFormBilgi(null);
     setBasari(null);
-    setHata(null);
+    setIslemHatasi(null);
   }
 
   async function formGonder(olay: SyntheticEvent<HTMLFormElement>): Promise<void> {
     olay.preventDefault();
+    const form = olay.currentTarget;
     setBasari(null);
-    setHata(null);
+    setFormHatasi(null);
+    setFormBilgi(null);
 
-    const yerelHatalar = yetkinlikFormDogrula({
-      ad: formAd,
-      kategori_id: formKategoriId,
-      aciklama: formAciklama,
-    });
+    const formDegerleri = { ad: formAd, kategori_id: formKategoriId, aciklama: formAciklama };
+    const yerelHatalar = yetkinlikFormDogrula(formDegerleri);
     if (Object.keys(yerelHatalar).length > 0) {
       setAlanHatalari(yerelHatalar);
+      ilkHataliAlanaOdaklan(form);
+      return;
+    }
+
+    // Düzenlemede yalnızca değişen alanlar gönderilir; fark yoksa istek atılmaz.
+    const fark = duzenlenen !== null ? yetkinlikFarki(duzenlenen, formDegerleri) : null;
+    if (fark !== null && !degisiklikVarMi(fark)) {
+      setAlanHatalari({});
+      setFormBilgi('Değişiklik yok.');
       return;
     }
 
@@ -132,28 +190,26 @@ export function YetkinliklerSayfasi(): ReactElement {
     const temizAciklama = formAciklama.trim();
 
     try {
-      if (duzenlenenId === null) {
+      if (duzenlenen === null) {
         const olusturulan = await yetkinlikOlustur({
           ad: formAd.trim(),
           kategori_id: Number(formKategoriId),
           aciklama: temizAciklama.length > 0 ? temizAciklama : null,
         });
         setBasari(`“${olusturulan.ad}” yetkinliği eklendi.`);
-      } else {
-        const guncellenen = await yetkinlikGuncelle(duzenlenenId, {
-          ad: formAd.trim(),
-          kategori_id: Number(formKategoriId),
-          aciklama: temizAciklama.length > 0 ? temizAciklama : null,
-        });
+      } else if (fark !== null) {
+        const guncellenen = await yetkinlikGuncelle(duzenlenen.yetkinlik_id, fark);
         setBasari(`“${guncellenen.ad}” yetkinliği güncellendi.`);
       }
       formuSifirla();
       await listeyiGetir(sayfalama.offset, filtreKategori, filtreAra);
     } catch (err) {
       const apiHata = hatayiNormalizeEt(err);
-      setHata(apiHata);
-      if (Object.keys(apiHata.alanlar).length > 0) {
-        setAlanHatalari(apiHata.alanlar);
+      setFormHatasi(apiHata);
+      const alanlar = alanaBagliHatalar(apiHata.alanlar);
+      if (Object.keys(alanlar).length > 0) {
+        setAlanHatalari(alanlar);
+        ilkHataliAlanaOdaklan(form);
       }
     } finally {
       setKaydediliyor(false);
@@ -162,23 +218,32 @@ export function YetkinliklerSayfasi(): ReactElement {
 
   async function kayitSil(y: YetkinlikDTO): Promise<void> {
     setBasari(null);
-    setHata(null);
+    setIslemHatasi(null);
+    setSilinenId(y.yetkinlik_id);
     try {
       await yetkinlikSil(y.yetkinlik_id);
       setBasari(`“${y.ad}” yetkinliği silindi.`);
-      if (duzenlenenId === y.yetkinlik_id) {
+      if (duzenlenen?.yetkinlik_id === y.yetkinlik_id) {
         formuSifirla();
       }
-      await listeyiGetir(0, filtreKategori, filtreAra);
+      // Aynı sayfada kalınır; sayfa boşaldıysa listeyiGetir son geçerli sayfaya düşer.
+      await listeyiGetir(sayfalama.offset, filtreKategori, filtreAra);
     } catch (err) {
-      setHata(hatayiNormalizeEt(err));
+      setIslemHatasi(hatayiNormalizeEt(err));
+    } finally {
+      setSilinenId(null);
+      setOnayBekleyenId(null);
+      // Silinen satırın düğmesi yok olur; odak başlığa taşınır (BODY'ye düşmez).
+      baslikRef.current?.focus();
     }
   }
 
   return (
     <div className="sayfa-icerik">
       <section className="kart">
-        <h2>Yetkinlik Sözlüğü Yönetimi</h2>
+        <h2 ref={baslikRef} tabIndex={-1}>
+          Yetkinlik Sözlüğü Yönetimi
+        </h2>
         <p className="alt-metin">
           Yetkinlikleri kategoriye veya ada göre filtreleyin; yeni yetkinlik ekleyin, düzenleyin
           veya kullanımda değilse silin.
@@ -191,12 +256,21 @@ export function YetkinliklerSayfasi(): ReactElement {
           }}
         />
         <HataKutusu
-          hata={hata}
+          hata={islemHatasi}
           kapat={() => {
-            setHata(null);
+            setIslemHatasi(null);
+          }}
+        />
+        <HataKutusu
+          hata={listeHatasi}
+          kapat={() => {
+            setListeHatasi(null);
           }}
           tekrarDene={() => {
             void listeyiGetir(sayfalama.offset, filtreKategori, filtreAra);
+            if (kategoriler.length === 0) {
+              void kategorileriYukle();
+            }
           }}
         />
 
@@ -284,24 +358,43 @@ export function YetkinliklerSayfasi(): ReactElement {
                     <td>{y.kategori_ad}</td>
                     <td>{y.aciklama ?? '—'}</td>
                     <td className="islem-hucre">
-                      <button
-                        type="button"
-                        className="buton buton-ikincil buton-kucuk"
-                        onClick={() => {
-                          duzenlemeyeAl(y);
-                        }}
-                      >
-                        Düzenle
-                      </button>
-                      <button
-                        type="button"
-                        className="buton buton-tehlike buton-kucuk"
-                        onClick={() => {
-                          void kayitSil(y);
-                        }}
-                      >
-                        Sil
-                      </button>
+                      {onayBekleyenId === y.yetkinlik_id ? (
+                        <SatirIciOnay
+                          tetikKimligi={`yetkinlik-sil-${String(y.yetkinlik_id)}`}
+                          aciklama="Silinen yetkinlik geri getirilemez."
+                          onayEtiketi="Sil"
+                          mesgul={silinenId === y.yetkinlik_id}
+                          onayla={() => {
+                            void kayitSil(y);
+                          }}
+                          vazgec={() => {
+                            setOnayBekleyenId(null);
+                          }}
+                        />
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="buton buton-ikincil buton-kucuk"
+                            onClick={() => {
+                              duzenlemeyeAl(y);
+                            }}
+                          >
+                            Düzenle
+                          </button>
+                          <button
+                            id={`yetkinlik-sil-${String(y.yetkinlik_id)}`}
+                            type="button"
+                            className="buton buton-tehlike buton-kucuk"
+                            onClick={() => {
+                              // Geri alınamayan işlem: önce satır içi onay istenir.
+                              setOnayBekleyenId(y.yetkinlik_id);
+                            }}
+                          >
+                            Sil
+                          </button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -314,6 +407,7 @@ export function YetkinliklerSayfasi(): ReactElement {
           sayfalama={sayfalama}
           yukleniyor={yukleniyor}
           onSayfaDegis={(yeniOffset) => {
+            setOnayBekleyenId(null);
             void listeyiGetir(yeniOffset, filtreKategori, filtreAra);
           }}
         />
@@ -321,12 +415,20 @@ export function YetkinliklerSayfasi(): ReactElement {
 
       <section className="kart">
         <h3>
-          {duzenlenenId === null
+          {duzenlenen === null
             ? 'Yeni Yetkinlik Ekle'
-            : `Yetkinlik Düzenle (#${String(duzenlenenId)})`}
+            : `Yetkinlik Düzenle (#${String(duzenlenen.yetkinlik_id)})`}
         </h3>
+        <HataKutusu
+          hata={formHatasi}
+          kapat={() => {
+            setFormHatasi(null);
+          }}
+        />
+        <BilgiMesaji mesaj={formBilgi} />
         <form
           className="form-izgara"
+          noValidate
           onSubmit={(e) => {
             void formGonder(e);
           }}
@@ -336,8 +438,9 @@ export function YetkinliklerSayfasi(): ReactElement {
             <input
               id="yet-ad"
               type="text"
+              required
               value={formAd}
-              aria-describedby={alanHatalari.ad !== undefined ? 'yet-ad-hata' : undefined}
+              {...alanOzellikleri('yet-ad', alanHatalari.ad)}
               onChange={(e) => {
                 setFormAd(e.target.value);
               }}
@@ -349,8 +452,9 @@ export function YetkinliklerSayfasi(): ReactElement {
             <label htmlFor="yet-kat">Kategori *</label>
             <select
               id="yet-kat"
+              required
               value={formKategoriId}
-              aria-describedby={alanHatalari.kategori_id !== undefined ? 'yet-kat-hata' : undefined}
+              {...alanOzellikleri('yet-kat', alanHatalari.kategori_id)}
               onChange={(e) => {
                 setFormKategoriId(e.target.value);
               }}
@@ -371,9 +475,7 @@ export function YetkinliklerSayfasi(): ReactElement {
               id="yet-aciklama"
               rows={3}
               value={formAciklama}
-              aria-describedby={
-                alanHatalari.aciklama !== undefined ? 'yet-aciklama-hata' : undefined
-              }
+              {...alanOzellikleri('yet-aciklama', alanHatalari.aciklama)}
               onChange={(e) => {
                 setFormAciklama(e.target.value);
               }}
@@ -385,11 +487,11 @@ export function YetkinliklerSayfasi(): ReactElement {
             <button type="submit" className="buton buton-birincil" disabled={kaydediliyor}>
               {kaydediliyor
                 ? 'Kaydediliyor...'
-                : duzenlenenId === null
+                : duzenlenen === null
                   ? 'Yetkinlik Oluştur'
                   : 'Değişiklikleri Kaydet'}
             </button>
-            {duzenlenenId !== null && (
+            {duzenlenen !== null && (
               <button type="button" className="buton buton-ikincil" onClick={formuSifirla}>
                 İptal
               </button>

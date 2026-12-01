@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type ReactElement, type SyntheticEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type SyntheticEvent,
+} from 'react';
 import {
   firmaAktiflestir,
   firmaGetir,
@@ -11,11 +18,20 @@ import {
 import type { AlanHatalari, FirmaDTO, SayfaBilgisi, SektorDTO } from '../api/types';
 import { AlanHatasi } from '../components/AlanHatasi';
 import { BasariBildirimi } from '../components/BasariBildirimi';
+import { BilgiMesaji } from '../components/BilgiMesaji';
 import { AktiflikRozeti } from '../components/DurumRozeti';
 import { HataKutusu } from '../components/HataKutusu';
+import { SatirIciOnay } from '../components/SatirIciOnay';
 import { Sayfalama } from '../components/Sayfalama';
+import { degisiklikVarMi, firmaFarki } from '../utils/degisiklik';
 import { firmaGuncelleDogrula, firmaKayitDogrula } from '../utils/dogrulama';
-import { hatayiNormalizeEt, type ApiIstemciHatasi } from '../utils/hataMesajlari';
+import { alanOzellikleri, ilkHataliAlanaOdaklan } from '../utils/erisilebilirlik';
+import {
+  alanaBagliHatalar,
+  hatayiNormalizeEt,
+  type ApiIstemciHatasi,
+} from '../utils/hataMesajlari';
+import { asiriOffsetDuzelt } from '../utils/sayfalama';
 
 const SAYFA_BOYUTU = 10;
 
@@ -31,8 +47,14 @@ export function FirmalarSayfasi(): ReactElement {
   });
   const [aktifFiltre, setAktifFiltre] = useState<AktifFiltresi>('tumu');
   const [yukleniyor, setYukleniyor] = useState<boolean>(false);
-  const [hata, setHata] = useState<ApiIstemciHatasi | null>(null);
+  // Hata kaynağına göre ayrı durumlar: yalnızca liste hatasında "Tekrar Dene" anlamlıdır.
+  const [listeHatasi, setListeHatasi] = useState<ApiIstemciHatasi | null>(null);
+  const [islemHatasi, setIslemHatasi] = useState<ApiIstemciHatasi | null>(null);
   const [basari, setBasari] = useState<string | null>(null);
+
+  // Geri alınamayan işlem onayı (satır içi): hangi firmanın pasifleştirmesi onay bekliyor
+  const [onayBekleyenId, setOnayBekleyenId] = useState<number | null>(null);
+  const [islemYapilanId, setIslemYapilanId] = useState<number | null>(null);
 
   // Seçili firma detayı ve güncelleme
   const [seciliFirma, setSeciliFirma] = useState<FirmaDTO | null>(null);
@@ -42,6 +64,8 @@ export function FirmalarSayfasi(): ReactElement {
   const [guncelleAciklama, setGuncelleAciklama] = useState<string>('');
   const [guncelleSektorId, setGuncelleSektorId] = useState<string>('');
   const [guncelleHatalari, setGuncelleHatalari] = useState<AlanHatalari>({});
+  const [guncelleHatasi, setGuncelleHatasi] = useState<ApiIstemciHatasi | null>(null);
+  const [guncelleBilgi, setGuncelleBilgi] = useState<string | null>(null);
   const [guncelleniyor, setGuncelleniyor] = useState<boolean>(false);
 
   // Yeni firma kayıt formu
@@ -53,50 +77,74 @@ export function FirmalarSayfasi(): ReactElement {
   const [kayitWeb, setKayitWeb] = useState<string>('');
   const [kayitAciklama, setKayitAciklama] = useState<string>('');
   const [kayitHatalari, setKayitHatalari] = useState<AlanHatalari>({});
+  const [kayitHatasi, setKayitHatasi] = useState<ApiIstemciHatasi | null>(null);
   const [kaydediliyor, setKaydediliyor] = useState<boolean>(false);
 
-  const listeyiGetir = useCallback(
-    async (offset: number, filtre: AktifFiltresi, signal?: AbortSignal) => {
-      setYukleniyor(true);
-      setHata(null);
-      try {
-        const aktifParam = filtre === 'tumu' ? undefined : filtre === 'true';
-        const sonuc = await firmalariListele(
-          { limit: SAYFA_BOYUTU, offset, aktif: aktifParam },
-          signal,
-        );
-        if (signal?.aborted) return;
-        setFirmalar(sonuc.veri);
-        setSayfalama(sonuc.sayfalama);
-      } catch (err) {
-        if (signal?.aborted) return;
-        setHata(hatayiNormalizeEt(err));
-      } finally {
-        if (!signal?.aborted) {
-          setYukleniyor(false);
-        }
+  // Eski yanıt yarışı: her istek türü için tek denetleyici; yenisi eskisini iptal eder.
+  const listeIstegi = useRef<AbortController | null>(null);
+  const sektorIstegi = useRef<AbortController | null>(null);
+  const detayIstegi = useRef<AbortController | null>(null);
+  const baslikRef = useRef<HTMLHeadingElement>(null);
+
+  const listeyiGetir = useCallback(async function getir(
+    offset: number,
+    filtre: AktifFiltresi,
+  ): Promise<void> {
+    listeIstegi.current?.abort();
+    const denetleyici = new AbortController();
+    listeIstegi.current = denetleyici;
+    const { signal } = denetleyici;
+
+    setYukleniyor(true);
+    setListeHatasi(null);
+    try {
+      const aktifParam = filtre === 'tumu' ? undefined : filtre === 'true';
+      const sonuc = await firmalariListele(
+        { limit: SAYFA_BOYUTU, offset, aktif: aktifParam },
+        signal,
+      );
+      if (signal.aborted) return;
+      // Silme/pasifleştirme sonrası sayfa boşalmış olabilir: son geçerli sayfaya düş.
+      const duzeltilmis = asiriOffsetDuzelt(sonuc.sayfalama, sonuc.veri.length);
+      if (duzeltilmis !== null) {
+        await getir(duzeltilmis, filtre);
+        return;
       }
-    },
-    [],
-  );
+      setFirmalar(sonuc.veri);
+      setSayfalama(sonuc.sayfalama);
+    } catch (err) {
+      if (signal.aborted) return;
+      setListeHatasi(hatayiNormalizeEt(err));
+    } finally {
+      if (!signal.aborted) {
+        setYukleniyor(false);
+      }
+    }
+  }, []);
+
+  const sektorleriYukle = useCallback(async (): Promise<void> => {
+    sektorIstegi.current?.abort();
+    const denetleyici = new AbortController();
+    sektorIstegi.current = denetleyici;
+    try {
+      const s = await sektorleriGetir(denetleyici.signal);
+      if (denetleyici.signal.aborted) return;
+      setSektorler(s);
+    } catch (err) {
+      if (denetleyici.signal.aborted) return;
+      setListeHatasi(hatayiNormalizeEt(err));
+    }
+  }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const s = await sektorleriGetir(controller.signal);
-        if (controller.signal.aborted) return;
-        setSektorler(s);
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        setHata(hatayiNormalizeEt(err));
-      }
-    })();
-    void listeyiGetir(0, 'tumu', controller.signal);
+    void sektorleriYukle();
+    void listeyiGetir(0, 'tumu');
     return () => {
-      controller.abort();
+      listeIstegi.current?.abort();
+      sektorIstegi.current?.abort();
+      detayIstegi.current?.abort();
     };
-  }, [listeyiGetir]);
+  }, [listeyiGetir, sektorleriYukle]);
 
   function seciliFirmayiDoldur(f: FirmaDTO): void {
     setSeciliFirma(f);
@@ -106,22 +154,30 @@ export function FirmalarSayfasi(): ReactElement {
     setGuncelleAciklama(f.aciklama ?? '');
     setGuncelleSektorId(f.sektor_id !== null ? String(f.sektor_id) : '');
     setGuncelleHatalari({});
+    setGuncelleHatasi(null);
+    setGuncelleBilgi(null);
   }
 
   async function firmaDetayAc(firmaId: number): Promise<void> {
-    setHata(null);
+    setIslemHatasi(null);
+    detayIstegi.current?.abort();
+    const denetleyici = new AbortController();
+    detayIstegi.current = denetleyici;
     try {
-      const f = await firmaGetir(firmaId);
+      const f = await firmaGetir(firmaId, denetleyici.signal);
+      if (denetleyici.signal.aborted) return;
       seciliFirmayiDoldur(f);
     } catch (err) {
-      setHata(hatayiNormalizeEt(err));
+      if (denetleyici.signal.aborted) return;
+      setIslemHatasi(hatayiNormalizeEt(err));
     }
   }
 
   async function yeniFirmaKaydet(olay: SyntheticEvent<HTMLFormElement>): Promise<void> {
     olay.preventDefault();
+    const form = olay.currentTarget;
     setBasari(null);
-    setHata(null);
+    setKayitHatasi(null);
 
     const yerelHatalar = firmaKayitDogrula({
       kullanici_adi: kayitKullaniciAdi,
@@ -134,6 +190,7 @@ export function FirmalarSayfasi(): ReactElement {
     });
     if (Object.keys(yerelHatalar).length > 0) {
       setKayitHatalari(yerelHatalar);
+      ilkHataliAlanaOdaklan(form);
       return;
     }
 
@@ -161,9 +218,11 @@ export function FirmalarSayfasi(): ReactElement {
       await listeyiGetir(0, aktifFiltre);
     } catch (err) {
       const apiHata = hatayiNormalizeEt(err);
-      setHata(apiHata);
-      if (Object.keys(apiHata.alanlar).length > 0) {
-        setKayitHatalari(apiHata.alanlar);
+      setKayitHatasi(apiHata);
+      const alanlar = alanaBagliHatalar(apiHata.alanlar);
+      if (Object.keys(alanlar).length > 0) {
+        setKayitHatalari(alanlar);
+        ilkHataliAlanaOdaklan(form);
       }
     } finally {
       setKaydediliyor(false);
@@ -173,39 +232,47 @@ export function FirmalarSayfasi(): ReactElement {
   async function firmaProfiliGuncelle(olay: SyntheticEvent<HTMLFormElement>): Promise<void> {
     olay.preventDefault();
     if (seciliFirma === null) return;
+    const form = olay.currentTarget;
 
     setBasari(null);
-    setHata(null);
-    const yerelHatalar = firmaGuncelleDogrula({
+    setGuncelleHatasi(null);
+    setGuncelleBilgi(null);
+    const formDegerleri = {
       ad: guncelleAd,
       sehir: guncelleSehir,
       web_sitesi: guncelleWeb,
       aciklama: guncelleAciklama,
       sektor_id: guncelleSektorId,
-    });
+    };
+    const yerelHatalar = firmaGuncelleDogrula(formDegerleri);
     if (Object.keys(yerelHatalar).length > 0) {
       setGuncelleHatalari(yerelHatalar);
+      ilkHataliAlanaOdaklan(form);
+      return;
+    }
+
+    // Yalnızca değişen alanlar gönderilir; fark yoksa istek atılmaz.
+    const fark = firmaFarki(seciliFirma, formDegerleri);
+    if (!degisiklikVarMi(fark)) {
+      setGuncelleHatalari({});
+      setGuncelleBilgi('Değişiklik yok.');
       return;
     }
 
     setGuncelleniyor(true);
     setGuncelleHatalari({});
     try {
-      const guncellenen = await firmaGuncelle(seciliFirma.firma_id, {
-        ad: guncelleAd.trim(),
-        sehir: guncelleSehir.trim() !== '' ? guncelleSehir.trim() : null,
-        web_sitesi: guncelleWeb.trim() !== '' ? guncelleWeb.trim() : null,
-        aciklama: guncelleAciklama.trim() !== '' ? guncelleAciklama.trim() : null,
-        sektor_id: guncelleSektorId !== '' ? Number(guncelleSektorId) : undefined,
-      });
+      const guncellenen = await firmaGuncelle(seciliFirma.firma_id, fark);
       seciliFirmayiDoldur(guncellenen);
       setBasari(`“${guncellenen.ad}” firması güncellendi.`);
       await listeyiGetir(sayfalama.offset, aktifFiltre);
     } catch (err) {
       const apiHata = hatayiNormalizeEt(err);
-      setHata(apiHata);
-      if (Object.keys(apiHata.alanlar).length > 0) {
-        setGuncelleHatalari(apiHata.alanlar);
+      setGuncelleHatasi(apiHata);
+      const alanlar = alanaBagliHatalar(apiHata.alanlar);
+      if (Object.keys(alanlar).length > 0) {
+        setGuncelleHatalari(alanlar);
+        ilkHataliAlanaOdaklan(form);
       }
     } finally {
       setGuncelleniyor(false);
@@ -214,7 +281,8 @@ export function FirmalarSayfasi(): ReactElement {
 
   async function durumDegistir(f: FirmaDTO): Promise<void> {
     setBasari(null);
-    setHata(null);
+    setIslemHatasi(null);
+    setIslemYapilanId(f.firma_id);
     try {
       if (f.aktif_mi) {
         const sonuc = await firmaPasiflestir(f.firma_id);
@@ -233,14 +301,25 @@ export function FirmalarSayfasi(): ReactElement {
       }
       await listeyiGetir(sayfalama.offset, aktifFiltre);
     } catch (err) {
-      setHata(hatayiNormalizeEt(err));
+      setIslemHatasi(hatayiNormalizeEt(err));
+    } finally {
+      setIslemYapilanId(null);
+      setOnayBekleyenId(null);
+      // Onay açıkken odaktaki düğme kaybolur. Satır hâlâ listedeyse odak durum düğmesine,
+      // değilse (ör. "Yalnızca Aktif" filtresinde) başlığa döner; odak BODY'ye düşmez.
+      requestAnimationFrame(() => {
+        const dugme = document.getElementById(`firma-durum-${String(f.firma_id)}`);
+        (dugme ?? baslikRef.current)?.focus();
+      });
     }
   }
 
   return (
     <div className="sayfa-icerik">
       <section className="kart">
-        <h2>Firmalar</h2>
+        <h2 ref={baslikRef} tabIndex={-1}>
+          Firmalar
+        </h2>
         <p className="alt-metin">
           Firma kayıtlarını aktiflik durumuna göre listeleyin, profil/sektör bilgilerini güncelleyin
           veya pasifleştirip yeniden aktifleştirin.
@@ -253,12 +332,21 @@ export function FirmalarSayfasi(): ReactElement {
           }}
         />
         <HataKutusu
-          hata={hata}
+          hata={islemHatasi}
           kapat={() => {
-            setHata(null);
+            setIslemHatasi(null);
+          }}
+        />
+        <HataKutusu
+          hata={listeHatasi}
+          kapat={() => {
+            setListeHatasi(null);
           }}
           tekrarDene={() => {
             void listeyiGetir(sayfalama.offset, aktifFiltre);
+            if (sektorler.length === 0) {
+              void sektorleriYukle();
+            }
           }}
         />
 
@@ -270,6 +358,7 @@ export function FirmalarSayfasi(): ReactElement {
             onChange={(e) => {
               const yeniFiltre = e.target.value as AktifFiltresi;
               setAktifFiltre(yeniFiltre);
+              setOnayBekleyenId(null);
               void listeyiGetir(0, yeniFiltre);
             }}
           >
@@ -311,24 +400,48 @@ export function FirmalarSayfasi(): ReactElement {
                       <AktiflikRozeti aktifMi={f.aktif_mi} />
                     </td>
                     <td className="islem-hucre">
-                      <button
-                        type="button"
-                        className="buton buton-ikincil buton-kucuk"
-                        onClick={() => {
-                          void firmaDetayAc(f.firma_id);
-                        }}
-                      >
-                        Düzenle
-                      </button>
-                      <button
-                        type="button"
-                        className={`buton buton-kucuk ${f.aktif_mi ? 'buton-tehlike' : 'buton-birincil'}`}
-                        onClick={() => {
-                          void durumDegistir(f);
-                        }}
-                      >
-                        {f.aktif_mi ? 'Pasifleştir' : 'Aktifleştir'}
-                      </button>
+                      {onayBekleyenId === f.firma_id ? (
+                        <SatirIciOnay
+                          tetikKimligi={`firma-durum-${String(f.firma_id)}`}
+                          aciklama="Aktif pozisyonlar pasifleşir, bekleyen başvurular reddedilir."
+                          onayEtiketi="Pasifleştir"
+                          mesgul={islemYapilanId === f.firma_id}
+                          onayla={() => {
+                            void durumDegistir(f);
+                          }}
+                          vazgec={() => {
+                            setOnayBekleyenId(null);
+                          }}
+                        />
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="buton buton-ikincil buton-kucuk"
+                            onClick={() => {
+                              void firmaDetayAc(f.firma_id);
+                            }}
+                          >
+                            Düzenle
+                          </button>
+                          <button
+                            id={`firma-durum-${String(f.firma_id)}`}
+                            type="button"
+                            className={`buton buton-kucuk ${f.aktif_mi ? 'buton-tehlike' : 'buton-birincil'}`}
+                            disabled={islemYapilanId === f.firma_id}
+                            onClick={() => {
+                              if (f.aktif_mi) {
+                                // Geri alınamayan işlem: önce satır içi onay istenir.
+                                setOnayBekleyenId(f.firma_id);
+                              } else {
+                                void durumDegistir(f);
+                              }
+                            }}
+                          >
+                            {f.aktif_mi ? 'Pasifleştir' : 'Aktifleştir'}
+                          </button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -341,6 +454,7 @@ export function FirmalarSayfasi(): ReactElement {
           sayfalama={sayfalama}
           yukleniyor={yukleniyor}
           onSayfaDegis={(yeniOffset) => {
+            setOnayBekleyenId(null);
             void listeyiGetir(yeniOffset, aktifFiltre);
           }}
         />
@@ -363,8 +477,17 @@ export function FirmalarSayfasi(): ReactElement {
             </button>
           </div>
 
+          <HataKutusu
+            hata={guncelleHatasi}
+            kapat={() => {
+              setGuncelleHatasi(null);
+            }}
+          />
+          <BilgiMesaji mesaj={guncelleBilgi} />
+
           <form
             className="form-izgara"
+            noValidate
             onSubmit={(e) => {
               void firmaProfiliGuncelle(e);
             }}
@@ -374,8 +497,9 @@ export function FirmalarSayfasi(): ReactElement {
               <input
                 id="fg-ad"
                 type="text"
+                required
                 value={guncelleAd}
-                aria-describedby={guncelleHatalari.ad !== undefined ? 'fg-ad-hata' : undefined}
+                {...alanOzellikleri('fg-ad', guncelleHatalari.ad)}
                 onChange={(e) => {
                   setGuncelleAd(e.target.value);
                 }}
@@ -388,14 +512,15 @@ export function FirmalarSayfasi(): ReactElement {
               <select
                 id="fg-sektor"
                 value={guncelleSektorId}
-                aria-describedby={
-                  guncelleHatalari.sektor_id !== undefined ? 'fg-sektor-hata' : undefined
-                }
+                {...alanOzellikleri('fg-sektor', guncelleHatalari.sektor_id)}
                 onChange={(e) => {
                   setGuncelleSektorId(e.target.value);
                 }}
               >
-                <option value="">Sektör seçin...</option>
+                {/* API sektor_id için null kabul etmez: sektörü olan firmada boş seçenek kapalıdır. */}
+                <option value="" disabled={seciliFirma.sektor_id !== null}>
+                  Sektör seçin...
+                </option>
                 {sektorler.map((s) => (
                   <option key={s.sektor_id} value={String(s.sektor_id)}>
                     {s.ad}
@@ -411,9 +536,7 @@ export function FirmalarSayfasi(): ReactElement {
                 id="fg-sehir"
                 type="text"
                 value={guncelleSehir}
-                aria-describedby={
-                  guncelleHatalari.sehir !== undefined ? 'fg-sehir-hata' : undefined
-                }
+                {...alanOzellikleri('fg-sehir', guncelleHatalari.sehir)}
                 onChange={(e) => {
                   setGuncelleSehir(e.target.value);
                 }}
@@ -428,9 +551,7 @@ export function FirmalarSayfasi(): ReactElement {
                 type="url"
                 placeholder="https://ornek.com"
                 value={guncelleWeb}
-                aria-describedby={
-                  guncelleHatalari.web_sitesi !== undefined ? 'fg-web-hata' : undefined
-                }
+                {...alanOzellikleri('fg-web', guncelleHatalari.web_sitesi)}
                 onChange={(e) => {
                   setGuncelleWeb(e.target.value);
                 }}
@@ -444,10 +565,12 @@ export function FirmalarSayfasi(): ReactElement {
                 id="fg-aciklama"
                 rows={3}
                 value={guncelleAciklama}
+                {...alanOzellikleri('fg-aciklama', guncelleHatalari.aciklama)}
                 onChange={(e) => {
                   setGuncelleAciklama(e.target.value);
                 }}
               />
+              <AlanHatasi id="fg-aciklama-hata" mesaj={guncelleHatalari.aciklama} />
             </div>
 
             <div className="form-tam-genislik">
@@ -466,8 +589,16 @@ export function FirmalarSayfasi(): ReactElement {
           profil güncellemeden atanır.
         </p>
 
+        <HataKutusu
+          hata={kayitHatasi}
+          kapat={() => {
+            setKayitHatasi(null);
+          }}
+        />
+
         <form
           className="form-izgara"
+          noValidate
           onSubmit={(e) => {
             void yeniFirmaKaydet(e);
           }}
@@ -477,14 +608,21 @@ export function FirmalarSayfasi(): ReactElement {
             <input
               id="fk-kullanici"
               type="text"
+              required
+              autoComplete="off"
               value={kayitKullaniciAdi}
-              aria-describedby={
-                kayitHatalari.kullanici_adi !== undefined ? 'fk-kullanici-hata' : undefined
-              }
+              {...alanOzellikleri(
+                'fk-kullanici',
+                kayitHatalari.kullanici_adi,
+                'fk-kullanici-ipucu',
+              )}
               onChange={(e) => {
                 setKayitKullaniciAdi(e.target.value);
               }}
             />
+            <p id="fk-kullanici-ipucu" className="alan-ipucu">
+              3-50 karakter; küçük harf, rakam, nokta, alt çizgi ve tire.
+            </p>
             <AlanHatasi id="fk-kullanici-hata" mesaj={kayitHatalari.kullanici_adi} />
           </div>
 
@@ -493,8 +631,9 @@ export function FirmalarSayfasi(): ReactElement {
             <input
               id="fk-eposta"
               type="email"
+              required
               value={kayitEposta}
-              aria-describedby={kayitHatalari.eposta !== undefined ? 'fk-eposta-hata' : undefined}
+              {...alanOzellikleri('fk-eposta', kayitHatalari.eposta)}
               onChange={(e) => {
                 setKayitEposta(e.target.value);
               }}
@@ -503,16 +642,21 @@ export function FirmalarSayfasi(): ReactElement {
           </div>
 
           <div className="form-alani">
-            <label htmlFor="fk-sifre">Şifre * (en az 8 karakter)</label>
+            <label htmlFor="fk-sifre">Şifre *</label>
             <input
               id="fk-sifre"
               type="password"
+              required
+              autoComplete="new-password"
               value={kayitSifre}
-              aria-describedby={kayitHatalari.sifre !== undefined ? 'fk-sifre-hata' : undefined}
+              {...alanOzellikleri('fk-sifre', kayitHatalari.sifre, 'fk-sifre-ipucu')}
               onChange={(e) => {
                 setKayitSifre(e.target.value);
               }}
             />
+            <p id="fk-sifre-ipucu" className="alan-ipucu">
+              En az 8 karakter, en fazla 72 bayt.
+            </p>
             <AlanHatasi id="fk-sifre-hata" mesaj={kayitHatalari.sifre} />
           </div>
 
@@ -521,8 +665,9 @@ export function FirmalarSayfasi(): ReactElement {
             <input
               id="fk-ad"
               type="text"
+              required
               value={kayitAd}
-              aria-describedby={kayitHatalari.ad !== undefined ? 'fk-ad-hata' : undefined}
+              {...alanOzellikleri('fk-ad', kayitHatalari.ad)}
               onChange={(e) => {
                 setKayitAd(e.target.value);
               }}
@@ -536,7 +681,7 @@ export function FirmalarSayfasi(): ReactElement {
               id="fk-sehir"
               type="text"
               value={kayitSehir}
-              aria-describedby={kayitHatalari.sehir !== undefined ? 'fk-sehir-hata' : undefined}
+              {...alanOzellikleri('fk-sehir', kayitHatalari.sehir)}
               onChange={(e) => {
                 setKayitSehir(e.target.value);
               }}
@@ -551,7 +696,7 @@ export function FirmalarSayfasi(): ReactElement {
               type="url"
               placeholder="https://ornek.com"
               value={kayitWeb}
-              aria-describedby={kayitHatalari.web_sitesi !== undefined ? 'fk-web-hata' : undefined}
+              {...alanOzellikleri('fk-web', kayitHatalari.web_sitesi)}
               onChange={(e) => {
                 setKayitWeb(e.target.value);
               }}
@@ -565,10 +710,12 @@ export function FirmalarSayfasi(): ReactElement {
               id="fk-aciklama"
               rows={2}
               value={kayitAciklama}
+              {...alanOzellikleri('fk-aciklama', kayitHatalari.aciklama)}
               onChange={(e) => {
                 setKayitAciklama(e.target.value);
               }}
             />
+            <AlanHatasi id="fk-aciklama-hata" mesaj={kayitHatalari.aciklama} />
           </div>
 
           <div className="form-tam-genislik">

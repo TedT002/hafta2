@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type ReactElement, type SyntheticEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type SyntheticEvent,
+} from 'react';
 import {
   firmaGetir,
   firmalariListele,
@@ -12,7 +19,16 @@ import { AlanHatasi } from '../components/AlanHatasi';
 import { AktiflikRozeti, StajDurumRozeti } from '../components/DurumRozeti';
 import { HataKutusu } from '../components/HataKutusu';
 import { pozitifTamSayiMi } from '../utils/dogrulama';
+import { alanOzellikleri } from '../utils/erisilebilirlik';
 import { hatayiNormalizeEt, type ApiIstemciHatasi } from '../utils/hataMesajlari';
+
+/** Önceki isteği iptal eder, yenisini kaydeder ve sinyalini döndürür. */
+function yeniIstek(ref: { current: AbortController | null }): AbortSignal {
+  ref.current?.abort();
+  const denetleyici = new AbortController();
+  ref.current = denetleyici;
+  return denetleyici.signal;
+}
 
 export function OgrenciAkisiSayfasi(): ReactElement {
   const [saglik, setSaglik] = useState<SaglikYaniti | null>(null);
@@ -41,89 +57,115 @@ export function OgrenciAkisiSayfasi(): ReactElement {
   const [stajHatasi, setStajHatasi] = useState<ApiIstemciHatasi | null>(null);
   const [stajSorgulandiMi, setStajSorgulandiMi] = useState<boolean>(false);
 
-  const baslangicVerileriniYukle = useCallback(async (signal?: AbortSignal) => {
-    setSaglikHatasi(null);
-    setYetkinlikHatasi(null);
-    setFirmaHatasi(null);
-    setYetkinlikYukleniyor(true);
-    setFirmaYukleniyor(true);
+  // Eski yanıt yarışı: her istek türü için tek denetleyici; yenisi eskisini iptal eder.
+  const saglikIstegi = useRef<AbortController | null>(null);
+  const yetkinlikIstegi = useRef<AbortController | null>(null);
+  const firmaIstegi = useRef<AbortController | null>(null);
+  const firmaDetayIstegi = useRef<AbortController | null>(null);
+  const stajIstegi = useRef<AbortController | null>(null);
 
+  const saglikYukle = useCallback(async () => {
+    const signal = yeniIstek(saglikIstegi);
+    setSaglikHatasi(null);
     try {
       const s = await saglikKontrol(signal);
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
       setSaglik(s);
     } catch (hata) {
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
       setSaglik(null);
       setSaglikHatasi(hatayiNormalizeEt(hata));
     }
+  }, []);
 
-    try {
-      const [katYanit, yetYanit] = await Promise.all([
-        kategorileriGetir(signal),
-        yetkinlikleriListele({ limit: 8, offset: 0 }, signal),
-      ]);
-      if (signal?.aborted) return;
-      setKategoriler(katYanit);
-      setYetkinlikler(yetYanit.veri);
-    } catch (hata) {
-      if (signal?.aborted) return;
-      setYetkinlikHatasi(hatayiNormalizeEt(hata));
-    } finally {
-      if (!signal?.aborted) {
-        setYetkinlikYukleniyor(false);
+  // Kategoriler yalnızca ilk yüklemede/yenilemede gelir; arama formu yalnızca yetkinlikleri yeniler.
+  const yetkinlikleriYukle = useCallback(
+    async (kategoriStr: string, araStr: string, limit: number, kategorilerDahil: boolean) => {
+      const signal = yeniIstek(yetkinlikIstegi);
+      setYetkinlikHatasi(null);
+      setYetkinlikYukleniyor(true);
+      try {
+        const kategoriId = kategoriStr === '' ? undefined : Number(kategoriStr);
+        const temizAra = araStr.trim();
+        const [katYanit, yetYanit] = await Promise.all([
+          kategorilerDahil ? kategorileriGetir(signal) : Promise.resolve(null),
+          yetkinlikleriListele(
+            {
+              limit,
+              offset: 0,
+              kategori_id: kategoriId,
+              ara: temizAra.length > 0 ? temizAra : undefined,
+            },
+            signal,
+          ),
+        ]);
+        if (signal.aborted) return;
+        if (katYanit !== null) {
+          setKategoriler(katYanit);
+        }
+        setYetkinlikler(yetYanit.veri);
+      } catch (hata) {
+        if (signal.aborted) return;
+        setYetkinlikHatasi(hatayiNormalizeEt(hata));
+      } finally {
+        if (!signal.aborted) {
+          setYetkinlikYukleniyor(false);
+        }
       }
-    }
+    },
+    [],
+  );
 
+  const firmalariYukle = useCallback(async () => {
+    const signal = yeniIstek(firmaIstegi);
+    setFirmaHatasi(null);
+    setFirmaYukleniyor(true);
     try {
       const firmaYanit = await firmalariListele({ limit: 8, offset: 0, aktif: true }, signal);
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
       setFirmalar(firmaYanit.veri);
     } catch (hata) {
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
       setFirmaHatasi(hatayiNormalizeEt(hata));
     } finally {
-      if (!signal?.aborted) {
+      if (!signal.aborted) {
         setFirmaYukleniyor(false);
       }
     }
   }, []);
 
+  const baslangicVerileriniYukle = useCallback(() => {
+    // Üç kaynak bağımsızdır: sağlık kontrolü düşse de sözlük ve firmalar yüklenmeyi dener.
+    void saglikYukle();
+    void yetkinlikleriYukle('', '', 8, true);
+    void firmalariYukle();
+  }, [saglikYukle, yetkinlikleriYukle, firmalariYukle]);
+
   useEffect(() => {
-    const controller = new AbortController();
-    void baslangicVerileriniYukle(controller.signal);
+    baslangicVerileriniYukle();
     return () => {
-      controller.abort();
+      saglikIstegi.current?.abort();
+      yetkinlikIstegi.current?.abort();
+      firmaIstegi.current?.abort();
+      firmaDetayIstegi.current?.abort();
+      stajIstegi.current?.abort();
     };
   }, [baslangicVerileriniYukle]);
 
   async function yetkinlikAra(olay: SyntheticEvent<HTMLFormElement>): Promise<void> {
     olay.preventDefault();
-    setYetkinlikYukleniyor(true);
-    setYetkinlikHatasi(null);
-    try {
-      const kategoriId = seciliKategori === '' ? undefined : Number(seciliKategori);
-      const temizAra = aramaMetni.trim();
-      const sonuc = await yetkinlikleriListele({
-        limit: 12,
-        offset: 0,
-        kategori_id: kategoriId,
-        ara: temizAra.length > 0 ? temizAra : undefined,
-      });
-      setYetkinlikler(sonuc.veri);
-    } catch (hata) {
-      setYetkinlikHatasi(hatayiNormalizeEt(hata));
-    } finally {
-      setYetkinlikYukleniyor(false);
-    }
+    await yetkinlikleriYukle(seciliKategori, aramaMetni, 12, false);
   }
 
   async function firmaDetaySec(firmaId: number): Promise<void> {
+    const signal = yeniIstek(firmaDetayIstegi);
     setFirmaHatasi(null);
     try {
-      const detay = await firmaGetir(firmaId);
+      const detay = await firmaGetir(firmaId, signal);
+      if (signal.aborted) return;
       setSecilenFirma(detay);
     } catch (hata) {
+      if (signal.aborted) return;
       setFirmaHatasi(hatayiNormalizeEt(hata));
     }
   }
@@ -135,19 +177,25 @@ export function OgrenciAkisiSayfasi(): ReactElement {
     const ogrenciId = pozitifTamSayiMi(ogrenciIdMetni);
     if (ogrenciId === null) {
       setOgrenciIdAlanHatasi('Öğrenci ID pozitif bir tam sayı olmalıdır (ör. demo hesap için 1).');
+      document.getElementById('akis-ogrenci-id')?.focus();
       return;
     }
 
     setOgrenciIdAlanHatasi(undefined);
+    const signal = yeniIstek(stajIstegi);
     setStajYukleniyor(true);
     try {
-      const sonuc = await stajlariListele({ limit: 10, offset: 0, ogrenci_id: ogrenciId });
+      const sonuc = await stajlariListele({ limit: 10, offset: 0, ogrenci_id: ogrenciId }, signal);
+      if (signal.aborted) return;
       setStajlar(sonuc.veri);
       setStajSorgulandiMi(true);
     } catch (hata) {
+      if (signal.aborted) return;
       setStajHatasi(hatayiNormalizeEt(hata));
     } finally {
-      setStajYukleniyor(false);
+      if (!signal.aborted) {
+        setStajYukleniyor(false);
+      }
     }
   }
 
@@ -173,21 +221,22 @@ export function OgrenciAkisiSayfasi(): ReactElement {
         </div>
 
         <div className="saglik-satiri">
-          {saglik !== null ? (
-            <span className="rozet rozet-basari">
-              API: {saglik.durum.toUpperCase()} | Veri Tabanı: {saglik.veritabani.toUpperCase()}
-            </span>
-          ) : saglikHatasi === null ? (
-            <span className="rozet rozet-bilgi">API bağlantısı kontrol ediliyor...</span>
-          ) : (
-            <span className="rozet rozet-hata">API bağlantısı kurulamadı</span>
-          )}
+          {/* Üç ayrı durum: API+veri tabanı çalışıyor / API çalışıyor ama veri tabanı yok / API'ye ulaşılamıyor. */}
+          <span role="status">
+            {saglik !== null && saglik.durum === 'ok' && saglik.veritabani === 'ok' ? (
+              <span className="rozet rozet-basari">API ve veri tabanı çalışıyor</span>
+            ) : saglik !== null ? (
+              <span className="rozet rozet-uyari">API çalışıyor, veri tabanına ulaşılamıyor</span>
+            ) : saglikHatasi === null ? (
+              <span className="rozet rozet-bilgi">API bağlantısı kontrol ediliyor...</span>
+            ) : (
+              <span className="rozet rozet-hata">API&apos;ye ulaşılamıyor</span>
+            )}
+          </span>
           <button
             type="button"
             className="buton buton-ikincil buton-kucuk"
-            onClick={() => {
-              void baslangicVerileriniYukle();
-            }}
+            onClick={baslangicVerileriniYukle}
           >
             Bağlantıyı Yenile
           </button>
@@ -196,7 +245,7 @@ export function OgrenciAkisiSayfasi(): ReactElement {
         <HataKutusu
           hata={saglikHatasi}
           tekrarDene={() => {
-            void baslangicVerileriniYukle();
+            void saglikYukle();
           }}
         />
       </section>
@@ -394,6 +443,7 @@ export function OgrenciAkisiSayfasi(): ReactElement {
 
         <form
           className="filtre-formu"
+          noValidate
           onSubmit={(e) => {
             void stajlariSorgula(e);
           }}
@@ -404,10 +454,9 @@ export function OgrenciAkisiSayfasi(): ReactElement {
               id="akis-ogrenci-id"
               type="text"
               inputMode="numeric"
+              required
               value={ogrenciIdMetni}
-              aria-describedby={
-                ogrenciIdAlanHatasi !== undefined ? 'akis-ogrenci-id-hata' : undefined
-              }
+              {...alanOzellikleri('akis-ogrenci-id', ogrenciIdAlanHatasi)}
               onChange={(e) => {
                 setOgrenciIdMetni(e.target.value);
                 setOgrenciIdAlanHatasi(undefined);

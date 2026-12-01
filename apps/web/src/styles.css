@@ -333,6 +333,38 @@ button:focus-visible {
   background-color: rgba(185, 28, 28, 0.12);
 }
 
+.hata-teknik {
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+
+.hata-teknik summary {
+  cursor: pointer;
+}
+
+.hata-teknik .hata-kodu-etiketi {
+  margin: 6px 0 0;
+}
+
+.alan-ipucu {
+  margin: 2px 0 0;
+  color: var(--alt-metin);
+  font-size: 0.82rem;
+}
+
+.satir-onay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 28rem;
+}
+
+.satir-onay-metin {
+  flex: 1 1 100%;
+  font-size: 0.88rem;
+}
+
 .hata-alan-listesi {
   margin: 8px 0 0;
   padding-left: 18px;

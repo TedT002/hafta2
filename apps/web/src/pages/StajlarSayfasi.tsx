@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useState, type ReactElement, type SyntheticEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type SyntheticEvent,
+} from 'react';
 import { stajGuncelle, stajOlustur, stajlariListele } from '../api/client';
 import type { AlanHatalari, SayfaBilgisi, StajDTO, StajDurum } from '../api/types';
 import { AlanHatasi } from '../components/AlanHatasi';
 import { BasariBildirimi } from '../components/BasariBildirimi';
+import { BilgiMesaji } from '../components/BilgiMesaji';
 import { StajDurumRozeti } from '../components/DurumRozeti';
 import { HataKutusu } from '../components/HataKutusu';
 import { Sayfalama } from '../components/Sayfalama';
@@ -12,7 +20,14 @@ import {
   stajGuncelleDogrula,
   stajOlusturDogrula,
 } from '../utils/dogrulama';
-import { hatayiNormalizeEt, type ApiIstemciHatasi } from '../utils/hataMesajlari';
+import { degisiklikVarMi, stajFarki } from '../utils/degisiklik';
+import { alanOzellikleri, ilkHataliAlanaOdaklan } from '../utils/erisilebilirlik';
+import {
+  alanaBagliHatalar,
+  hatayiNormalizeEt,
+  type ApiIstemciHatasi,
+} from '../utils/hataMesajlari';
+import { asiriOffsetDuzelt } from '../utils/sayfalama';
 
 const SAYFA_BOYUTU = 10;
 
@@ -31,7 +46,11 @@ export function StajlarSayfasi(): ReactElement {
     toplam: 0,
   });
   const [yukleniyor, setYukleniyor] = useState<boolean>(false);
-  const [hata, setHata] = useState<ApiIstemciHatasi | null>(null);
+  // Hata kaynağına göre ayrı durumlar: yalnızca liste hatasında "Tekrar Dene" anlamlıdır.
+  const [listeHatasi, setListeHatasi] = useState<ApiIstemciHatasi | null>(null);
+  const [guncelleHatasi, setGuncelleHatasi] = useState<ApiIstemciHatasi | null>(null);
+  const [yeniHatasi, setYeniHatasi] = useState<ApiIstemciHatasi | null>(null);
+  const [guncelleBilgi, setGuncelleBilgi] = useState<string | null>(null);
   const [basari, setBasari] = useState<string | null>(null);
 
   // Filtreler
@@ -56,57 +75,65 @@ export function StajlarSayfasi(): ReactElement {
   const [yeniHatalari, setYeniHatalari] = useState<AlanHatalari>({});
   const [olusturuluyor, setOlusturuluyor] = useState<boolean>(false);
 
-  const listeyiGetir = useCallback(
-    async (
-      offset: number,
-      durumStr: string,
-      firmaStr: string,
-      ogrenciStr: string,
-      signal?: AbortSignal,
-    ) => {
-      setYukleniyor(true);
-      setHata(null);
-      try {
-        const firmaId = firmaStr.trim() === '' ? undefined : pozitifTamSayiMi(firmaStr);
-        const ogrenciId = ogrenciStr.trim() === '' ? undefined : pozitifTamSayiMi(ogrenciStr);
+  // Eski yanıt yarışı: yeni liste isteği öncekini iptal eder; iptal edilen yanıt state'e yazılmaz.
+  const listeIstegi = useRef<AbortController | null>(null);
 
-        if (firmaId === null || ogrenciId === null) {
-          setFiltreAlanHatasi('Firma ID ve Öğrenci ID alanları pozitif tam sayı olmalıdır.');
-          setYukleniyor(false);
-          return;
-        }
-        setFiltreAlanHatasi(undefined);
+  const listeyiGetir = useCallback(async function getir(
+    offset: number,
+    durumStr: string,
+    firmaStr: string,
+    ogrenciStr: string,
+  ): Promise<void> {
+    // Geçersiz filtre girişinde de önceki istek iptal edilir; aksi hâlde eski yanıt gelip listeyi ezerdi.
+    listeIstegi.current?.abort();
+    const denetleyici = new AbortController();
+    listeIstegi.current = denetleyici;
+    const { signal } = denetleyici;
 
-        const sonuc = await stajlariListele(
-          {
-            limit: SAYFA_BOYUTU,
-            offset,
-            durum: durumStr === '' ? undefined : (durumStr as StajDurum),
-            firma_id: firmaId,
-            ogrenci_id: ogrenciId,
-          },
-          signal,
-        );
-        if (signal?.aborted) return;
-        setStajlar(sonuc.veri);
-        setSayfalama(sonuc.sayfalama);
-      } catch (err) {
-        if (signal?.aborted) return;
-        setHata(hatayiNormalizeEt(err));
-      } finally {
-        if (!signal?.aborted) {
-          setYukleniyor(false);
-        }
+    setListeHatasi(null);
+    const firmaId = firmaStr.trim() === '' ? undefined : pozitifTamSayiMi(firmaStr);
+    const ogrenciId = ogrenciStr.trim() === '' ? undefined : pozitifTamSayiMi(ogrenciStr);
+    if (firmaId === null || ogrenciId === null) {
+      setFiltreAlanHatasi('Firma ID ve Öğrenci ID alanları pozitif tam sayı olmalıdır.');
+      setYukleniyor(false);
+      return;
+    }
+    setFiltreAlanHatasi(undefined);
+
+    setYukleniyor(true);
+    try {
+      const sonuc = await stajlariListele(
+        {
+          limit: SAYFA_BOYUTU,
+          offset,
+          durum: durumStr === '' ? undefined : (durumStr as StajDurum),
+          firma_id: firmaId,
+          ogrenci_id: ogrenciId,
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      const duzeltilmis = asiriOffsetDuzelt(sonuc.sayfalama, sonuc.veri.length);
+      if (duzeltilmis !== null) {
+        await getir(duzeltilmis, durumStr, firmaStr, ogrenciStr);
+        return;
       }
-    },
-    [],
-  );
+      setStajlar(sonuc.veri);
+      setSayfalama(sonuc.sayfalama);
+    } catch (err) {
+      if (signal.aborted) return;
+      setListeHatasi(hatayiNormalizeEt(err));
+    } finally {
+      if (!signal.aborted) {
+        setYukleniyor(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void listeyiGetir(0, '', '', '', controller.signal);
+    void listeyiGetir(0, '', '', '');
     return () => {
-      controller.abort();
+      listeIstegi.current?.abort();
     };
   }, [listeyiGetir]);
 
@@ -116,14 +143,16 @@ export function StajlarSayfasi(): ReactElement {
     setGuncelleBitis(s.bitis_tarihi ?? '');
     setGuncelleDurum(s.durum);
     setGuncelleHatalari({});
+    setGuncelleHatasi(null);
+    setGuncelleBilgi(null);
     setBasari(null);
-    setHata(null);
   }
 
   async function stajOlusturGonder(olay: SyntheticEvent<HTMLFormElement>): Promise<void> {
     olay.preventDefault();
+    const form = olay.currentTarget;
     setBasari(null);
-    setHata(null);
+    setYeniHatasi(null);
 
     const yerelHatalar = stajOlusturDogrula({
       basvuru_id: yeniBasvuruId,
@@ -133,6 +162,7 @@ export function StajlarSayfasi(): ReactElement {
     });
     if (Object.keys(yerelHatalar).length > 0) {
       setYeniHatalari(yerelHatalar);
+      ilkHataliAlanaOdaklan(form);
       return;
     }
 
@@ -155,9 +185,11 @@ export function StajlarSayfasi(): ReactElement {
       await listeyiGetir(0, filtreDurum, filtreFirmaId, filtreOgrenciId);
     } catch (err) {
       const apiHata = hatayiNormalizeEt(err);
-      setHata(apiHata);
-      if (Object.keys(apiHata.alanlar).length > 0) {
-        setYeniHatalari(apiHata.alanlar);
+      setYeniHatasi(apiHata);
+      const alanlar = alanaBagliHatalar(apiHata.alanlar);
+      if (Object.keys(alanlar).length > 0) {
+        setYeniHatalari(alanlar);
+        ilkHataliAlanaOdaklan(form);
       }
     } finally {
       setOlusturuluyor(false);
@@ -167,40 +199,64 @@ export function StajlarSayfasi(): ReactElement {
   async function stajGuncelleGonder(olay: SyntheticEvent<HTMLFormElement>): Promise<void> {
     olay.preventDefault();
     if (duzenlenenStaj === null) return;
+    const form = olay.currentTarget;
 
     setBasari(null);
-    setHata(null);
-    const yerelHatalar = stajGuncelleDogrula(duzenlenenStaj.durum, {
+    setGuncelleHatasi(null);
+    setGuncelleBilgi(null);
+    const formDegerleri = {
       baslangic_tarihi: guncelleBaslangic,
       bitis_tarihi: guncelleBitis,
       durum: guncelleDurum,
-    });
+    };
+    const yerelHatalar = stajGuncelleDogrula(duzenlenenStaj.durum, formDegerleri);
     if (Object.keys(yerelHatalar).length > 0) {
       setGuncelleHatalari(yerelHatalar);
+      ilkHataliAlanaOdaklan(form);
+      return;
+    }
+
+    // Yalnızca değişen alanlar gönderilir; fark yoksa istek atılmaz.
+    const fark = stajFarki(duzenlenenStaj, formDegerleri);
+    if (!degisiklikVarMi(fark)) {
+      setGuncelleHatalari({});
+      setGuncelleBilgi('Değişiklik yok.');
       return;
     }
 
     setGuncelleniyor(true);
     setGuncelleHatalari({});
     try {
-      const guncellenen = await stajGuncelle(duzenlenenStaj.staj_id, {
-        baslangic_tarihi: guncelleBaslangic,
-        bitis_tarihi: guncelleBitis.trim() !== '' ? guncelleBitis.trim() : null,
-        durum: guncelleDurum,
-      });
+      const guncellenen = await stajGuncelle(duzenlenenStaj.staj_id, fark);
       setBasari(`Staj #${String(guncellenen.staj_id)} güncellendi.`);
       setDuzenlenenStaj(guncellenen);
+      // Durum geçişi sonrası seçenekler ve başlangıç değeri yeni kayda göre kurulur.
+      setGuncelleBaslangic(guncellenen.baslangic_tarihi);
+      setGuncelleBitis(guncellenen.bitis_tarihi ?? '');
+      setGuncelleDurum(guncellenen.durum);
       await listeyiGetir(sayfalama.offset, filtreDurum, filtreFirmaId, filtreOgrenciId);
     } catch (err) {
       const apiHata = hatayiNormalizeEt(err);
-      setHata(apiHata);
-      if (Object.keys(apiHata.alanlar).length > 0) {
-        setGuncelleHatalari(apiHata.alanlar);
+      setGuncelleHatasi(apiHata);
+      const alanlar = alanaBagliHatalar(apiHata.alanlar);
+      if (Object.keys(alanlar).length > 0) {
+        setGuncelleHatalari(alanlar);
+        ilkHataliAlanaOdaklan(form);
       }
     } finally {
       setGuncelleniyor(false);
     }
   }
+
+  // Hangi filtre alanının geçersiz olduğu: aria-invalid yalnızca ilgili girdiye yazılır.
+  const firmaGecersiz =
+    filtreAlanHatasi !== undefined &&
+    filtreFirmaId.trim() !== '' &&
+    pozitifTamSayiMi(filtreFirmaId) === null;
+  const ogrenciGecersiz =
+    filtreAlanHatasi !== undefined &&
+    filtreOgrenciId.trim() !== '' &&
+    pozitifTamSayiMi(filtreOgrenciId) === null;
 
   const izinliDurumlar: readonly StajDurum[] =
     duzenlenenStaj !== null
@@ -223,9 +279,9 @@ export function StajlarSayfasi(): ReactElement {
           }}
         />
         <HataKutusu
-          hata={hata}
+          hata={listeHatasi}
           kapat={() => {
-            setHata(null);
+            setListeHatasi(null);
           }}
           tekrarDene={() => {
             void listeyiGetir(sayfalama.offset, filtreDurum, filtreFirmaId, filtreOgrenciId);
@@ -265,6 +321,7 @@ export function StajlarSayfasi(): ReactElement {
               inputMode="numeric"
               placeholder="Örn: 1"
               value={filtreFirmaId}
+              {...alanOzellikleri('staj-filtre', firmaGecersiz ? filtreAlanHatasi : undefined)}
               onChange={(e) => {
                 setFiltreFirmaId(e.target.value);
               }}
@@ -279,6 +336,7 @@ export function StajlarSayfasi(): ReactElement {
               inputMode="numeric"
               placeholder="Örn: 1"
               value={filtreOgrenciId}
+              {...alanOzellikleri('staj-filtre', ogrenciGecersiz ? filtreAlanHatasi : undefined)}
               onChange={(e) => {
                 setFiltreOgrenciId(e.target.value);
               }}
@@ -386,8 +444,17 @@ export function StajlarSayfasi(): ReactElement {
             </button>
           </div>
 
+          <HataKutusu
+            hata={guncelleHatasi}
+            kapat={() => {
+              setGuncelleHatasi(null);
+            }}
+          />
+          <BilgiMesaji mesaj={guncelleBilgi} />
+
           <form
             className="form-izgara"
+            noValidate
             onSubmit={(e) => {
               void stajGuncelleGonder(e);
             }}
@@ -397,10 +464,9 @@ export function StajlarSayfasi(): ReactElement {
               <input
                 id="sg-baslangic"
                 type="date"
+                required
                 value={guncelleBaslangic}
-                aria-describedby={
-                  guncelleHatalari.baslangic_tarihi !== undefined ? 'sg-baslangic-hata' : undefined
-                }
+                {...alanOzellikleri('sg-baslangic', guncelleHatalari.baslangic_tarihi)}
                 onChange={(e) => {
                   setGuncelleBaslangic(e.target.value);
                 }}
@@ -414,9 +480,7 @@ export function StajlarSayfasi(): ReactElement {
                 id="sg-bitis"
                 type="date"
                 value={guncelleBitis}
-                aria-describedby={
-                  guncelleHatalari.bitis_tarihi !== undefined ? 'sg-bitis-hata' : undefined
-                }
+                {...alanOzellikleri('sg-bitis', guncelleHatalari.bitis_tarihi)}
                 onChange={(e) => {
                   setGuncelleBitis(e.target.value);
                 }}
@@ -429,9 +493,7 @@ export function StajlarSayfasi(): ReactElement {
               <select
                 id="sg-durum"
                 value={guncelleDurum}
-                aria-describedby={
-                  guncelleHatalari.durum !== undefined ? 'sg-durum-hata' : undefined
-                }
+                {...alanOzellikleri('sg-durum', guncelleHatalari.durum)}
                 onChange={(e) => {
                   setGuncelleDurum(e.target.value as StajDurum);
                 }}
@@ -460,8 +522,16 @@ export function StajlarSayfasi(): ReactElement {
           Beklemedeki bir başvuruyu kabul ederek aynı işlemde yeni staj kaydı oluşturur.
         </p>
 
+        <HataKutusu
+          hata={yeniHatasi}
+          kapat={() => {
+            setYeniHatasi(null);
+          }}
+        />
+
         <form
           className="form-izgara"
+          noValidate
           onSubmit={(e) => {
             void stajOlusturGonder(e);
           }}
@@ -472,11 +542,10 @@ export function StajlarSayfasi(): ReactElement {
               id="so-basvuru"
               type="text"
               inputMode="numeric"
+              required
               placeholder="Örn: 1"
               value={yeniBasvuruId}
-              aria-describedby={
-                yeniHatalari.basvuru_id !== undefined ? 'so-basvuru-hata' : undefined
-              }
+              {...alanOzellikleri('so-basvuru', yeniHatalari.basvuru_id)}
               onChange={(e) => {
                 setYeniBasvuruId(e.target.value);
               }}
@@ -489,10 +558,9 @@ export function StajlarSayfasi(): ReactElement {
             <input
               id="so-baslangic"
               type="date"
+              required
               value={yeniBaslangic}
-              aria-describedby={
-                yeniHatalari.baslangic_tarihi !== undefined ? 'so-baslangic-hata' : undefined
-              }
+              {...alanOzellikleri('so-baslangic', yeniHatalari.baslangic_tarihi)}
               onChange={(e) => {
                 setYeniBaslangic(e.target.value);
               }}
@@ -506,9 +574,7 @@ export function StajlarSayfasi(): ReactElement {
               id="so-bitis"
               type="date"
               value={yeniBitis}
-              aria-describedby={
-                yeniHatalari.bitis_tarihi !== undefined ? 'so-bitis-hata' : undefined
-              }
+              {...alanOzellikleri('so-bitis', yeniHatalari.bitis_tarihi)}
               onChange={(e) => {
                 setYeniBitis(e.target.value);
               }}
@@ -522,10 +588,12 @@ export function StajlarSayfasi(): ReactElement {
               id="so-aciklama"
               rows={2}
               value={yeniKararAciklama}
+              {...alanOzellikleri('so-aciklama', yeniHatalari.karar_aciklama)}
               onChange={(e) => {
                 setYeniKararAciklama(e.target.value);
               }}
             />
+            <AlanHatasi id="so-aciklama-hata" mesaj={yeniHatalari.karar_aciklama} />
           </div>
 
           <div className="form-tam-genislik">

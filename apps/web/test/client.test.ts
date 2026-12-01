@@ -6,6 +6,7 @@ import {
   pozisyonGetir,
   pozisyonlariAra,
   pozisyonSehirleriniGetir,
+  saglikKontrol,
   sektorBeklentisiGetir,
   sektorKarsilastirmasiGetir,
   sektorleriGetir,
@@ -341,5 +342,65 @@ describe('P2-11 istemci fonksiyonları', () => {
       httpDurum: 422,
       alanlar: { sektor_id: 'Seçilen sektör bulunamadı' },
     });
+  });
+});
+
+describe('saglikKontrol', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function jsonYanit(govde: unknown, durum: number): Response {
+    return new Response(JSON.stringify(govde), {
+      status: durum,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  it('200 yanıtını döndürür', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonYanit({ durum: 'ok', veritabani: 'ok' }, 200)),
+    );
+    await expect(saglikKontrol()).resolves.toEqual({ durum: 'ok', veritabani: 'ok' });
+  });
+
+  it('veri tabanı kapalıyken 503 gövdesini hata değil yanıt olarak işler', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonYanit({ durum: 'hata', veritabani: 'erisilemiyor' }, 503)),
+    );
+    await expect(saglikKontrol()).resolves.toEqual({ durum: 'hata', veritabani: 'erisilemiyor' });
+  });
+
+  it('ağ hatasında AG_HATASI fırlatır (API ulaşılamaz)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(saglikKontrol()).rejects.toMatchObject({ kod: 'AG_HATASI', agHatasiMi: true });
+  });
+
+  it('beklenmeyen 503 gövdesi (ör. ara sunucu) hata olarak kalır', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonYanit({ mesaj: 'bakımda' }, 503)));
+    await expect(saglikKontrol()).rejects.toBeInstanceOf(ApiIstemciHatasi);
+  });
+
+  it('503 ile gelen ApiHataYaniti kendi koduyla fırlatılır', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          jsonYanit(
+            { hata: { kod: 'VERITABANI_ERISILEMIYOR', mesaj: 'Veri tabanına erişilemiyor' } },
+            503,
+          ),
+        ),
+    );
+    await expect(saglikKontrol()).rejects.toMatchObject({ kod: 'VERITABANI_ERISILEMIYOR' });
+  });
+
+  it('HTTP durum kodu kullanıcı mesajına sızmaz', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 500 })));
+    const hata: unknown = await saglikKontrol().catch((e: unknown) => e);
+    expect((hata as ApiIstemciHatasi).message).not.toMatch(/HTTP/);
   });
 });
