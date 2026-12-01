@@ -5,7 +5,7 @@
 # `gh api repos/<sahip>/<repo>/git/ref/tags/<etiket>` ile alıp hem SHA'yı hem yorumu değiştirin.
 #
 # Branch koruması için "Required status checks" listesine şu job adları eklenir:
-#   "Lint ve tip denetimi", "Test (PostgreSQL 16)", "Güvenlik"
+#   "Lint ve tip denetimi", "Test (PostgreSQL 16)", "E2E (Playwright)", "Güvenlik"
 name: CI
 
 on:
@@ -42,6 +42,7 @@ jobs:
       # Web paketi: tip denetimi + üretim derlemesi (build betiği tsc --noEmit içerir) ve birim testleri.
       - run: npm run build:web
       - run: npm run test:web
+      - run: npx tsc -p tests/e2e/tsconfig.json --noEmit
 
   test:
     name: Test (PostgreSQL 16)
@@ -99,7 +100,99 @@ jobs:
           psql -d kurulum_dogrulama -v ON_ERROR_STOP=1 -f db/seed.sql
           psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE kurulum_dogrulama"
 
-      - run: npm test
+      # NEGATİF atomiklik: schema.sql tek işlemde (all-or-nothing) uygulanmalı. Boş, ayrı bir veri
+      # tabanında çakışan bir tablo (staj) önceden varken şema BAŞARISIZ olmalı ve hiçbir tablo
+      # (örn. kullanici) kısmen kurulu KALMAMALI. Beklenmedik başarı veya kalıntı adımı düşürür.
+      # Ad _test ile biter ve diğer job veri tabanlarından (staj_yetkinlik, _test, kurulum_dogrulama) farklıdır.
+      - name: Şema atomikliği (negatif kurulum)
+        run: |
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE staj_yetkinlik_atomik_ci_test TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER icu ICU_LOCALE 'tr-TR' LOCALE 'C.UTF-8'"
+          psql -d staj_yetkinlik_atomik_ci_test -v ON_ERROR_STOP=1 -c "CREATE TABLE staj(x int)"
+          if psql -d staj_yetkinlik_atomik_ci_test -v ON_ERROR_STOP=1 -f db/schema.sql; then
+            echo "HATA: schema.sql çakışan tabloya rağmen başarılı oldu (beklenen: başarısızlık)" >&2
+            exit 1
+          fi
+          KALINTI="$(psql -d staj_yetkinlik_atomik_ci_test -v ON_ERROR_STOP=1 -tA -c "SELECT to_regclass('public.kullanici')")"
+          if [ -n "$KALINTI" ]; then
+            echo "HATA: başarısız şema sonrası kısmi kurulum kaldı (public.kullanici var); işlem atomik değil" >&2
+            exit 1
+          fi
+          psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE staj_yetkinlik_atomik_ci_test"
+
+      # JUnit çıktısı test-results/vitest-junit.xml dosyasına da yazılır (TC bazlı sonuç özeti için).
+      - run: npm run test:ci
+
+      - name: Vitest JUnit çıktısını yükle
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vitest-junit
+          path: test-results/vitest-junit.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Kimlik bilgileri yalnızca bu job'ın geçici konteyneri içindir; gerçek bir sır değildir.
+    # E2E, API'yi derleyip AYRI süreç olarak başlatır ve kendi _e2e veri tabanını kurar;
+    # bu yüzden Vitest job'ından ayrıdır (hata sinyali: bütünlük mü, uçtan uca mı).
+    env:
+      PGUSER: ci_user
+      PGPASSWORD: ci-gecici-konteyner-sifresi
+      PGHOST: localhost
+      PGPORT: '5432'
+      DATABASE_URL: postgresql://ci_user:ci-gecici-konteyner-sifresi@localhost:5432/staj_yetkinlik
+      TEST_DATABASE_URL: postgresql://ci_user:ci-gecici-konteyner-sifresi@localhost:5432/staj_yetkinlik_test
+      E2E_DATABASE_URL: postgresql://ci_user:ci-gecici-konteyner-sifresi@localhost:5432/staj_yetkinlik_e2e
+      E2E_PORT: '3100'
+      CI: 'true'
+    services:
+      postgres:
+        # "Test (PostgreSQL 16)" job'ındaki imajla AYNI digest ve initdb argümanları.
+        image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci-gecici-konteyner-sifresi
+          POSTGRES_DB: staj_yetkinlik
+          POSTGRES_INITDB_ARGS: '--locale-provider=icu --icu-locale=tr-TR --locale=C.UTF-8'
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci_user -d staj_yetkinlik"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Tarayıcı indirmesi YOK: yalnızca `request` fixture'lı API projeleri koşar.
+      - run: npm run test:e2e
+
+      - name: Playwright HTML raporunu yükle
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: tests/e2e/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Playwright JUnit çıktısını yükle
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-junit
+          path: tests/e2e/test-results/
+          if-no-files-found: warn
+          retention-days: 14
 
   security:
     name: Güvenlik
