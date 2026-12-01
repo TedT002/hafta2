@@ -8,6 +8,7 @@ Yazılım Geliştirme dersi, Proje 2, Grup 2.
 
 - [Proje hakkında](#proje-hakkında)
 - [Temel özellikler](#temel-özellikler)
+- [Ekran görüntüleri](#ekran-görüntüleri)
 - [Gereksinimler özeti](#gereksinimler-özeti)
 - [Veri tabanı yapısı](#veri-tabanı-yapısı)
 - [ER diyagramı](#er-diyagramı)
@@ -40,6 +41,50 @@ Hedef kullanıcılar:
 6. **Raporlar:** En çok talep edilen yetkinlikler ve grup yetkinlik boşlukları (pozisyon veya sektör bazında).
 7. **Başvuru ve staj süreci:** Öğrenci aktif pozisyona başvurur. Firmanın kabulüyle staj kaydı oluşur ve durumu firma tarafından güncellenir.
 8. **Rol bazlı erişim:** Öğrenci, koordinatör ve firma rolleri; her rol yalnızca yetkili olduğu verilere erişir. Yetkilendirme sunucu tarafında yapılır.
+
+## Ekran görüntüleri
+
+Görüntüler `db/seed.sql` içindeki sentetik demo verisiyle alınmıştır.
+
+### Pozisyon araması
+
+Aktif staj ve giriş seviyesi pozisyonları sektör, firma, yetkinlik ve öğrencinin seviyesi, çalışma şekli, pozisyon türü ve şehre göre filtrelenir. Uygulanan filtreler kaldırılabilir etiketler olarak gösterilir ve adres çubuğunda saklanır; bağlantı paylaşıldığında aynı sonuç açılır.
+
+![Pozisyon araması](docs/ekran-goruntuleri/01-pozisyon-arama.png)
+
+### Pozisyon ayrıntısı
+
+Pozisyonun zorunlu ve tercih sebebi yetkinlikleri, her biri için beklenen en düşük seviye ve onay düzeyiyle listelenir.
+
+![Pozisyon ayrıntısı](docs/ekran-goruntuleri/02-pozisyon-detay.png)
+
+### Sektör karşılaştırması
+
+Seçilen öğrencinin yetkinlikleri, sektördeki aktif pozisyonların en az %30'unda geçen yetkinliklerle karşılaştırılır. Firmanın reddettiği kayıtlar hesaba katılmaz; örnekte Docker satırı bu nedenle "Eksik"tir.
+
+![Sektör karşılaştırması](docs/ekran-goruntuleri/04-sektor-karsilastirmasi.png)
+
+### En çok talep edilen yetkinlikler
+
+Aktif pozisyonlarda istenen yetkinlikler, geçtikleri pozisyon sayısına göre tüm sektörlerde veya tek bir sektörde sıralanır.
+
+![En çok talep edilen yetkinlikler](docs/ekran-goruntuleri/05-raporlar.png)
+
+### Öğrenci filtresi
+
+Koordinatör, öğrencileri yetkinlik, en az seviye ve en az onay düzeyine göre listeler. Her satırda eşleşen kaydın seviyesi ve onay düzeyi görünür.
+
+![Öğrenci filtresi](docs/ekran-goruntuleri/03-ogrenci-filtresi.png)
+
+### Staj kayıtları
+
+Staj kayıtları durum, firma veya öğrenciye göre filtrelenir; durum yalnızca izin verilen geçişlerle güncellenir.
+
+![Staj kayıtları](docs/ekran-goruntuleri/06-stajlar.png)
+
+### Mobil görünüm
+
+<img src="docs/ekran-goruntuleri/07-mobil-karsilastirma.png" alt="Mobil görünümde sektör karşılaştırması" width="300">
 
 ## Gereksinimler özeti
 
@@ -127,7 +172,7 @@ Alanlar, tipler ve anahtarlar için tam diyagram: [docs/er-diyagrami.md](docs/er
 | Backend | Node.js 24, TypeScript, Express 5 | `/api/v1` altında REST API; katmanlı yapı (route, service, repository), zod ile istek doğrulama, Türkçe alan bazlı hata modeli, pino ile yapılandırılmış log. | Kullanımda |
 | Veri erişimi | node-postgres (pg), ham SQL | Yalnızca parametreli sorgular (`$1`, `$2`). ORM kullanılmaz; sorgular ve trigger/kısıtlar açıkça görünür kalır (NFR-02). Çok tablolu işlemler tek transaction içinde (NFR-05). | Kullanımda |
 | Test | Vitest, Supertest | Birim testleri ve gerçek PostgreSQL'e karşı API entegrasyon testleri; her çalıştırmada ayrı `_test` veri tabanı sıfırdan kurulur. | Kullanımda |
-| Frontend | React, Vite, TypeScript | Temel ekranlar, uçtan uca öğrenci akışı ve alan bazlı Türkçe hata yönetimi (`apps/web`). | Kullanımda |
+| Frontend | React, Vite, TypeScript | Temel ekranlar, pozisyon araması, öğrenci filtresi, sektör karşılaştırması ve raporlar; filtre durumu adres çubuğunda, alan bazlı Türkçe hata yönetimi (`apps/web`). | Kullanımda |
 
 Ham SQL tercih edilmesinin nedeni, JOIN sorgularının değerlendirmede ve bakımda açıkça açıklanabilmesi ve trigger ile CHECK kısıtlarının ORM modellerinde tam olarak temsil edilememesidir. TypeScript, API istek ve yanıt sözleşmelerini ile yetkinlik seviyesi, onay düzeyi gibi sabit değer kümelerini derleme zamanında denetlemek için seçilmiştir.
 
@@ -190,7 +235,7 @@ npm install
 npm run dev -w apps/api
 ```
 
-API `http://127.0.0.1:3000/api/v1` adresinde açılır; `GET /api/v1/health` veri tabanı bağlantısını da denetler. Geliştirme sunucusu ayarları kök dizindeki `.env` dosyasından okur. Uç noktaların sözleşmesi: [docs/api/crud-api.md](docs/api/crud-api.md).
+API `http://127.0.0.1:3000/api/v1` adresinde açılır; `GET /api/v1/health` veri tabanı bağlantısını da denetler. Geliştirme sunucusu ayarları kök dizindeki `.env` dosyasından okur. Uç noktaların sözleşmesi: [docs/api/crud-api.md](docs/api/crud-api.md) (CRUD) ve [docs/api/sorgu-ve-rapor-api.md](docs/api/sorgu-ve-rapor-api.md) (filtreleme, karşılaştırma ve raporlar).
 
 Derlenmiş sürüm:
 
@@ -260,6 +305,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 ```
 .
 ├── .github/
+│   ├── workflows/ci.yml           CI: lint, tip denetimi, derleme, testler (PostgreSQL 16), güvenlik
 │   └── pull_request_template.md   Pull request şablonu
 ├── apps/
 │   ├── api/                       REST API (Express 5, TypeScript)
@@ -267,9 +313,9 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   │   └── test/                  birim ve entegrasyon testleri
 │   └── web/                       Web arayüzü (React, Vite, TypeScript)
 │       ├── src/                   api istemcisi, bileşenler, ekranlar ve doğrulama
-│       └── test/                  istemci, doğrulama ve hata yönetimi birim testleri
+│       └── test/                  istemci, doğrulama, URL durumu ve biçimlendirme birim testleri
 ├── db/
-│   ├── queries/                   Rapor ve sektör karşılaştırma sorguları (parametreli)
+│   ├── queries/                   Rapor ve sektör karşılaştırma sorguları (parametreli; API çalışma anında okur)
 │   ├── schema.sql                 PostgreSQL şeması (tablolar, kısıtlar, trigger'lar, indeksler)
 │   └── seed.sql                   Sentetik demo verisi
 ├── docs/
@@ -282,7 +328,9 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── 08-normalizasyon.md        Normalizasyon analizi (1NF–3NF)
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
+│   ├── api/                       API sözleşmeleri (CRUD; sorgu, filtreleme ve raporlar)
 │   ├── web/                       Web arayüzü ekran ve kullanım akışı belgesi
+│   ├── ekran-goruntuleri/         README'deki arayüz ekran görüntüleri
 │   ├── docx/                      Analiz belgelerinin Word (.docx) sürümleri
 │   └── ders/                      Resmî ders belgeleri (Markdown)
 ├── .editorconfig                  Biçim kuralları (UTF-8, LF, girinti)
@@ -313,6 +361,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/ders/eylem-plani.md](docs/ders/eylem-plani.md) | 4 haftalık eylem planı ve görev tanımları |
 | [docs/ders/degerlendirme-ve-formlar.md](docs/ders/degerlendirme-ve-formlar.md) | Puanlama rubriği, teslim kontrol listesi, akran değerlendirme formu |
 | [docs/api/crud-api.md](docs/api/crud-api.md) | CRUD API sözleşmesi: uç noktalar, hata modeli, güvenlik, test stratejisi (P2-09) |
+| [docs/api/sorgu-ve-rapor-api.md](docs/api/sorgu-ve-rapor-api.md) | Sorgu, filtreleme ve rapor API sözleşmesi: çoklu tablo sorguları, sektör karşılaştırması, raporlar (P2-11, P2-12) |
 | [docs/web/ekranlar-ve-akis.md](docs/web/ekranlar-ve-akis.md) | Temel web ekranları, uçtan uca öğrenci akışı ve hata yönetimi (P2-10) |
 
 ## Geliştirme süreci
