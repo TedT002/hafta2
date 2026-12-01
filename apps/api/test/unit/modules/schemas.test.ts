@@ -19,6 +19,8 @@ import {
   stajListeSorgusu,
   stajOlusturSemasi,
 } from '../../../src/modules/staj/staj.schemas.js';
+import { pozisyonAramaSorgusu } from '../../../src/modules/pozisyon/pozisyon.schemas.js';
+import { ogrenciFiltreSorgusu } from '../../../src/modules/ogrenci/ogrenci.schemas.js';
 import { zodHatasiniAlanlaraCevir } from '../../../src/middleware/validate.js';
 import { MESAJ, enAzKarakter, enFazlaKarakter } from '../../../src/errors/messages.js';
 
@@ -374,6 +376,154 @@ describe('yetkinlik şemaları (sözleşme 4.2.2, 4.2.4, 4.2.5)', () => {
   it('güncelleme gövdesi boşsa _genel hatası döner; aciklama null temizlenebilir', () => {
     expect(hatalar(yetkinlikGuncellemeSemasi, {})).toEqual({ _genel: MESAJ.alan.enAzBirAlan });
     expect(gecerliMi(yetkinlikGuncellemeSemasi, { aciklama: null })).toBe(true);
+  });
+});
+
+describe('pozisyonAramaSorgusu (API belgesi 3.1)', () => {
+  it('boş sorgu geçerlidir; limit 20 ve offset 0 varsayılanıdır', () => {
+    const sonuc = pozisyonAramaSorgusu.parse({});
+    expect(sonuc.limit).toBe(20);
+    expect(sonuc.offset).toBe(0);
+    expect(sonuc.sektor_id).toBeUndefined();
+  });
+
+  it('tam sayı alanları metinden sayıya çevrilir; sınırlar: sektor/yetkinlik 1..32767, firma 1..INTEGER, seviye 1..3', () => {
+    const sonuc = pozisyonAramaSorgusu.parse({
+      sektor_id: '32767',
+      firma_id: '2147483647',
+      yetkinlik_id: '1',
+      seviye_id: '3',
+    });
+    expect(sonuc).toMatchObject({
+      sektor_id: 32767,
+      firma_id: 2147483647,
+      yetkinlik_id: 1,
+      seviye_id: 3,
+    });
+    expect(hatalar(pozisyonAramaSorgusu, { sektor_id: '0' })).toHaveProperty('sektor_id');
+    expect(hatalar(pozisyonAramaSorgusu, { sektor_id: '32768' })).toHaveProperty('sektor_id');
+    expect(hatalar(pozisyonAramaSorgusu, { firma_id: '2147483648' })).toHaveProperty('firma_id');
+    expect(hatalar(pozisyonAramaSorgusu, { yetkinlik_id: '1', seviye_id: '4' })).toHaveProperty(
+      'seviye_id',
+    );
+    expect(hatalar(pozisyonAramaSorgusu, { yetkinlik_id: '1', seviye_id: '0' })).toHaveProperty(
+      'seviye_id',
+    );
+    expect(hatalar(pozisyonAramaSorgusu, { sektor_id: '1.5' })).toEqual({
+      sektor_id: MESAJ.alan.tamSayi,
+    });
+    expect(hatalar(pozisyonAramaSorgusu, { sektor_id: '' })).toEqual({
+      sektor_id: MESAJ.alan.tamSayi,
+    });
+  });
+
+  it('seviye_id yalnızca yetkinlik_id ile birlikte geçerlidir (hata yolu seviye_id)', () => {
+    expect(hatalar(pozisyonAramaSorgusu, { seviye_id: '2' })).toEqual({
+      seviye_id: MESAJ.pozisyon.seviyeIcinYetkinlikGerekli,
+    });
+    expect(gecerliMi(pozisyonAramaSorgusu, { seviye_id: '2', yetkinlik_id: '8' })).toBe(true);
+    expect(gecerliMi(pozisyonAramaSorgusu, { yetkinlik_id: '8' })).toBe(true);
+  });
+
+  it('enum alanları: izinli değerler kabul; diğerleri "Geçersiz değer"', () => {
+    for (const sekil of ['yerinde', 'uzaktan', 'hibrit']) {
+      expect(gecerliMi(pozisyonAramaSorgusu, { calisma_sekli: sekil })).toBe(true);
+    }
+    for (const tur of ['staj', 'giris_seviyesi']) {
+      expect(gecerliMi(pozisyonAramaSorgusu, { pozisyon_turu: tur })).toBe(true);
+    }
+    expect(hatalar(pozisyonAramaSorgusu, { calisma_sekli: 'HIBRIT' })).toEqual({
+      calisma_sekli: MESAJ.alan.gecersizDeger,
+    });
+    expect(hatalar(pozisyonAramaSorgusu, { pozisyon_turu: '' })).toEqual({
+      pozisyon_turu: MESAJ.alan.gecersizDeger,
+    });
+  });
+
+  it('sehir: trim edilir; 50 kabul, 51 reddedilir; boş ve kontrol karakteri reddedilir', () => {
+    expect(pozisyonAramaSorgusu.parse({ sehir: '  İzmir ' }).sehir).toBe('İzmir');
+    expect(gecerliMi(pozisyonAramaSorgusu, { sehir: 'a'.repeat(50) })).toBe(true);
+    expect(hatalar(pozisyonAramaSorgusu, { sehir: 'a'.repeat(51) })).toHaveProperty('sehir');
+    expect(hatalar(pozisyonAramaSorgusu, { sehir: '   ' })).toEqual({
+      sehir: MESAJ.alan.bosOlamaz,
+    });
+    expect(hatalar(pozisyonAramaSorgusu, { sehir: 'İz\u200bmir' })).toEqual({
+      sehir: MESAJ.alan.gecersizKarakter,
+    });
+  });
+
+  it('ara: trim edilir; 100 kabul, 101 reddedilir; boş reddedilir', () => {
+    expect(pozisyonAramaSorgusu.parse({ ara: ' backend ' }).ara).toBe('backend');
+    expect(gecerliMi(pozisyonAramaSorgusu, { ara: 'a'.repeat(100) })).toBe(true);
+    expect(hatalar(pozisyonAramaSorgusu, { ara: 'a'.repeat(101) })).toHaveProperty('ara');
+    expect(hatalar(pozisyonAramaSorgusu, { ara: '' })).toEqual({ ara: MESAJ.alan.bosOlamaz });
+  });
+
+  it('limit 100 kabul, 101 reddedilir; tanımsız parametre yok sayılır', () => {
+    expect(gecerliMi(pozisyonAramaSorgusu, { limit: '100' })).toBe(true);
+    expect(hatalar(pozisyonAramaSorgusu, { limit: '101' })).toHaveProperty('limit');
+    expect(pozisyonAramaSorgusu.parse({ bilinmeyen: 'x' })).not.toHaveProperty('bilinmeyen');
+  });
+});
+
+describe('ogrenciFiltreSorgusu (API belgesi 4.1)', () => {
+  it('boş sorgu geçerlidir; varsayılan sayfalama uygulanır', () => {
+    expect(ogrenciFiltreSorgusu.parse({})).toMatchObject({ limit: 20, offset: 0 });
+  });
+
+  it('sınırlar: koordinator/yetkinlik 1..32767, min seviye ve onay düzeyi 1..3', () => {
+    const sonuc = ogrenciFiltreSorgusu.parse({
+      koordinator_id: '32767',
+      yetkinlik_id: '1',
+      min_seviye_id: '3',
+      min_onay_duzeyi_id: '1',
+    });
+    expect(sonuc).toMatchObject({
+      koordinator_id: 32767,
+      yetkinlik_id: 1,
+      min_seviye_id: 3,
+      min_onay_duzeyi_id: 1,
+    });
+    expect(hatalar(ogrenciFiltreSorgusu, { koordinator_id: '0' })).toHaveProperty('koordinator_id');
+    expect(hatalar(ogrenciFiltreSorgusu, { koordinator_id: '32768' })).toHaveProperty(
+      'koordinator_id',
+    );
+    expect(hatalar(ogrenciFiltreSorgusu, { yetkinlik_id: '1', min_seviye_id: '4' })).toHaveProperty(
+      'min_seviye_id',
+    );
+    expect(
+      hatalar(ogrenciFiltreSorgusu, { yetkinlik_id: '1', min_onay_duzeyi_id: '0' }),
+    ).toHaveProperty('min_onay_duzeyi_id');
+  });
+
+  it('min_seviye_id ve min_onay_duzeyi_id yetkinlik_id olmadan reddedilir; her biri kendi adıyla raporlanır', () => {
+    expect(hatalar(ogrenciFiltreSorgusu, { min_seviye_id: '2' })).toEqual({
+      min_seviye_id: MESAJ.ogrenci.filtreIcinYetkinlikGerekli,
+    });
+    expect(hatalar(ogrenciFiltreSorgusu, { min_onay_duzeyi_id: '2' })).toEqual({
+      min_onay_duzeyi_id: MESAJ.ogrenci.filtreIcinYetkinlikGerekli,
+    });
+    expect(hatalar(ogrenciFiltreSorgusu, { min_seviye_id: '2', min_onay_duzeyi_id: '2' })).toEqual({
+      min_seviye_id: MESAJ.ogrenci.filtreIcinYetkinlikGerekli,
+      min_onay_duzeyi_id: MESAJ.ogrenci.filtreIcinYetkinlikGerekli,
+    });
+    expect(
+      gecerliMi(ogrenciFiltreSorgusu, {
+        yetkinlik_id: '8',
+        min_seviye_id: '2',
+        min_onay_duzeyi_id: '2',
+      }),
+    ).toBe(true);
+  });
+
+  it('ara: trim edilir; 100 kabul, 101 reddedilir; boş ve görünmez karakter reddedilir', () => {
+    expect(ogrenciFiltreSorgusu.parse({ ara: ' Ece ' }).ara).toBe('Ece');
+    expect(gecerliMi(ogrenciFiltreSorgusu, { ara: 'a'.repeat(100) })).toBe(true);
+    expect(hatalar(ogrenciFiltreSorgusu, { ara: 'a'.repeat(101) })).toHaveProperty('ara');
+    expect(hatalar(ogrenciFiltreSorgusu, { ara: '  ' })).toEqual({ ara: MESAJ.alan.bosOlamaz });
+    expect(hatalar(ogrenciFiltreSorgusu, { ara: 'a\u202eb' })).toEqual({
+      ara: MESAJ.alan.gecersizKarakter,
+    });
   });
 });
 

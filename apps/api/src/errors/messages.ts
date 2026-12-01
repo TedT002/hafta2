@@ -8,6 +8,7 @@ export const MESAJ = {
     sunucuHatasi: 'Beklenmeyen bir hata oluştu. Lütfen daha sonra tekrar deneyin.',
     veritabaniErisilemiyor: 'Veri tabanına şu anda erişilemiyor.',
     gecersizIstek: 'Geçersiz istek.',
+    gecersizHost: 'Geçersiz istek: Host başlığına izin verilmiyor.',
     gecersizKimlik: 'Geçersiz kimlik değeri.',
     bozukJson: 'İstek gövdesi geçerli bir JSON nesnesi değil.',
     icerikCokBuyuk: 'İstek gövdesi en fazla 100 KB olabilir.',
@@ -60,6 +61,15 @@ export const MESAJ = {
     zatenMevcut: 'Bu yetkinlik zaten mevcut',
     kategoriBulunamadi: 'Seçilen kategori bulunamadı',
     kullanimda: 'Bu yetkinlik kullanımda olduğu için silinemez.',
+  },
+  pozisyon: {
+    bulunamadi: 'Pozisyon bulunamadı',
+    seviyeIcinYetkinlikGerekli: 'Seviye filtresi için önce bir yetkinlik seçilmelidir',
+  },
+  ogrenci: {
+    bulunamadi: 'Öğrenci bulunamadı',
+    filtreIcinYetkinlikGerekli:
+      'Seviye ve onay düzeyi filtresi için önce bir yetkinlik seçilmelidir',
   },
   staj: {
     bulunamadi: 'Staj bulunamadı',

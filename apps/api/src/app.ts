@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { logger } from './config/logger.js';
 import { createHealthRouter } from './health.routes.js';
 import { errorHandler } from './middleware/error-handler.js';
+import { hostIzinListesi } from './middleware/host-izin-listesi.js';
 import { notFound } from './middleware/not-found.js';
 import { requestId } from './middleware/request-id.js';
 import { createFirmaService } from './modules/firma/firma.service.js';
@@ -15,6 +16,10 @@ import {
   createYetkinlikRouter,
 } from './modules/yetkinlik/yetkinlik.routes.js';
 import { createYetkinlikService } from './modules/yetkinlik/yetkinlik.service.js';
+import { createOgrenciRouter } from './modules/ogrenci/ogrenci.routes.js';
+import { createOgrenciService } from './modules/ogrenci/ogrenci.service.js';
+import { createPozisyonRouter } from './modules/pozisyon/pozisyon.routes.js';
+import { createPozisyonService } from './modules/pozisyon/pozisyon.service.js';
 import { createStajRouter } from './modules/staj/staj.routes.js';
 import { createStajService } from './modules/staj/staj.service.js';
 
@@ -22,6 +27,8 @@ export interface AppBagimliliklari {
   pool: Pool;
   corsOrigins: readonly string[];
   bcryptRounds: number;
+  /** Kabul edilen Host başlığı adları; verilmezse yalnızca loopback. */
+  izinliHostlar?: readonly string[];
 }
 
 // Yalnızca yöntemler sözleşme 6.5'teki listeyle sınırlıdır.
@@ -53,7 +60,12 @@ function erisimLoglayici(istek: Request, yanit: Response, sonraki: NextFunction)
 }
 
 // Uygulama fabrikası: dinleme yapmaz (test için Supertest bu nesneyi kullanır).
-export function createApp({ pool, corsOrigins, bcryptRounds }: AppBagimliliklari): express.Express {
+export function createApp({
+  pool,
+  corsOrigins,
+  bcryptRounds,
+  izinliHostlar,
+}: AppBagimliliklari): express.Express {
   const app = express();
 
   // trust proxy kapalıdır (sözleşme 6.5): istemci IP başlıkları güvenilmez.
@@ -61,6 +73,8 @@ export function createApp({ pool, corsOrigins, bcryptRounds }: AppBagimliliklari
   app.disable('x-powered-by');
 
   app.use(requestId);
+  // requestId'den hemen sonra: reddedilen istek de istek kimliğiyle yanıtlanır ve loglanır.
+  app.use(hostIzinListesi(izinliHostlar));
   app.use(helmet());
   // Yalnızca açıkça listelenen origin'ler için CORS başlığı üretilir; kimlik bilgisi kapalıdır.
   app.use(
@@ -79,6 +93,8 @@ export function createApp({ pool, corsOrigins, bcryptRounds }: AppBagimliliklari
   const firmaServisi = createFirmaService({ pool, bcryptTurSayisi: bcryptRounds });
   const yetkinlikServisi = createYetkinlikService(pool);
   const stajServisi = createStajService(pool);
+  const pozisyonServisi = createPozisyonService(pool);
+  const ogrenciServisi = createOgrenciService(pool);
 
   const api = express.Router();
   api.use(createHealthRouter(pool));
@@ -87,6 +103,8 @@ export function createApp({ pool, corsOrigins, bcryptRounds }: AppBagimliliklari
   api.use('/yetkinlik-kategorileri', createKategoriRouter(yetkinlikServisi));
   api.use('/yetkinlikler', createYetkinlikRouter(yetkinlikServisi));
   api.use('/stajlar', createStajRouter(stajServisi));
+  api.use('/pozisyonlar', createPozisyonRouter(pozisyonServisi));
+  api.use('/ogrenciler', createOgrenciRouter(ogrenciServisi));
 
   app.use('/api/v1', api);
   app.use(notFound);

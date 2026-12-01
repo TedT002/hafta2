@@ -53,6 +53,7 @@ async function baslat(): Promise<void> {
     pool,
     corsOrigins: ayarlar.corsOrigins,
     bcryptRounds: ayarlar.bcryptRounds,
+    izinliHostlar: ayarlar.izinliHostlar,
   });
 
   // Dinleyici başlatılamazsa (ör. port kullanımda) Express hatayı geri çağrıya verir.
