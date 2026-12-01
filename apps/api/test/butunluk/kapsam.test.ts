@@ -9,7 +9,7 @@
 //   704: şemadaki NOT NULL sütunlar (information_schema) ile not-null kaydı İKİ YÖNLÜ karşılaştırılır.
 //   705: EXCLUDE kısıtı yoktur (varsa kapsam kaydına girmesi zorunludur: 701 contype 'x' de tarar).
 // Coverage yüzdesi değil, kritik kısıtların gerçekten sınandığının kanıtı budur.
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Pool } from 'pg';
@@ -126,16 +126,23 @@ describe('TC-N04.70x: şema kapsam meta-testi (NFR-04)', () => {
   });
 
   // Test dosyalarının metni (butunluk/ ve guvenlik/ altı, meta-testin kendisi hariç) + NOT NULL kaydı.
+  // guvenlik/ dizini P2-14 ile eklenir; henüz yoksa atlanır (kayıttaki her TC zaten butunluk/ altında
+  // aranır, eksik bir TC yine 703 tarafından yakalanır).
   function kaynaklariOku(): { ad: string; metin: string }[] {
     const kok = fileURLToPath(new URL('..', import.meta.url));
-    const dosyalar = ['butunluk', 'guvenlik'].flatMap((dizin) =>
-      readdirSync(join(kok, dizin))
-        .filter(
-          (ad) =>
-            (ad.endsWith('.test.ts') && ad !== 'kapsam.test.ts') || ad === 'not-null-kaydi.ts',
-        )
-        .map((ad) => ({ ad: `${dizin}/${ad}`, metin: readFileSync(join(kok, dizin, ad), 'utf8') })),
-    );
+    const dosyalar = ['butunluk', 'guvenlik']
+      .filter((dizin) => existsSync(join(kok, dizin)))
+      .flatMap((dizin) =>
+        readdirSync(join(kok, dizin))
+          .filter(
+            (ad) =>
+              (ad.endsWith('.test.ts') && ad !== 'kapsam.test.ts') || ad === 'not-null-kaydi.ts',
+          )
+          .map((ad) => ({
+            ad: `${dizin}/${ad}`,
+            metin: readFileSync(join(kok, dizin, ad), 'utf8'),
+          })),
+      );
     return dosyalar;
   }
 
