@@ -27,6 +27,10 @@
 
 ## 1. Diyagram
 
+[![ER diyagramı](er/er-diyagrami.png)](er/er-diyagrami.png)
+
+Aynı diyagramın Mermaid sürümü:
+
 ```mermaid
 erDiagram
     kullanici ||--o| koordinator : "hesabıdır"
