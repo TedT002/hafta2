@@ -125,7 +125,7 @@ Alanlar, tipler ve anahtarlar için tam diyagram: [docs/er-diyagrami.md](docs/er
 | Backend | Node.js 24, TypeScript, Express 5 | `/api/v1` altında REST API; katmanlı yapı (route, service, repository), zod ile istek doğrulama, Türkçe alan bazlı hata modeli, pino ile yapılandırılmış log. | Kullanımda |
 | Veri erişimi | node-postgres (pg), ham SQL | Yalnızca parametreli sorgular (`$1`, `$2`). ORM kullanılmaz; sorgular ve trigger/kısıtlar açıkça görünür kalır (NFR-02). Çok tablolu işlemler tek transaction içinde (NFR-05). | Kullanımda |
 | Test | Vitest, Supertest | Birim testleri ve gerçek PostgreSQL'e karşı API entegrasyon testleri; her çalıştırmada ayrı `_test` veri tabanı sıfırdan kurulur. | Kullanımda |
-| Frontend | React, Vite, TypeScript | Rol bazlı ekranlar, filtreleme ve raporlar. | Planlandı |
+| Frontend | React, Vite, TypeScript | Temel ekranlar, uçtan uca öğrenci akışı ve alan bazlı Türkçe hata yönetimi (`apps/web`). | Kullanımda |
 
 Ham SQL tercih edilmesinin nedeni, JOIN sorgularının değerlendirmede ve bakımda açıkça açıklanabilmesi ve trigger ile CHECK kısıtlarının ORM modellerinde tam olarak temsil edilememesidir. TypeScript, API istek ve yanıt sözleşmelerini ile yetkinlik seviyesi, onay düzeyi gibi sabit değer kümelerini derleme zamanında denetlemek için seçilmiştir.
 
@@ -210,7 +210,22 @@ npm run lint
 npm run format:check
 ```
 
-Frontend kurulum adımları ilgili haftada eklenecektir.
+### Web Arayüzü
+
+API çalışırken web arayüzünü başlatmak için:
+
+```bash
+npm run dev -w apps/web
+```
+
+Arayüz `http://localhost:5173` adresinde açılır ve `/api` isteklerini `http://127.0.0.1:3000` adresindeki API sunucusuna yönlendirir. Derleme ve birim testleri için:
+
+```bash
+npm run build -w apps/web
+npm test -w apps/web
+```
+
+Ekranların ve uçtan uca öğrenci kullanım akışının özeti: [docs/web/ekranlar-ve-akis.md](docs/web/ekranlar-ve-akis.md).
 
 ### Sık karşılaşılan durumlar
 
@@ -243,9 +258,12 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 ├── .github/
 │   └── pull_request_template.md   Pull request şablonu
 ├── apps/
-│   └── api/                       REST API (Express 5, TypeScript)
-│       ├── src/                   route, service, repository katmanları; yapılandırma, hata modeli
-│       └── test/                  birim ve entegrasyon testleri
+│   ├── api/                       REST API (Express 5, TypeScript)
+│   │   ├── src/                   route, service, repository katmanları; yapılandırma, hata modeli
+│   │   └── test/                  birim ve entegrasyon testleri
+│   └── web/                       Web arayüzü (React, Vite, TypeScript)
+│       ├── src/                   api istemcisi, bileşenler, ekranlar ve doğrulama
+│       └── test/                  istemci, doğrulama ve hata yönetimi birim testleri
 ├── db/
 │   ├── schema.sql                 PostgreSQL şeması (tablolar, kısıtlar, trigger'lar, indeksler)
 │   └── seed.sql                   Sentetik demo verisi
@@ -259,6 +277,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── 08-normalizasyon.md        Normalizasyon analizi (1NF–3NF)
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
+│   ├── web/                       Web arayüzü ekran ve kullanım akışı belgesi
 │   └── ders/                      Resmî ders belgeleri (Markdown)
 ├── .editorconfig                  Biçim kuralları (UTF-8, LF, girinti)
 ├── .env.example                   Ortam değişkenleri örneği
@@ -267,8 +286,6 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 ├── package.json                   npm workspaces kökü; lint, format, test komutları
 └── README.md
 ```
-
-`apps/web` (frontend) dizini Hafta 3'te eklenecektir.
 
 ## Belgeler
 
@@ -288,6 +305,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/ders/eylem-plani.md](docs/ders/eylem-plani.md) | 4 haftalık eylem planı ve görev tanımları |
 | [docs/ders/degerlendirme-ve-formlar.md](docs/ders/degerlendirme-ve-formlar.md) | Puanlama rubriği, teslim kontrol listesi, akran değerlendirme formu |
 | [docs/api/crud-api.md](docs/api/crud-api.md) | CRUD API sözleşmesi: uç noktalar, hata modeli, güvenlik, test stratejisi (P2-09) |
+| [docs/web/ekranlar-ve-akis.md](docs/web/ekranlar-ve-akis.md) | Temel web ekranları, uçtan uca öğrenci akışı ve hata yönetimi (P2-10) |
 
 ## Geliştirme süreci
 

@@ -1,0 +1,249 @@
+import type {
+  ApiHataYaniti,
+  FirmaDTO,
+  FirmaGuncellemeGovde,
+  FirmaKayitGovde,
+  FirmaPasiflestirSonucu,
+  KategoriDTO,
+  SaglikYaniti,
+  SayfaliYanit,
+  SektorDTO,
+  StajDTO,
+  StajDurum,
+  StajGuncellemeGovde,
+  StajOlusturGovde,
+  YetkinlikDTO,
+  YetkinlikGuncellemeGovde,
+  YetkinlikOlusturGovde,
+} from './types';
+import { ApiIstemciHatasi, hatayiNormalizeEt } from '../utils/hataMesajlari';
+
+function apiTabanUrlAl(): string {
+  const ortamUrl: unknown = import.meta.env.VITE_API_BASE_URL;
+  if (typeof ortamUrl === 'string' && ortamUrl.trim().length > 0) {
+    return ortamUrl.trim().replace(/\/+$/, '');
+  }
+  return '/api/v1';
+}
+
+function sorguDizgisiOlustur(
+  parametreler: Record<string, string | number | boolean | undefined>,
+): string {
+  const arama = new URLSearchParams();
+  for (const [anahtar, deger] of Object.entries(parametreler)) {
+    if (deger !== undefined && deger !== '') {
+      arama.set(anahtar, String(deger));
+    }
+  }
+  const sonuc = arama.toString();
+  return sonuc.length > 0 ? `?${sonuc}` : '';
+}
+
+function apiHataYanitiMi(veri: unknown): veri is ApiHataYaniti {
+  if (typeof veri !== 'object' || veri === null || !('hata' in veri)) {
+    return false;
+  }
+  const { hata } = veri;
+  return (
+    typeof hata === 'object' &&
+    hata !== null &&
+    'kod' in hata &&
+    typeof hata.kod === 'string' &&
+    'mesaj' in hata &&
+    typeof hata.mesaj === 'string'
+  );
+}
+
+export interface IstekSecenekleri {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  signal?: AbortSignal;
+  baseUrl?: string;
+}
+
+export async function istekYap<T>(yol: string, secenekler: IstekSecenekleri = {}): Promise<T> {
+  const tabanUrl = secenekler.baseUrl ?? apiTabanUrlAl();
+  const basliklar: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  let govdeMetni: string | undefined;
+
+  if (secenekler.body !== undefined) {
+    basliklar['Content-Type'] = 'application/json';
+    govdeMetni = JSON.stringify(secenekler.body);
+  }
+
+  let yanit: Response;
+  try {
+    yanit = await fetch(`${tabanUrl}${yol}`, {
+      method: secenekler.method ?? 'GET',
+      headers: basliklar,
+      body: govdeMetni,
+      signal: secenekler.signal,
+    });
+  } catch (hata) {
+    throw hatayiNormalizeEt(hata);
+  }
+
+  if (yanit.status === 204) {
+    return undefined as T;
+  }
+
+  let veri: unknown;
+  try {
+    veri = (await yanit.json()) as unknown;
+  } catch {
+    if (!yanit.ok) {
+      throw new ApiIstemciHatasi({
+        httpDurum: yanit.status,
+        kod: 'SUNUCU_HATASI',
+        mesaj: `Sunucu beklenmeyen bir yanıt döndürdü (HTTP ${String(yanit.status)}).`,
+      });
+    }
+    throw new ApiIstemciHatasi({
+      httpDurum: yanit.status,
+      kod: 'SUNUCU_HATASI',
+      mesaj: 'Sunucudan gelen yanıt JSON olarak çözümlenemedi.',
+    });
+  }
+
+  if (!yanit.ok) {
+    if (apiHataYanitiMi(veri)) {
+      throw new ApiIstemciHatasi({
+        httpDurum: yanit.status,
+        kod: veri.hata.kod,
+        mesaj: veri.hata.mesaj,
+        alanlar: veri.hata.alanlar,
+      });
+    }
+    throw new ApiIstemciHatasi({
+      httpDurum: yanit.status,
+      kod: 'SUNUCU_HATASI',
+      mesaj: `İstek başarısız oldu (HTTP ${String(yanit.status)}).`,
+    });
+  }
+
+  return veri as T;
+}
+
+export function saglikKontrol(signal?: AbortSignal): Promise<SaglikYaniti> {
+  return istekYap<SaglikYaniti>('/health', { signal });
+}
+
+export function sektorleriGetir(signal?: AbortSignal): Promise<SektorDTO[]> {
+  return istekYap<SektorDTO[]>('/sektorler', { signal });
+}
+
+export interface FirmaListeParametreleri {
+  limit?: number;
+  offset?: number;
+  aktif?: boolean;
+}
+
+export function firmalariListele(
+  parametreler: FirmaListeParametreleri = {},
+  signal?: AbortSignal,
+): Promise<SayfaliYanit<FirmaDTO>> {
+  const sorgu = sorguDizgisiOlustur({
+    limit: parametreler.limit,
+    offset: parametreler.offset,
+    aktif: parametreler.aktif,
+  });
+  return istekYap<SayfaliYanit<FirmaDTO>>(`/firmalar${sorgu}`, { signal });
+}
+
+export function firmaGetir(firmaId: number, signal?: AbortSignal): Promise<FirmaDTO> {
+  return istekYap<FirmaDTO>(`/firmalar/${String(firmaId)}`, { signal });
+}
+
+export function firmaKaydet(govde: FirmaKayitGovde): Promise<FirmaDTO> {
+  return istekYap<FirmaDTO>('/firmalar', { method: 'POST', body: govde });
+}
+
+export function firmaGuncelle(firmaId: number, govde: FirmaGuncellemeGovde): Promise<FirmaDTO> {
+  return istekYap<FirmaDTO>(`/firmalar/${String(firmaId)}`, { method: 'PATCH', body: govde });
+}
+
+export function firmaPasiflestir(firmaId: number): Promise<FirmaPasiflestirSonucu> {
+  return istekYap<FirmaPasiflestirSonucu>(`/firmalar/${String(firmaId)}`, { method: 'DELETE' });
+}
+
+export function firmaAktiflestir(firmaId: number): Promise<FirmaDTO> {
+  return istekYap<FirmaDTO>(`/firmalar/${String(firmaId)}/aktiflestir`, { method: 'POST' });
+}
+
+export function kategorileriGetir(signal?: AbortSignal): Promise<KategoriDTO[]> {
+  return istekYap<KategoriDTO[]>('/yetkinlik-kategorileri', { signal });
+}
+
+export interface YetkinlikListeParametreleri {
+  limit?: number;
+  offset?: number;
+  kategori_id?: number;
+  ara?: string;
+}
+
+export function yetkinlikleriListele(
+  parametreler: YetkinlikListeParametreleri = {},
+  signal?: AbortSignal,
+): Promise<SayfaliYanit<YetkinlikDTO>> {
+  const sorgu = sorguDizgisiOlustur({
+    limit: parametreler.limit,
+    offset: parametreler.offset,
+    kategori_id: parametreler.kategori_id,
+    ara: parametreler.ara,
+  });
+  return istekYap<SayfaliYanit<YetkinlikDTO>>(`/yetkinlikler${sorgu}`, { signal });
+}
+
+export function yetkinlikOlustur(govde: YetkinlikOlusturGovde): Promise<YetkinlikDTO> {
+  return istekYap<YetkinlikDTO>('/yetkinlikler', { method: 'POST', body: govde });
+}
+
+export function yetkinlikGuncelle(
+  yetkinlikId: number,
+  govde: YetkinlikGuncellemeGovde,
+): Promise<YetkinlikDTO> {
+  return istekYap<YetkinlikDTO>(`/yetkinlikler/${String(yetkinlikId)}`, {
+    method: 'PATCH',
+    body: govde,
+  });
+}
+
+export function yetkinlikSil(yetkinlikId: number): Promise<undefined> {
+  return istekYap<undefined>(`/yetkinlikler/${String(yetkinlikId)}`, { method: 'DELETE' });
+}
+
+export interface StajListeParametreleri {
+  limit?: number;
+  offset?: number;
+  durum?: StajDurum;
+  firma_id?: number;
+  ogrenci_id?: number;
+}
+
+export function stajlariListele(
+  parametreler: StajListeParametreleri = {},
+  signal?: AbortSignal,
+): Promise<SayfaliYanit<StajDTO>> {
+  const sorgu = sorguDizgisiOlustur({
+    limit: parametreler.limit,
+    offset: parametreler.offset,
+    durum: parametreler.durum,
+    firma_id: parametreler.firma_id,
+    ogrenci_id: parametreler.ogrenci_id,
+  });
+  return istekYap<SayfaliYanit<StajDTO>>(`/stajlar${sorgu}`, { signal });
+}
+
+export function stajGetir(stajId: number, signal?: AbortSignal): Promise<StajDTO> {
+  return istekYap<StajDTO>(`/stajlar/${String(stajId)}`, { signal });
+}
+
+export function stajOlustur(govde: StajOlusturGovde): Promise<StajDTO> {
+  return istekYap<StajDTO>('/stajlar', { method: 'POST', body: govde });
+}
+
+export function stajGuncelle(stajId: number, govde: StajGuncellemeGovde): Promise<StajDTO> {
+  return istekYap<StajDTO>(`/stajlar/${String(stajId)}`, { method: 'PATCH', body: govde });
+}

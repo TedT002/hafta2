@@ -11,11 +11,14 @@
   },
   "scripts": {
     "dev": "npm run dev -w apps/api",
+    "dev:web": "npm run dev -w apps/web",
     "build": "npm run build -w apps/api",
+    "build:web": "npm run build -w apps/web",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "npm test -w apps/api"
+    "test": "npm test -w apps/api",
+    "test:web": "npm test -w apps/web"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
