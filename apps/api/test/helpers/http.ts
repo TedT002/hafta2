@@ -34,9 +34,12 @@ const YASAKLI_ANAHTARLAR = new Set([
 ]);
 
 // Yanıt gövdesinde yasaklı anahtar olup olmadığını derinlemesine tarar.
-// İstisna: hata.alanlar bir ALAN ADI sözlüğüdür; "sifre" orada yalnızca doğrulama hatası verilen
-// alanın adıdır (ör. { sifre: "Parola en az 8 karakter olmalıdır" }), parola değeri değildir.
-// alanlar içinde diğer yasaklı anahtarlar yine yakalanır.
+// Genel ilke: hata.alanlar bir ALAN ADI sözlüğüdür. Oradaki ANAHTARLAR istemcinin gönderdiği alanın
+// adıdır (ör. { sifre: "Parola kısa" }, { sifre_hash: "Bu alan kabul edilmez" }); veri tabanı
+// iç ayrıntısı veya parola değeri değildir, bu yüzden yasaklı-anahtar taramasından muaftır.
+// Muafiyet YALNIZCA bu anahtarlar içindir: DEĞERLER (iç içe nesne varsa onun anahtarları dahil) ve
+// zarfın geri kalanı taranmaya devam eder; ayrıca JSON.stringify üzerinden yapılan metin
+// denetimleri (SQL, yığın izi) değerlere uygulanır.
 export function yasakliAnahtarlar(deger: unknown, yol = 'kok'): string[] {
   if (Array.isArray(deger)) {
     return deger.flatMap((oge, indeks) => yasakliAnahtarlar(oge, `${yol}[${String(indeks)}]`));
@@ -45,7 +48,7 @@ export function yasakliAnahtarlar(deger: unknown, yol = 'kok'): string[] {
   const alanAdlari = yol === 'kok.hata.alanlar';
   const bulunanlar: string[] = [];
   for (const [anahtar, alt] of Object.entries(deger)) {
-    if (YASAKLI_ANAHTARLAR.has(anahtar) && !(alanAdlari && anahtar === 'sifre')) {
+    if (YASAKLI_ANAHTARLAR.has(anahtar) && !alanAdlari) {
       bulunanlar.push(`${yol}.${anahtar}`);
     }
     bulunanlar.push(...yasakliAnahtarlar(alt, `${yol}.${anahtar}`));

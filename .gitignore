@@ -29,6 +29,9 @@ dist/
 build/
 out/
 coverage/
+test-results/
+playwright-report/
+blob-report/
 .nyc_output/
 *.tsbuildinfo
 
