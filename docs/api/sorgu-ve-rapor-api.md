@@ -526,7 +526,7 @@ Aktif pozisyonlarda en çok talep edilen yetkinlikler (FR-27, US-23). Kaynak sor
 }
 ```
 
-`sektor_id` verilmediğinde `kapsam.sektor` `null`, `kapsam.aktif_pozisyon_sayisi` tüm sektörlerdeki aktif pozisyon sayısıdır.
+`sektor_id` verilmediğinde `kapsam.sektor` `null`, `kapsam.aktif_pozisyon_sayisi` tüm sektörlerdeki aktif pozisyon sayısıdır. Seed verisinde bu sayı 47'dir (7 sektörün toplamı: 20 + 7 + 5 + 5 + 4 + 4 + 2); ilk satırlar Git (22 pozisyon, 46,8), Python (14, 29,8), SQL (12, 25,5).
 
 **Hata ve bilgi durumları**
 

@@ -6,7 +6,10 @@ import {
   pozisyonGetir,
   pozisyonlariAra,
   pozisyonSehirleriniGetir,
+  sektorBeklentisiGetir,
+  sektorKarsilastirmasiGetir,
   sektorleriGetir,
+  talepRaporunuGetir,
 } from '../src/api/client';
 import { ApiIstemciHatasi } from '../src/utils/hataMesajlari';
 
@@ -235,6 +238,108 @@ describe('P2-11 istemci fonksiyonları', () => {
     await expect(ogrencileriFiltrele({ min_seviye_id: 2 })).rejects.toMatchObject({
       httpDurum: 422,
       alanlar: { min_seviye_id: 'Önce bir yetkinlik seçilmelidir' },
+    });
+  });
+
+  it('sektorBeklentisiGetir yolu üretir ve bilgi alanını olduğu gibi geçirir', async () => {
+    const govde = {
+      sektor: { sektor_id: 8, ad: 'Telekomünikasyon' },
+      aktif_pozisyon_sayisi: 0,
+      esik_yuzde: 30,
+      veri: [],
+      bilgi: { kod: 'AKTIF_POZISYON_YOK', mesaj: 'Bu sektörde aktif pozisyon bulunmuyor.' },
+    };
+    const sahte = sahteFetch(govde);
+    await expect(sektorBeklentisiGetir(8)).resolves.toEqual(govde);
+    expect(cagrilanUrl(sahte)).toBe('/api/v1/sektorler/8/beklenti');
+  });
+
+  it('sektorBeklentisiGetir 404 için ApiIstemciHatasi fırlatır', async () => {
+    sahteFetch({ hata: { kod: 'KAYIT_BULUNAMADI', mesaj: 'Sektör bulunamadı' } }, 404);
+    await expect(sektorBeklentisiGetir(99)).rejects.toMatchObject({
+      httpDurum: 404,
+      kod: 'KAYIT_BULUNAMADI',
+      message: 'Sektör bulunamadı',
+    });
+  });
+
+  it('sektorKarsilastirmasiGetir iç içe yolu üretir ve özet/satırları geçirir', async () => {
+    const govde = {
+      ogrenci: { ogrenci_id: 1, ad: 'Ece', soyad: 'Yalçınkaya', aktif_mi: true },
+      sektor: { sektor_id: 1, ad: 'Yazılım' },
+      aktif_pozisyon_sayisi: 20,
+      esik_yuzde: 30,
+      ozet: { toplam: 4, karsilanan: 3, seviye_yetersiz: 0, eksik: 1 },
+      veri: [
+        {
+          yetkinlik_id: 39,
+          yetkinlik: 'Docker',
+          pozisyon_orani: 30,
+          beklenen_seviye: 'Başlangıç',
+          ogrenci_seviyesi: null,
+          onay_duzeyi: null,
+          sonuc: 'Eksik',
+        },
+      ],
+      bilgi: null,
+    };
+    const sahte = sahteFetch(govde);
+    const sonuc = await sektorKarsilastirmasiGetir(1, 1);
+    expect(cagrilanUrl(sahte)).toBe('/api/v1/ogrenciler/1/sektorler/1/karsilastirma');
+    expect(sonuc.ozet.karsilanan).toBe(3);
+    expect(sonuc.veri[0]?.ogrenci_seviyesi).toBeNull();
+    expect(sonuc.bilgi).toBeNull();
+  });
+
+  it('sektorKarsilastirmasiGetir 404 (öğrenci yok) için ApiIstemciHatasi fırlatır', async () => {
+    sahteFetch({ hata: { kod: 'KAYIT_BULUNAMADI', mesaj: 'Öğrenci bulunamadı' } }, 404);
+    const hata: unknown = await sektorKarsilastirmasiGetir(999, 1).catch((e: unknown) => e);
+    expect(hata).toBeInstanceOf(ApiIstemciHatasi);
+    expect(hata).toMatchObject({ httpDurum: 404, message: 'Öğrenci bulunamadı' });
+  });
+
+  it('talepRaporunuGetir sektör verilmezse sektor_id göndermez', async () => {
+    const sahte = sahteFetch({
+      kapsam: { sektor: null, aktif_pozisyon_sayisi: 94 },
+      veri: [],
+      bilgi: null,
+    });
+    const sonuc = await talepRaporunuGetir(undefined);
+    expect(cagrilanUrl(sahte)).toBe('/api/v1/raporlar/en-cok-talep-edilen-yetkinlikler');
+    expect(sonuc.kapsam.sektor).toBeNull();
+  });
+
+  it('talepRaporunuGetir sektor_id gönderir ve bilgi alanını olduğu gibi geçirir', async () => {
+    const bilgi = {
+      kod: 'YETKINLIK_BEKLENTISI_YOK',
+      mesaj: 'Kapsamdaki aktif pozisyonlarda tanımlı yetkinlik beklentisi bulunmuyor.',
+    };
+    const sahte = sahteFetch({
+      kapsam: { sektor: { sektor_id: 1, ad: 'Yazılım' }, aktif_pozisyon_sayisi: 20 },
+      veri: [],
+      bilgi,
+    });
+    const sonuc = await talepRaporunuGetir(1);
+    expect(cagrilanUrl(sahte)).toBe(
+      '/api/v1/raporlar/en-cok-talep-edilen-yetkinlikler?sektor_id=1',
+    );
+    expect(sonuc.bilgi).toEqual(bilgi);
+  });
+
+  it('talepRaporunuGetir 422 alan hatasını taşır', async () => {
+    sahteFetch(
+      {
+        hata: {
+          kod: 'DOGRULAMA_HATASI',
+          mesaj: 'Gönderilen alanlarda hata var.',
+          alanlar: { sektor_id: 'Seçilen sektör bulunamadı' },
+        },
+      },
+      422,
+    );
+    await expect(talepRaporunuGetir(999)).rejects.toMatchObject({
+      httpDurum: 422,
+      alanlar: { sektor_id: 'Seçilen sektör bulunamadı' },
     });
   });
 });

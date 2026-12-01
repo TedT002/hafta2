@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import type { StajDurum } from '../api/types';
+import { sonucRozetiBilgisi } from '../utils/karsilastirma';
 
 const STAJ_ETIKETLERI: Readonly<Record<StajDurum, { etiket: string; sinif: string }>> = {
   planlandi: { etiket: 'Planlandı', sinif: 'rozet-bilgi' },
@@ -30,4 +31,10 @@ export function SeviyeOnayRozeti({
   onayDuzeyi: string;
 }): ReactElement {
   return <span className="rozet rozet-bilgi">{`${seviye} · ${onayDuzeyi}`}</span>;
+}
+
+/** Karşılaştırma sonucu: renk + her zaman görünen metin (renk körü kullanıcı için). */
+export function KarsilastirmaSonucRozeti({ sonuc }: { sonuc: string }): ReactElement {
+  const bilgi = sonucRozetiBilgisi(sonuc);
+  return <span className={`rozet ${bilgi.sinif}`}>{bilgi.etiket}</span>;
 }

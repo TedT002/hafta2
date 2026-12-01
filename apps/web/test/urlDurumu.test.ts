@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  karsilastirmaDurumunuOku,
+  karsilastirmaSorgusuOlustur,
   ogrenciDurumunuOku,
   ogrenciSorgusuOlustur,
   pozisyonDurumunuOku,
   pozisyonSorgusuOlustur,
+  raporDurumunuOku,
+  raporSorgusuOlustur,
   sekmeOku,
   sekmeSorgusu,
   urlDuzeltmeSorgusu,
@@ -114,5 +118,58 @@ describe('urlDuzeltmeSorgusu', () => {
     expect(urlDuzeltmeSorgusu(ham, ogrenciSorgusuOlustur(filtre, offset))).toBe(
       '?sekme=ogrenci-filtre&koordinator_id=2',
     );
+  });
+});
+
+describe('yeni sekmeler (P2-12)', () => {
+  it('karsilastirma ve raporlar sekmesi tanınır', () => {
+    expect(sekmeOku('?sekme=karsilastirma')).toBe('karsilastirma');
+    expect(sekmeOku('?sekme=raporlar')).toBe('raporlar');
+    expect(sekmeSorgusu('karsilastirma')).toBe('?sekme=karsilastirma');
+    expect(sekmeSorgusu('raporlar')).toBe('?sekme=raporlar');
+  });
+});
+
+describe('karşılaştırma URL durumu', () => {
+  it('ogrenci_id ve sektor_id gidiş-dönüşü aynı değeri verir', () => {
+    const sorgu = karsilastirmaSorgusuOlustur({ ogrenci_id: 1, sektor_id: 3 });
+    expect(sorgu).toBe('?sekme=karsilastirma&ogrenci_id=1&sektor_id=3');
+    expect(sekmeOku(sorgu)).toBe('karsilastirma');
+    expect(karsilastirmaDurumunuOku(sorgu)).toEqual({ ogrenci_id: 1, sektor_id: 3 });
+  });
+
+  it('yalnızca sektör seçiliyse öğrenci parametresi yazılmaz', () => {
+    expect(karsilastirmaSorgusuOlustur({ sektor_id: 2 })).toBe('?sekme=karsilastirma&sektor_id=2');
+    expect(karsilastirmaDurumunuOku('?sektor_id=2')).toEqual({ sektor_id: 2 });
+  });
+
+  it('geçersiz ve aralık dışı değerleri sessizce atar', () => {
+    expect(karsilastirmaDurumunuOku('?ogrenci_id=abc&sektor_id=0&x=1')).toEqual({});
+    expect(karsilastirmaDurumunuOku('?ogrenci_id=2147483648&sektor_id=32768')).toEqual({});
+    expect(karsilastirmaDurumunuOku('?ogrenci_id=1.5&sektor_id=-1')).toEqual({});
+  });
+
+  it('geçersiz parametreli URL kanonik sorguya çevrilir, temiz URL’ye dokunulmaz', () => {
+    const ham = '?sekme=karsilastirma&ogrenci_id=1&sektor_id=abc&x=1';
+    expect(
+      urlDuzeltmeSorgusu(ham, karsilastirmaSorgusuOlustur(karsilastirmaDurumunuOku(ham))),
+    ).toBe('?sekme=karsilastirma&ogrenci_id=1');
+    const temiz = '?sektor_id=1&sekme=karsilastirma&ogrenci_id=2';
+    expect(
+      urlDuzeltmeSorgusu(temiz, karsilastirmaSorgusuOlustur(karsilastirmaDurumunuOku(temiz))),
+    ).toBeNull();
+  });
+});
+
+describe('rapor URL durumu', () => {
+  it('sektor_id gidiş-dönüşü; sektörsüz rapor yalnızca sekme taşır', () => {
+    expect(raporSorgusuOlustur({ sektor_id: 1 })).toBe('?sekme=raporlar&sektor_id=1');
+    expect(raporDurumunuOku('?sekme=raporlar&sektor_id=1')).toEqual({ sektor_id: 1 });
+    expect(raporSorgusuOlustur({})).toBe('?sekme=raporlar');
+  });
+
+  it('geçersiz sektor_id atılır', () => {
+    expect(raporDurumunuOku('?sektor_id=abc')).toEqual({});
+    expect(raporDurumunuOku('?sektor_id=32768')).toEqual({});
   });
 });

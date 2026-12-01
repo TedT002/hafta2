@@ -257,3 +257,82 @@ export interface OgrenciListeDTO extends OgrenciOzet {
   koordinator: { koordinator_id: number; ad: string; soyad: string };
   eslesen_kayit: EslesenKayitDTO | null;
 }
+
+// ---------------------------------------------------------------------------
+// P2-12: sektör beklentisi, karşılaştırma ve talep raporu (docs/api/sorgu-ve-rapor-api.md Bölüm 2.5, 5)
+// ---------------------------------------------------------------------------
+
+/** Boş rapor sonucu hata değildir; nedeni `bilgi` taşır (Bölüm 2.5). */
+export type RaporBilgiKodu =
+  'AKTIF_POZISYON_YOK' | 'ESIK_GECEN_YETKINLIK_YOK' | 'YETKINLIK_BEKLENTISI_YOK';
+
+export interface RaporBilgisi {
+  kod: RaporBilgiKodu;
+  mesaj: string;
+}
+
+export interface SektorBeklentiSatiri {
+  yetkinlik_id: number;
+  yetkinlik: string;
+  pozisyon_sayisi: number;
+  /** Yüzde cinsinden, en fazla bir ondalık (70 -> %70,0 gösterimi istemcinin işi). */
+  pozisyon_orani: number;
+  beklenen_seviye_id: number;
+  beklenen_seviye: string;
+}
+
+export interface SektorBeklentiDTO {
+  sektor: SektorOzet;
+  aktif_pozisyon_sayisi: number;
+  esik_yuzde: number;
+  veri: SektorBeklentiSatiri[];
+  bilgi: RaporBilgisi | null;
+}
+
+export type KarsilastirmaSonucu = 'Karşılanıyor' | 'Seviye yetersiz' | 'Eksik';
+
+export interface KarsilastirmaSatiri {
+  yetkinlik_id: number;
+  yetkinlik: string;
+  pozisyon_orani: number;
+  beklenen_seviye: string;
+  /** `Eksik` satırında null. */
+  ogrenci_seviyesi: string | null;
+  /** `Eksik` satırında null. */
+  onay_duzeyi: string | null;
+  sonuc: KarsilastirmaSonucu;
+}
+
+export interface KarsilastirmaOzeti {
+  toplam: number;
+  karsilanan: number;
+  seviye_yetersiz: number;
+  eksik: number;
+}
+
+export interface SektorKarsilastirmaDTO {
+  ogrenci: OgrenciOzet & { aktif_mi: boolean };
+  sektor: SektorOzet;
+  aktif_pozisyon_sayisi: number;
+  esik_yuzde: number;
+  ozet: KarsilastirmaOzeti;
+  veri: KarsilastirmaSatiri[];
+  bilgi: RaporBilgisi | null;
+}
+
+export interface TalepRaporuSatiri {
+  yetkinlik_id: number;
+  yetkinlik: string;
+  kategori: string;
+  pozisyon_sayisi: number;
+  oran: number;
+  en_sik_min_seviye_id: number;
+  en_sik_min_seviye: string;
+}
+
+export interface TalepRaporuDTO {
+  /** Sektör seçili değilse `sektor` null. */
+  kapsam: { sektor: SektorOzet | null; aktif_pozisyon_sayisi: number };
+  veri: TalepRaporuSatiri[];
+  bilgi: RaporBilgisi | null;
+}

@@ -71,6 +71,18 @@ export const MESAJ = {
     filtreIcinYetkinlikGerekli:
       'Seviye ve onay düzeyi filtresi için önce bir yetkinlik seçilmelidir',
   },
+  sektor: {
+    bulunamadi: 'Sektör bulunamadı',
+  },
+  // Rapor uçlarında boş sonuç hata değildir; bu metinler 200 yanıtındaki bilgi.mesaj alanına gider.
+  rapor: {
+    aktifPozisyonYokSektor: 'Bu sektörde aktif pozisyon bulunmuyor.',
+    aktifPozisyonYokGenel: 'Sistemde aktif pozisyon bulunmuyor.',
+    esikGecenYetkinlikYok:
+      'Bu sektördeki aktif pozisyonlarda %30 eşiğini geçen yetkinlik bulunmuyor.',
+    yetkinlikBeklentisiYok:
+      'Kapsamdaki aktif pozisyonlarda tanımlı yetkinlik beklentisi bulunmuyor.',
+  },
   staj: {
     bulunamadi: 'Staj bulunamadı',
     basvuruBulunamadi: 'Seçilen başvuru bulunamadı',

@@ -1,4 +1,4 @@
-import type { CalismaSekli, PozisyonTuru } from '../api/types';
+import type { CalismaSekli, KarsilastirmaOzeti, PozisyonTuru } from '../api/types';
 
 /**
  * Oranı Türkçe ondalık virgülüyle yazar: 70 -> "%70,0".
@@ -63,4 +63,59 @@ export function tarihBicimle(iso: string): string {
     year: 'numeric',
     timeZone: 'UTC',
   }).format(tarih);
+}
+
+// "3'ü", "6'sı" gibi iyelik ekleri sayının SON OKUNAN hecesine göre değişir (üç -> üçü, altı -> altısı).
+const BIRLER_EKI = ['', 'i', 'si', 'ü', 'ü', 'i', 'sı', 'si', 'i', 'u'] as const;
+const ONLAR_EKI = ['', 'u', 'si', 'u', 'ı', 'si', 'ı', 'i', 'i', 'ı'] as const;
+
+/**
+ * 3 -> "3'ü", 10 -> "10'u", 6 -> "6'sı". Yüzler (100, 200…) "ü" alır.
+ * YALNIZCA 0 < n < 1000 için tasarlandı (+ tek istisna: 1000 -> "bini" -> "1000'i").
+ * 0 için çağıran taraf ek kullanmaz ("hiçbiri", bkz. karsilamaOzetMetni); 0 -> "0'ü" üretmesi
+ * yalnızca "sıfırı" okunuşuyla uyuşmadığı için güvenilir bir çıktı sayılmamalıdır.
+ */
+export function sayiyaIyelikEki(n: number): string {
+  const birler = n % 10;
+  const onlar = Math.floor(n / 10) % 10;
+  let ek: string;
+  if (n === 1000) {
+    ek = 'i';
+  } else if (birler !== 0) {
+    ek = BIRLER_EKI[birler] ?? '';
+  } else if (onlar !== 0) {
+    ek = ONLAR_EKI[onlar] ?? '';
+  } else {
+    ek = 'ü';
+  }
+  return `${String(n)}'${ek}`;
+}
+
+/** "4 beklenen yetkinlikten 3'ü karşılanıyor"; hiçbiri karşılanmıyorsa "hiçbiri karşılanmıyor". */
+export function karsilamaOzetMetni(
+  ozet: Pick<KarsilastirmaOzeti, 'toplam' | 'karsilanan'>,
+): string {
+  const bas = `${String(ozet.toplam)} beklenen yetkinlikten`;
+  return ozet.karsilanan === 0
+    ? `${bas} hiçbiri karşılanmıyor`
+    : `${bas} ${sayiyaIyelikEki(ozet.karsilanan)} karşılanıyor`;
+}
+
+/** "Yazılım · 20 aktif pozisyon"; sektör yoksa "Tüm sektörler · …". */
+export function kapsamBasligi(sektorAd: string | null, aktifPozisyonSayisi: number): string {
+  return `${sektorAd ?? 'Tüm sektörler'} · ${String(aktifPozisyonSayisi)} aktif pozisyon`;
+}
+
+/** Eşik notu; oran gösterimi uygulamanın geri kalanıyla aynı (%30,0). */
+export function esikNotuMetni(
+  sektorAd: string,
+  aktifPozisyonSayisi: number,
+  esikYuzde: number,
+): string {
+  return `${sektorAd} sektöründeki ${String(aktifPozisyonSayisi)} aktif pozisyona göre; en az ${yuzdeBicimle(esikYuzde)} pozisyonda geçen yetkinlikler listelenir.`;
+}
+
+/** Oran çubuğu genişliği: API dışı/taşan değer çubuğu bozmasın diye 0–100 arasına sıkıştırılır. */
+export function oranGenisligi(oran: number): number {
+  return Number.isFinite(oran) ? Math.min(100, Math.max(0, oran)) : 0;
 }
