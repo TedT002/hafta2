@@ -1,6 +1,6 @@
 // P2-14 / NFR-09 — Veri minimizasyonu ve sentetik veri (TC-N09.1 – TC-N09.6).
 // Seviye: şema + seed + API yanıtı + test verisi taraması.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Express } from 'express';
@@ -174,7 +174,10 @@ describe('TC-N09.6: test verisi gerçek e-posta içermez', () => {
   }
 
   it('TC-N09.6 [P] apps/api/test ve tests/e2e altındaki tüm e-posta desenleri .example alan adlıdır', () => {
-    const dizinler = [join(KOK, 'apps/api/test'), join(KOK, 'tests/e2e')];
+    // tests/e2e P2-15 ile eklenir; henüz yoksa atlanır (apps/api/test her zaman taranır).
+    const dizinler = [join(KOK, 'apps/api/test'), join(KOK, 'tests/e2e')].filter((d) =>
+      existsSync(d),
+    );
     const ihlaller: string[] = [];
     let taranan = 0;
     for (const dizin of dizinler) {
