@@ -51,6 +51,15 @@ function urlAyristir(deger: string): URL | null {
 
 // Hata varsa Türkçe gerekçe, güvenliyse null döner. Bağlantı dizesi (parola) mesaja YAZILMAZ.
 export function kurulumEngeli(testUrl: URL, databaseUrl: string | undefined): string | null {
+  // Protokol: yalnızca PostgreSQL. Başka bir şema (ör. "file:", "http:", "mysql:") ya hatalı bir
+  // yapılandırmadır ya da ayrıştırıcı farklarıyla (sunucu/ad çözümlemesi) kapıları atlatma girişimidir.
+  if (testUrl.protocol !== 'postgres:' && testUrl.protocol !== 'postgresql:') {
+    return (
+      `TEST_DATABASE_URL protokolü '${testUrl.protocol}' kabul edilmez ` +
+      "(yalnızca 'postgres:' veya 'postgresql:')."
+    );
+  }
+
   // pg-connection-string sorgu parametreleriyle URL'deki sunucuyu/veri tabanını EZEBİLİR:
   // "postgresql://u@localhost/x_test?host=uzak.example" aslında uzak sunucuya bağlanır.
   // Bu yüzden varsayılan RED: yalnızca sslmode ve application_name izinlidir.

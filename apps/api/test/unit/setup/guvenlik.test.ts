@@ -112,3 +112,20 @@ describe('kurulumEngeli', () => {
     expect(engel('postgresql://u:p@localhost/staj_yetkinlik_test', '')).toBeNull();
   });
 });
+
+// Güvenlik denetimi D-2: protokol denetimi. Yalnızca postgres:/postgresql: kabul edilir.
+describe('kurulumEngeli: protokol', () => {
+  it.each(['postgres', 'postgresql'])('%s: protokolü kabul edilir', (protokol) => {
+    expect(engel(`${protokol}://u:p@localhost:5432/staj_yetkinlik_test`)).toBeNull();
+  });
+
+  it.each(['mysql', 'http', 'https', 'ws', 'redis', 'ftp'])(
+    '%s: protokolü reddedilir (localhost ve _test adı doğru olsa bile)',
+    (protokol) => {
+      const sonuc = engel(`${protokol}://u:p@localhost:5432/staj_yetkinlik_test`);
+      expect(sonuc).toContain('protokol');
+      // Mesaja parola yazılmaz.
+      expect(sonuc).not.toContain(':p@');
+    },
+  );
+});

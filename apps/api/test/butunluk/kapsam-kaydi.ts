@@ -1,0 +1,125 @@
+// Kısıt / indeks / trigger → test kimliği (TC) eşlemesi (veri dosyası).
+//
+// Amaç: şemaya eklenen her kısıt, benzersiz indeks veya trigger için en az bir test yazılmasını
+// zorunlu kılmak (kapsam.test.ts meta-testi). Yeni bir kısıt eklenip testi unutulursa meta-test kırılır;
+// bir kısıt silinip kayıt bayat kalırsa yine kırılır.
+//
+// Anahtar: pg_constraint.conname, benzersiz indeks adı veya pg_trigger.tgname.
+// Değer: o nesneyi sınayan TC kimlikleri (başlıkta "<TC> [" biçiminde geçmelidir).
+//
+// Katalog düzeltmesi: uq_basvuru_etkin ve fk_ogrenci_yetkinlik_ogrenci için ayrı TC-N04.318 / TC-N06.13
+// yazılmaz; sırasıyla TC-20.1/20.2 ve TC-08.5 ile eşlenir.
+export const KAPSAM: Readonly<Record<string, readonly string[]>> = {
+  // --- Yabancı anahtarlar (25) ---
+  fk_koordinator_kullanici: ['TC-N04.101', 'TC-N06.1'],
+  fk_ogrenci_kullanici: ['TC-N04.102', 'TC-N06.1'],
+  fk_ogrenci_koordinator: ['TC-N04.103', 'TC-N06.2'],
+  fk_firma_kullanici: ['TC-N04.104', 'TC-N06.1'],
+  fk_firma_sektor: ['TC-N04.105', 'TC-N06.3'],
+  fk_yetkinlik_kategori: ['TC-N04.106', 'TC-N06.4'],
+  fk_yetkinlik_talebi_firma: ['TC-N04.107', 'TC-N06.11'],
+  fk_yetkinlik_talebi_kategori: ['TC-N04.108'],
+  fk_yetkinlik_talebi_koordinator: ['TC-N04.109'],
+  fk_yetkinlik_talebi_yetkinlik: ['TC-N04.110', 'TC-N06.9'],
+  fk_sektor_talebi_firma: ['TC-N04.111', 'TC-N06.11'],
+  fk_sektor_talebi_koordinator: ['TC-N04.112'],
+  fk_sektor_talebi_sektor: ['TC-N04.113'],
+  fk_pozisyon_firma: ['TC-N04.114', 'TC-N06.5'],
+  fk_pozisyon_yetkinlik_pozisyon: ['TC-N04.115', 'TC-N06.12'],
+  fk_pozisyon_yetkinlik_yetkinlik: ['TC-N04.116', 'TC-N06.9'],
+  fk_pozisyon_yetkinlik_seviye: ['TC-N04.117', 'TC-N06.10'],
+  fk_pozisyon_yetkinlik_onay_duzeyi: ['TC-N04.118', 'TC-N06.10'],
+  fk_ogrenci_yetkinlik_ogrenci: ['TC-N04.119', 'TC-08.5'],
+  fk_ogrenci_yetkinlik_yetkinlik: ['TC-N04.120', 'TC-06.2', 'TC-N06.9'],
+  fk_ogrenci_yetkinlik_seviye: ['TC-N04.121', 'TC-06.3', 'TC-N06.10'],
+  fk_ogrenci_yetkinlik_firma: ['TC-N04.122', 'TC-N06.11'],
+  fk_basvuru_ogrenci: ['TC-N04.123', 'TC-N06.6'],
+  fk_basvuru_pozisyon: ['TC-N04.124', 'TC-N06.7'],
+  fk_staj_basvuru: ['TC-N04.125', 'TC-N06.8'],
+
+  // --- Birincil anahtarlar (16) ---
+  pk_kullanici: ['TC-N04.331'],
+  pk_koordinator: ['TC-N04.332'],
+  pk_ogrenci: ['TC-N04.333'],
+  pk_sektor: ['TC-N04.334'],
+  pk_firma: ['TC-N04.335'],
+  pk_yetkinlik_kategori: ['TC-N04.336'],
+  pk_yetkinlik: ['TC-N04.337'],
+  pk_seviye: ['TC-N04.338'],
+  pk_onay_duzeyi: ['TC-N04.339'],
+  pk_yetkinlik_talebi: ['TC-N04.340'],
+  pk_sektor_talebi: ['TC-N04.341'],
+  pk_pozisyon: ['TC-N04.342'],
+  pk_pozisyon_yetkinlik: ['TC-N04.343', 'TC-19.1'],
+  pk_ogrenci_yetkinlik: ['TC-N04.344'],
+  pk_basvuru: ['TC-N04.345'],
+  pk_staj: ['TC-N04.346'],
+
+  // --- UNIQUE kısıtları (15) ---
+  uq_koordinator_kullanici: ['TC-N04.303'],
+  uq_ogrenci_kullanici: ['TC-N04.304'],
+  uq_ogrenci_ogrenci_no: ['TC-N04.305'],
+  uq_firma_kullanici: ['TC-N04.306'],
+  uq_firma_ad: ['TC-N04.307', 'TC-N04.319'],
+  uq_sektor_ad: ['TC-N04.308', 'TC-N04.319'],
+  uq_yetkinlik_kategori_ad: ['TC-N04.309'],
+  uq_yetkinlik_ad: ['TC-N04.310', 'TC-N04.319'],
+  uq_seviye_ad: ['TC-N04.311'],
+  uq_onay_duzeyi_ad: ['TC-N04.312'],
+  uq_yetkinlik_talebi_olusturulan_yetkinlik: ['TC-N04.313'],
+  uq_sektor_talebi_olusturulan_sektor: ['TC-N04.314'],
+  uq_pozisyon_firma_baslik: ['TC-N04.315'],
+  uq_ogrenci_yetkinlik_seviye: ['TC-N04.316', 'TC-07.7'],
+  uq_staj_basvuru: ['TC-N04.317', 'TC-21.3'],
+
+  // --- Benzersiz indeksler (3; kısıt olmayan) ---
+  uq_kullanici_kullanici_adi: ['TC-N04.301', 'TC-N04.320'],
+  uq_kullanici_eposta: ['TC-N04.302'],
+  uq_basvuru_etkin: ['TC-20.1', 'TC-20.2'],
+
+  // --- CHECK kısıtları (26) ---
+  ck_kullanici_rol: ['TC-N04.401'],
+  ck_ogrenci_sinif: ['TC-N04.402'],
+  ck_ogrenci_hakkimda: ['TC-N04.403', 'TC-05.1'],
+  ck_seviye_id: ['TC-N04.404'],
+  ck_onay_duzeyi_id: ['TC-N04.405'],
+  ck_yetkinlik_talebi_durum: ['TC-N04.406'],
+  ck_yetkinlik_talebi_karar_alanlari: ['TC-N04.407'],
+  ck_yetkinlik_talebi_olusturulan: ['TC-N04.408', 'TC-16.1'],
+  ck_yetkinlik_talebi_ret_gerekcesi: ['TC-N04.409'],
+  ck_sektor_talebi_durum: ['TC-N04.410'],
+  ck_sektor_talebi_karar_alanlari: ['TC-N04.411'],
+  ck_sektor_talebi_olusturulan: ['TC-N04.412', 'TC-16.1'],
+  ck_sektor_talebi_ret_gerekcesi: ['TC-N04.413'],
+  ck_pozisyon_pozisyon_turu: ['TC-N04.414'],
+  ck_pozisyon_calisma_sekli: ['TC-N04.415'],
+  ck_pozisyon_yetkinlik_onem: ['TC-N04.416'],
+  ck_ogrenci_yetkinlik_koordinator_durum: ['TC-N04.417'],
+  ck_ogrenci_yetkinlik_firma_durum: ['TC-N04.418'],
+  ck_ogrenci_yetkinlik_koordinator_karar: ['TC-N04.419', 'TC-09.1', 'TC-11.1'],
+  ck_ogrenci_yetkinlik_firma_karar: ['TC-N04.420'],
+  ck_ogrenci_yetkinlik_koordinator_ret: ['TC-N04.421', 'TC-11.2'],
+  ck_ogrenci_yetkinlik_firma_ret: ['TC-N04.422', 'TC-13.3'],
+  ck_basvuru_durum: ['TC-N04.423'],
+  ck_basvuru_karar_tarihi: ['TC-N04.424'],
+  ck_staj_bitis_tarihi: ['TC-N04.425', 'TC-22.1'],
+  ck_staj_durum: ['TC-N04.426'],
+
+  // --- Trigger'lar (16; İK iş kuralları) ---
+  trg_koordinator_ik28_rol: ['TC-02.2'],
+  trg_ogrenci_ik28_rol: ['TC-02.1'],
+  trg_firma_ik28_rol: ['TC-02.3'],
+  trg_kullanici_ik28_rol_degisikligi: ['TC-02.4'],
+  trg_pozisyon_ik39_firma_sektor: ['TC-17.1'],
+  trg_firma_ik39_sektor_kaldirma: ['TC-17.2'],
+  trg_ogrenci_yetkinlik_ik04_seviye: ['TC-07.2', 'TC-07.3', 'TC-07.5', 'TC-07.6'],
+  trg_ogrenci_yetkinlik_ik06_silme: ['TC-08.2', 'TC-08.3'],
+  trg_ogrenci_yetkinlik_ik11_firma_karar: ['TC-13.2', 'TC-41.1', 'TC-N04.122'],
+  trg_basvuru_ik18_aktif_pozisyon: ['TC-18.2', 'TC-20.3'],
+  trg_staj_ik23_kabul_basvuru: ['TC-21.1'],
+  trg_basvuru_ik23_kabul_geri_alma: ['TC-21.4'],
+  trg_staj_ik51_basvuru_kapat: ['TC-22.2'],
+  trg_basvuru_ik51_kapanma: ['TC-22.4'],
+  trg_staj_ik52_sonlanmis: ['TC-22.3'],
+  trg_basvuru_ik22_kabul_staj: ['TC-21.2'],
+};

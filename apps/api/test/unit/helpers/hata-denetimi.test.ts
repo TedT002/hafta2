@@ -29,12 +29,32 @@ describe('expectTemizHataGovdesi', () => {
     }).toThrow();
   });
 
-  it('alanlar içinde "sifre" alan adı serbesttir; diğer yasaklı adlar değildir', () => {
+  it('hata.alanlar anahtarları alan adıdır: yasaklı adlar anahtar olarak serbesttir (sifre, sifre_hash, constraint ...)', () => {
     expect(yasakliAnahtarlar({ hata: { alanlar: { sifre: 'Parola kısa' } } })).toEqual([]);
-    expect(yasakliAnahtarlar({ hata: { alanlar: { constraint: 'x' } } })).toEqual([
-      'kok.hata.alanlar.constraint',
-    ]);
+    expect(
+      yasakliAnahtarlar({ hata: { alanlar: { sifre_hash: 'Bu alan kabul edilmez' } } }),
+    ).toEqual([]);
+    expect(yasakliAnahtarlar({ hata: { alanlar: { constraint: 'x', column: 'y' } } })).toEqual([]);
+  });
+
+  it('muafiyet yalnızca alanlar ANAHTARLARI içindir: zarfın geri kalanı ve alanlar değerlerindeki iç içe nesneler taranır', () => {
     expect(yasakliAnahtarlar({ sifre: 'x' })).toEqual(['kok.sifre']);
+    expect(yasakliAnahtarlar({ hata: { sifre_hash: 'x', alanlar: {} } })).toEqual([
+      'kok.hata.sifre_hash',
+    ]);
+    // Alan adı sözlüğünün DEĞERİ düz metin olmalıdır; iç içe nesne ile sızıntı taşınamaz.
+    expect(yasakliAnahtarlar({ hata: { alanlar: { ad: { stack: 'iz' } } } })).toEqual([
+      'kok.hata.alanlar.ad.stack',
+    ]);
+  });
+
+  it('alanlar değerinde yığın izi veya SQL metni varsa tam denetim yine başarısız olur', () => {
+    const govde = {
+      hata: { kod: 'X', mesaj: 'm', alanlar: { sifre_hash: 'duplicate key value violates' } },
+    };
+    expect(() => {
+      expectTemizHataGovdesi(govde);
+    }).toThrow();
   });
 });
 

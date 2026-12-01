@@ -12,7 +12,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "npm run typecheck && tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:butunluk": "vitest run test/butunluk",
+    "test:guvenlik": "vitest run test/guvenlik",
+    "test:kurulum": "vitest run test/kurulum",
+    "test:ci": "vitest run --reporter=default --reporter=junit --outputFile.junit=../../test-results/vitest-junit.xml"
   },
   "dependencies": {
     "bcrypt": "6.0.0",

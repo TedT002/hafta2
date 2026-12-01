@@ -2,6 +2,7 @@
 import pg from 'pg';
 import { loadTestConfig } from '../../src/config/env.js';
 import { createPool } from '../../src/db/pool.js';
+import { tanimlayici } from './tanimlayici.js';
 
 // Sabit sözlük tabloları (seviye, onay_duzeyi) şemayla birlikte gelir; temizlenmez (sözleşme 8.4).
 const KORUNAN_TABLOLAR = ['seviye', 'onay_duzeyi'];
@@ -22,7 +23,7 @@ export async function veriTabaniniTemizle(havuz: pg.Pool): Promise<void> {
     [KORUNAN_TABLOLAR],
   );
   if (sonuc.rows.length === 0) return;
-  const liste = sonuc.rows.map((satir) => `"${satir.tablo}"`).join(', ');
+  const liste = sonuc.rows.map((satir) => tanimlayici(satir.tablo)).join(', ');
   // CASCADE: tablolar arası FK bağımlılıkları tek ifadede çözülür.
   await havuz.query(`TRUNCATE ${liste} RESTART IDENTITY CASCADE`);
 }
