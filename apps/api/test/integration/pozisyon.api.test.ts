@@ -611,11 +611,11 @@ describe('GET /pozisyonlar/:id', () => {
     }
   });
 
-  it('POST /pozisyonlar → 405 ve Allow: GET; POST /pozisyonlar/:id → 405', async () => {
-    const ilk = await request(app).post(YOL).send({}).expect(405);
-    expect(ilk.headers.allow).toBe('GET');
+  it('PUT /pozisyonlar → 405 ve Allow: GET, POST; POST /pozisyonlar/:id → 405 (yazma uçları EKS-03)', async () => {
+    const ilk = await request(app).put(YOL).send({}).expect(405);
+    expect(ilk.headers.allow).toBe('GET, POST');
     expect(hataGovdesi(ilk).hata.kod).toBe('YONTEM_DESTEKLENMIYOR');
-    const ikinci = await request(app).delete(`${YOL}/1`).expect(405);
-    expect(ikinci.headers.allow).toBe('GET');
+    const ikinci = await request(app).post(`${YOL}/1`).send({}).expect(405);
+    expect(ikinci.headers.allow).toBe('GET, PATCH, DELETE');
   });
 });

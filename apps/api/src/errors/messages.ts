@@ -65,6 +65,15 @@ export const MESAJ = {
   pozisyon: {
     bulunamadi: 'Pozisyon bulunamadı',
     seviyeIcinYetkinlikGerekli: 'Seviye filtresi için önce bir yetkinlik seçilmelidir',
+    firmaBulunamadi: 'Seçilen firma bulunamadı',
+    firmaPasif: 'Hesabı pasif olan firma pozisyon açamaz',
+    baslikVar: 'Bu firmada aynı başlıkla bir pozisyon zaten var',
+    pasifDegistirilemez: 'Pasif pozisyon değiştirilemez',
+    beklentiBulunamadi: 'Pozisyon beklentisi bulunamadı',
+    beklentiVar: 'Bu yetkinlik pozisyona zaten eklenmiş',
+    yetkinlikBulunamadi: 'Seçilen yetkinlik bulunamadı',
+    seviyeBulunamadi: 'Seçilen seviye bulunamadı',
+    onayDuzeyiBulunamadi: 'Seçilen onay düzeyi bulunamadı',
   },
   ogrenci: {
     bulunamadi: 'Öğrenci bulunamadı',

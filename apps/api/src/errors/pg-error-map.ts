@@ -81,6 +81,8 @@ const BENZERSIZ_ALANLARI: Readonly<Record<string, { alan: string; mesaj: string 
   uq_kullanici_kullanici_adi: { alan: 'kullanici_adi', mesaj: MESAJ.firma.kullaniciAdiVar },
   uq_kullanici_eposta: { alan: 'eposta', mesaj: MESAJ.firma.epostaVar },
   uq_yetkinlik_ad: { alan: 'ad', mesaj: MESAJ.yetkinlik.zatenMevcut },
+  uq_pozisyon_firma_baslik: { alan: 'baslik', mesaj: MESAJ.pozisyon.baslikVar },
+  pk_pozisyon_yetkinlik: { alan: 'yetkinlik_id', mesaj: MESAJ.pozisyon.beklentiVar },
   uq_staj_basvuru: { alan: 'basvuru_id', mesaj: MESAJ.staj.basvuruZatenStajVar },
 };
 
@@ -96,6 +98,16 @@ const YETKINLIK_KULLANIM_KISITLARI = new Set([
 const YABANCI_ANAHTAR_ALANLARI: Readonly<Record<string, { alan: string; mesaj: string }>> = {
   fk_firma_sektor: { alan: 'sektor_id', mesaj: MESAJ.firma.sektorBulunamadi },
   fk_yetkinlik_kategori: { alan: 'kategori_id', mesaj: MESAJ.yetkinlik.kategoriBulunamadi },
+  fk_pozisyon_firma: { alan: 'firma_id', mesaj: MESAJ.pozisyon.firmaBulunamadi },
+  fk_pozisyon_yetkinlik_yetkinlik: {
+    alan: 'yetkinlik_id',
+    mesaj: MESAJ.pozisyon.yetkinlikBulunamadi,
+  },
+  fk_pozisyon_yetkinlik_seviye: { alan: 'min_seviye_id', mesaj: MESAJ.pozisyon.seviyeBulunamadi },
+  fk_pozisyon_yetkinlik_onay_duzeyi: {
+    alan: 'min_onay_duzeyi_id',
+    mesaj: MESAJ.pozisyon.onayDuzeyiBulunamadi,
+  },
   fk_staj_basvuru: { alan: 'basvuru_id', mesaj: MESAJ.staj.basvuruBulunamadi },
 };
 

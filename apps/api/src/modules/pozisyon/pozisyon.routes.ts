@@ -1,13 +1,30 @@
 import { Router, type Request, type Response } from 'express';
 import { authorize } from '../../middleware/authorize.js';
 import { yontemDesteklenmez } from '../../middleware/not-found.js';
-import { sorguAl, validateIdParam, validateQuery } from '../../middleware/validate.js';
+import {
+  sorguAl,
+  validateBody,
+  validateIdParam,
+  validateQuery,
+} from '../../middleware/validate.js';
 import { MESAJ } from '../../errors/messages.js';
 import type { PozisyonServisi } from './pozisyon.service.js';
-import { pozisyonAramaSorgusu, type PozisyonAramaSorgusu } from './pozisyon.schemas.js';
+import {
+  beklentiEkleSemasi,
+  beklentiGuncellemeSemasi,
+  pozisyonAramaSorgusu,
+  pozisyonGuncellemeSemasi,
+  pozisyonOlusturSemasi,
+  type BeklentiEkleGovde,
+  type BeklentiGuncellemeGovde,
+  type PozisyonAramaSorgusu,
+  type PozisyonGuncellemeGovde,
+  type PozisyonOlusturGovde,
+} from './pozisyon.schemas.js';
 
-// /api/v1/pozisyonlar altına bağlanır. Yalnızca okuma (sözleşme 3).
-// Yetkilendirme (#22'de ele alınacak): şimdilik yalnızca kural adı loglanır.
+// /api/v1/pozisyonlar altına bağlanır. Okuma uçları P2-11, yazma uçları EKS-03/04
+// (docs/api/pozisyon-yonetimi-api.md). Yetkilendirme (#22'de ele alınacak): şimdilik yalnızca
+// kural adı loglanır. Yazma uçlarında sahiplik/rol denetimi #22'de (AC-15.5).
 export function createPozisyonRouter(servis: PozisyonServisi): Router {
   const router = Router();
 
@@ -20,7 +37,20 @@ export function createPozisyonRouter(servis: PozisyonServisi): Router {
     },
   );
 
-  router.all('/', yontemDesteklenmez(['GET']));
+  router.post(
+    '/',
+    authorize('FIRMA_SAHIBI'),
+    validateBody(pozisyonOlusturSemasi),
+    async (istek: Request<unknown, unknown, PozisyonOlusturGovde>, yanit: Response) => {
+      const pozisyon = await servis.olustur(istek.body);
+      yanit
+        .status(201)
+        .location(`${istek.baseUrl}/${String(pozisyon.pozisyon_id)}`)
+        .json(pozisyon);
+    },
+  );
+
+  router.all('/', yontemDesteklenmez(['GET', 'POST']));
 
   // Neden /:id'den ÖNCE? Aksi halde "sehirler" bir kimlik sanılır ve 400 döner.
   router.get('/sehirler', authorize('OTURUM_GEREKLI'), async (_istek, yanit: Response) => {
@@ -38,7 +68,77 @@ export function createPozisyonRouter(servis: PozisyonServisi): Router {
     },
   );
 
-  router.all('/:id', yontemDesteklenmez(['GET']));
+  router.patch(
+    '/:id',
+    authorize('FIRMA_SAHIBI'),
+    validateIdParam('id', 'INTEGER', MESAJ.pozisyon.bulunamadi),
+    validateBody(pozisyonGuncellemeSemasi),
+    async (istek: Request<{ id: string }, unknown, PozisyonGuncellemeGovde>, yanit: Response) => {
+      yanit.status(200).json(await servis.guncelle(Number(istek.params.id), istek.body));
+    },
+  );
+
+  // "Silme" pasifleştirmedir (firma ucuyla aynı desen); pozisyon ve başvuru geçmişi korunur.
+  router.delete(
+    '/:id',
+    authorize('FIRMA_SAHIBI'),
+    validateIdParam('id', 'INTEGER', MESAJ.pozisyon.bulunamadi),
+    async (istek: Request<{ id: string }>, yanit: Response) => {
+      yanit.status(200).json(await servis.pasiflestir(Number(istek.params.id)));
+    },
+  );
+
+  router.all('/:id', yontemDesteklenmez(['GET', 'PATCH', 'DELETE']));
+
+  router.post(
+    '/:id/yetkinlikler',
+    authorize('FIRMA_SAHIBI'),
+    validateIdParam('id', 'INTEGER', MESAJ.pozisyon.bulunamadi),
+    validateBody(beklentiEkleSemasi),
+    async (istek: Request<{ id: string }, unknown, BeklentiEkleGovde>, yanit: Response) => {
+      const beklenti = await servis.beklentiEkle(Number(istek.params.id), istek.body);
+      yanit
+        .status(201)
+        .location(
+          `${istek.baseUrl}/${istek.params.id}/yetkinlikler/${String(beklenti.yetkinlik_id)}`,
+        )
+        .json(beklenti);
+    },
+  );
+
+  router.all('/:id/yetkinlikler', yontemDesteklenmez(['POST']));
+
+  router.patch(
+    '/:id/yetkinlikler/:yetkinlikId',
+    authorize('FIRMA_SAHIBI'),
+    validateIdParam('id', 'INTEGER', MESAJ.pozisyon.bulunamadi),
+    validateIdParam('yetkinlikId', 'SMALLINT', MESAJ.pozisyon.beklentiBulunamadi),
+    validateBody(beklentiGuncellemeSemasi),
+    async (
+      istek: Request<{ id: string; yetkinlikId: string }, unknown, BeklentiGuncellemeGovde>,
+      yanit: Response,
+    ) => {
+      const beklenti = await servis.beklentiGuncelle(
+        Number(istek.params.id),
+        Number(istek.params.yetkinlikId),
+        istek.body,
+      );
+      yanit.status(200).json(beklenti);
+    },
+  );
+
+  router.delete(
+    '/:id/yetkinlikler/:yetkinlikId',
+    authorize('FIRMA_SAHIBI'),
+    validateIdParam('id', 'INTEGER', MESAJ.pozisyon.bulunamadi),
+    validateIdParam('yetkinlikId', 'SMALLINT', MESAJ.pozisyon.beklentiBulunamadi),
+    async (istek: Request<{ id: string; yetkinlikId: string }>, yanit: Response) => {
+      await servis.beklentiSil(Number(istek.params.id), Number(istek.params.yetkinlikId));
+      yanit.status(204).end();
+    },
+  );
+
+  router.all('/:id/yetkinlikler/:yetkinlikId', yontemDesteklenmez(['PATCH', 'DELETE']));
 
   return router;
 }

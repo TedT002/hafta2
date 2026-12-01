@@ -19,7 +19,13 @@ import {
   stajListeSorgusu,
   stajOlusturSemasi,
 } from '../../../src/modules/staj/staj.schemas.js';
-import { pozisyonAramaSorgusu } from '../../../src/modules/pozisyon/pozisyon.schemas.js';
+import {
+  beklentiEkleSemasi,
+  beklentiGuncellemeSemasi,
+  pozisyonAramaSorgusu,
+  pozisyonGuncellemeSemasi,
+  pozisyonOlusturSemasi,
+} from '../../../src/modules/pozisyon/pozisyon.schemas.js';
 import { ogrenciFiltreSorgusu } from '../../../src/modules/ogrenci/ogrenci.schemas.js';
 import { zodHatasiniAlanlaraCevir } from '../../../src/middleware/validate.js';
 import { MESAJ, enAzKarakter, enFazlaKarakter } from '../../../src/errors/messages.js';
@@ -787,5 +793,83 @@ describe('görünen metinlerde kontrol (Cc) ve biçim (Cf) karakterleri', () => 
     expect(hatalar(yetkinlikGuncellemeSemasi, { aciklama: 'A\u202eB' })).toEqual({
       aciklama: MESAJ.alan.gecersizKarakter,
     });
+  });
+});
+
+describe('pozisyon yazma şemaları (pozisyon-yonetimi-api.md)', () => {
+  const GECERLI_POZISYON = {
+    firma_id: 1,
+    baslik: 'Backend Stajyeri',
+    pozisyon_turu: 'staj',
+    calisma_sekli: 'hibrit',
+  };
+
+  it('pozisyonOlusturSemasi: zorunlu alanlarla geçerli; eksikler "zorunlu" döner', () => {
+    expect(gecerliMi(pozisyonOlusturSemasi, GECERLI_POZISYON)).toBe(true);
+    expect(hatalar(pozisyonOlusturSemasi, {})).toEqual({
+      firma_id: MESAJ.alan.zorunlu,
+      baslik: MESAJ.alan.zorunlu,
+      pozisyon_turu: MESAJ.alan.zorunlu,
+      calisma_sekli: MESAJ.alan.zorunlu,
+    });
+  });
+
+  it('pozisyonOlusturSemasi: başlık 150 kabul / 151 red; sehir 50/51; enum ve bilinmeyen alan', () => {
+    expect(gecerliMi(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, baslik: 'a'.repeat(150) })).toBe(
+      true,
+    );
+    expect(
+      hatalar(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, baslik: 'a'.repeat(151) }),
+    ).toEqual({ baslik: enFazlaKarakter(150) });
+    expect(gecerliMi(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, sehir: 'a'.repeat(50) })).toBe(
+      true,
+    );
+    expect(hatalar(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, sehir: 'a'.repeat(51) })).toEqual({
+      sehir: enFazlaKarakter(50),
+    });
+    expect(hatalar(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, calisma_sekli: 'x' })).toEqual({
+      calisma_sekli: MESAJ.alan.gecersizDeger,
+    });
+    expect(
+      Object.keys(hatalar(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, aktif_mi: true })),
+    ).toEqual(['aktif_mi']);
+    expect(hatalar(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, firma_id: 0 })).toHaveProperty(
+      'firma_id',
+    );
+  });
+
+  it('pozisyonGuncellemeSemasi: boş gövde ve firma_id/aktif_mi reddedilir; null temizleme kabul', () => {
+    expect(hatalar(pozisyonGuncellemeSemasi, {})).toEqual({ _genel: MESAJ.alan.enAzBirAlan });
+    expect(gecerliMi(pozisyonGuncellemeSemasi, { sehir: null, aciklama: null })).toBe(true);
+    expect(gecerliMi(pozisyonGuncellemeSemasi, { aktif_mi: true })).toBe(false);
+    expect(gecerliMi(pozisyonGuncellemeSemasi, { firma_id: 2 })).toBe(false);
+    expect(gecerliMi(pozisyonGuncellemeSemasi, { baslik: null })).toBe(false);
+  });
+
+  it('beklentiEkleSemasi: varsayılanlar Beyan (1) ve zorunlu; kimlik sınırları', () => {
+    const sonuc = beklentiEkleSemasi.parse({ yetkinlik_id: 1, min_seviye_id: 2 });
+    expect(sonuc).toEqual({
+      yetkinlik_id: 1,
+      min_seviye_id: 2,
+      min_onay_duzeyi_id: 1,
+      onem: 'zorunlu',
+    });
+    expect(gecerliMi(beklentiEkleSemasi, { yetkinlik_id: 32767, min_seviye_id: 1 })).toBe(true);
+    expect(hatalar(beklentiEkleSemasi, { yetkinlik_id: 32768, min_seviye_id: 1 })).toHaveProperty(
+      'yetkinlik_id',
+    );
+    expect(hatalar(beklentiEkleSemasi, { yetkinlik_id: 1.5, min_seviye_id: '2' })).toEqual({
+      yetkinlik_id: MESAJ.alan.tamSayi,
+      min_seviye_id: MESAJ.alan.tamSayi,
+    });
+    expect(hatalar(beklentiEkleSemasi, { yetkinlik_id: 1, min_seviye_id: 1, onem: 'x' })).toEqual({
+      onem: MESAJ.alan.gecersizDeger,
+    });
+  });
+
+  it('beklentiGuncellemeSemasi: en az bir alan; yetkinlik_id değiştirilemez', () => {
+    expect(hatalar(beklentiGuncellemeSemasi, {})).toEqual({ _genel: MESAJ.alan.enAzBirAlan });
+    expect(gecerliMi(beklentiGuncellemeSemasi, { onem: 'tercih' })).toBe(true);
+    expect(gecerliMi(beklentiGuncellemeSemasi, { yetkinlik_id: 3 })).toBe(false);
   });
 });
