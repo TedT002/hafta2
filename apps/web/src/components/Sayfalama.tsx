@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import type { SayfaBilgisi } from '../api/types';
+import { sayfaAraligi } from '../utils/sayfalama';
 
 export interface SayfalamaProps {
   sayfalama: SayfaBilgisi;
@@ -16,8 +17,7 @@ export function Sayfalama({
     return null;
   }
 
-  const baslangic = sayfalama.offset + 1;
-  const bitis = Math.min(sayfalama.offset + sayfalama.limit, sayfalama.toplam);
+  const { baslangic, bitis } = sayfaAraligi(sayfalama);
   const oncekiVar = sayfalama.offset > 0;
   const sonrakiVar = sayfalama.offset + sayfalama.limit < sayfalama.toplam;
 

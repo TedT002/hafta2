@@ -20,3 +20,14 @@ export function AktiflikRozeti({ aktifMi }: { aktifMi: boolean }): ReactElement 
     </span>
   );
 }
+
+/** "Orta · Koordinatör onaylı": renk değil metin anlam taşır. */
+export function SeviyeOnayRozeti({
+  seviye,
+  onayDuzeyi,
+}: {
+  seviye: string;
+  onayDuzeyi: string;
+}): ReactElement {
+  return <span className="rozet rozet-bilgi">{`${seviye} · ${onayDuzeyi}`}</span>;
+}

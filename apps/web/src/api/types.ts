@@ -154,3 +154,106 @@ export interface StajGuncellemeGovde {
   bitis_tarihi?: string | null;
   durum?: StajDurum;
 }
+
+// ---------------------------------------------------------------------------
+// P2-11: Pozisyon araması ve öğrenci filtreleme (docs/api/sorgu-ve-rapor-api.md Bölüm 3, 4)
+// ---------------------------------------------------------------------------
+
+export type CalismaSekli = 'yerinde' | 'uzaktan' | 'hibrit';
+export type PozisyonTuru = 'staj' | 'giris_seviyesi';
+export type BeklentiOnemi = 'zorunlu' | 'tercih';
+
+export interface SektorOzet {
+  sektor_id: number;
+  ad: string;
+}
+
+export interface OgrenciOzet {
+  ogrenci_id: number;
+  ogrenci_no: string;
+  ad: string;
+  soyad: string;
+  bolum: string;
+  sinif: number;
+}
+
+/** Sunucuya gönderilen pozisyon filtreleri; tanımsız alan istekte yer almaz. */
+export interface PozisyonFiltresi {
+  sektor_id?: number;
+  firma_id?: number;
+  yetkinlik_id?: number;
+  seviye_id?: number;
+  calisma_sekli?: CalismaSekli;
+  pozisyon_turu?: PozisyonTuru;
+  sehir?: string;
+  ara?: string;
+}
+
+export interface SayfaParametreleri {
+  limit?: number;
+  offset?: number;
+}
+
+export interface PozisyonOzetDTO {
+  pozisyon_id: number;
+  baslik: string;
+  pozisyon_turu: PozisyonTuru;
+  calisma_sekli: CalismaSekli;
+  sehir: string | null;
+  olusturma_tarihi: string;
+  firma: { firma_id: number; ad: string };
+  sektor: SektorOzet;
+  yetkinlikler: { yetkinlik_id: number; ad: string; onem: BeklentiOnemi }[];
+}
+
+export interface PozisyonBeklentisiDTO {
+  yetkinlik_id: number;
+  yetkinlik: string;
+  kategori: string;
+  min_seviye_id: number;
+  min_seviye: string;
+  min_onay_duzeyi_id: number;
+  min_onay_duzeyi: string;
+  onem: BeklentiOnemi;
+}
+
+export interface PozisyonDetayDTO {
+  pozisyon_id: number;
+  baslik: string;
+  aciklama: string | null;
+  pozisyon_turu: PozisyonTuru;
+  calisma_sekli: CalismaSekli;
+  sehir: string | null;
+  olusturma_tarihi: string;
+  firma: {
+    firma_id: number;
+    ad: string;
+    sehir: string | null;
+    web_sitesi: string | null;
+    aciklama: string | null;
+  };
+  sektor: SektorOzet;
+  beklentiler: PozisyonBeklentisiDTO[];
+}
+
+export interface OgrenciFiltresi {
+  koordinator_id?: number;
+  yetkinlik_id?: number;
+  min_seviye_id?: number;
+  min_onay_duzeyi_id?: number;
+  ara?: string;
+}
+
+export interface EslesenKayitDTO {
+  yetkinlik_id: number;
+  yetkinlik: string;
+  seviye_id: number;
+  seviye: string;
+  onay_duzeyi_id: number;
+  onay_duzeyi: string;
+}
+
+export interface OgrenciListeDTO extends OgrenciOzet {
+  koordinator: { koordinator_id: number; ad: string; soyad: string };
+  eslesen_kayit: EslesenKayitDTO | null;
+}
