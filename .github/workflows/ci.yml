@@ -39,6 +39,9 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npx tsc -p apps/api/tsconfig.json --noEmit
+      # Web paketi: tip denetimi + üretim derlemesi (build betiği tsc --noEmit içerir) ve birim testleri.
+      - run: npm run build:web
+      - run: npm run test:web
 
   test:
     name: Test (PostgreSQL 16)
