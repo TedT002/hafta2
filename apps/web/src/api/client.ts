@@ -5,6 +5,12 @@ import type {
   FirmaKayitGovde,
   FirmaPasiflestirSonucu,
   KategoriDTO,
+  OgrenciFiltresi,
+  OgrenciListeDTO,
+  PozisyonDetayDTO,
+  PozisyonFiltresi,
+  PozisyonOzetDTO,
+  SayfaParametreleri,
   SaglikYaniti,
   SayfaliYanit,
   SektorDTO,
@@ -250,4 +256,52 @@ export function stajOlustur(govde: StajOlusturGovde): Promise<StajDTO> {
 
 export function stajGuncelle(stajId: number, govde: StajGuncellemeGovde): Promise<StajDTO> {
   return istekYap<StajDTO>(`/stajlar/${String(stajId)}`, { method: 'PATCH', body: govde });
+}
+
+// ---------------------------------------------------------------------------
+// P2-11: pozisyon araması ve öğrenci filtreleme
+// ---------------------------------------------------------------------------
+
+export function pozisyonlariAra(
+  filtre: PozisyonFiltresi & SayfaParametreleri,
+  signal?: AbortSignal,
+): Promise<SayfaliYanit<PozisyonOzetDTO>> {
+  // Alanlar tek tek yazılır: filtre nesnesine sonradan eklenen yabancı anahtarlar istekte yer almaz.
+  const sorgu = sorguDizgisiOlustur({
+    limit: filtre.limit,
+    offset: filtre.offset,
+    sektor_id: filtre.sektor_id,
+    firma_id: filtre.firma_id,
+    yetkinlik_id: filtre.yetkinlik_id,
+    seviye_id: filtre.seviye_id,
+    calisma_sekli: filtre.calisma_sekli,
+    pozisyon_turu: filtre.pozisyon_turu,
+    sehir: filtre.sehir,
+    ara: filtre.ara,
+  });
+  return istekYap<SayfaliYanit<PozisyonOzetDTO>>(`/pozisyonlar${sorgu}`, { signal });
+}
+
+export function pozisyonSehirleriniGetir(signal?: AbortSignal): Promise<string[]> {
+  return istekYap<SozlukYaniti<string>>('/pozisyonlar/sehirler', { signal }).then((y) => y.veri);
+}
+
+export function pozisyonGetir(pozisyonId: number, signal?: AbortSignal): Promise<PozisyonDetayDTO> {
+  return istekYap<PozisyonDetayDTO>(`/pozisyonlar/${String(pozisyonId)}`, { signal });
+}
+
+export function ogrencileriFiltrele(
+  filtre: OgrenciFiltresi & SayfaParametreleri,
+  signal?: AbortSignal,
+): Promise<SayfaliYanit<OgrenciListeDTO>> {
+  const sorgu = sorguDizgisiOlustur({
+    limit: filtre.limit,
+    offset: filtre.offset,
+    koordinator_id: filtre.koordinator_id,
+    yetkinlik_id: filtre.yetkinlik_id,
+    min_seviye_id: filtre.min_seviye_id,
+    min_onay_duzeyi_id: filtre.min_onay_duzeyi_id,
+    ara: filtre.ara,
+  });
+  return istekYap<SayfaliYanit<OgrenciListeDTO>>(`/ogrenciler${sorgu}`, { signal });
 }

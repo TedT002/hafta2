@@ -233,3 +233,44 @@ describe('hata yanıtları gizliliği (AK-15, NFR-08)', () => {
     expect(hataGovdesi(yanit).hata.kod).toBe('GECERSIZ_ISTEK');
   });
 });
+
+describe('Host başlığı izin listesi (DNS rebinding savunması)', () => {
+  const SAGLIK = '/api/v1/saglik';
+
+  it('supertest varsayılan Host başlığı (127.0.0.1:<port>) kabul edilir', async () => {
+    const yanit = await request(app).get('/api/v1/sektorler');
+    expect(yanit.status).toBe(200);
+  });
+
+  it.each(['127.0.0.1:3000', 'localhost', 'localhost:5173', '[::1]:3000', 'LOCALHOST:3000'])(
+    'Host: %s kabul edilir',
+    async (host) => {
+      const yanit = await request(app).get('/api/v1/sektorler').set('Host', host);
+      expect(yanit.status).toBe(200);
+    },
+  );
+
+  it.each([
+    'evil.example',
+    'evil.example:3000',
+    'localhost.evil.example',
+    '127.0.0.1.evil.example',
+    'localhost@evil.example',
+    '127.0.0.1:abc',
+    '0.0.0.0:3000',
+  ])('Host: %s → 400 GECERSIZ_ISTEK', async (host) => {
+    const yanit = await request(app).get('/api/v1/sektorler').set('Host', host);
+
+    expect(yanit.status).toBe(400);
+    expectTemizHataYaniti(yanit);
+    expect(hataGovdesi(yanit).hata.kod).toBe('GECERSIZ_ISTEK');
+    expect(hataGovdesi(yanit).hata.mesaj).toBe(MESAJ.genel.gecersizHost);
+    // İstek kimliği başlığı reddedilen istekte de bulunur (middleware requestId'den sonra).
+    expect(yanit.headers['x-request-id']).toBeTruthy();
+  });
+
+  it('sağlık ucu da korunur', async () => {
+    const yanit = await request(app).get(SAGLIK).set('Host', 'evil.example');
+    expect(yanit.status).toBe(400);
+  });
+});

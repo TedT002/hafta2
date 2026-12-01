@@ -115,9 +115,18 @@ export async function koordinatorEkle(db: Queryable): Promise<number> {
 
 export async function ogrenciEkle(
   db: Queryable,
-  parametre: { koordinatorId: number; ogrenciNo?: string; ad?: string; soyad?: string },
+  parametre: {
+    koordinatorId: number;
+    ogrenciNo?: string;
+    ad?: string;
+    soyad?: string;
+    aktif?: boolean;
+  },
 ): Promise<number> {
   const kullaniciId = await kullaniciEkle(db, 'ogrenci');
+  if (parametre.aktif === false) {
+    await query(db, 'UPDATE kullanici SET aktif_mi = FALSE WHERE kullanici_id = $1', [kullaniciId]);
+  }
   const n = siradaki();
   const satir = await tekSatir<{ ogrenci_id: number }>(
     db,
@@ -137,17 +146,34 @@ export async function ogrenciEkle(
 
 export async function pozisyonEkle(
   db: Queryable,
-  parametre: { firmaId: number; baslik?: string; aktif?: boolean },
+  parametre: {
+    firmaId: number;
+    baslik?: string;
+    aktif?: boolean;
+    pozisyonTuru?: 'staj' | 'giris_seviyesi';
+    calismaSekli?: 'yerinde' | 'uzaktan' | 'hibrit';
+    // undefined: 'Ankara'; null: şehirsiz (uzaktan ilan).
+    sehir?: string | null;
+    aciklama?: string | null;
+    // Sıralama testleri için ISO 8601 zaman damgası; verilmezse now().
+    olusturmaTarihi?: string;
+  },
 ): Promise<number> {
   const satir = await tekSatir<{ pozisyon_id: number }>(
     db,
-    `INSERT INTO pozisyon (firma_id, baslik, pozisyon_turu, calisma_sekli, sehir, aktif_mi)
-     VALUES ($1, $2, 'staj', 'hibrit', 'Ankara', $3)
+    `INSERT INTO pozisyon
+       (firma_id, baslik, aciklama, pozisyon_turu, calisma_sekli, sehir, aktif_mi, olusturma_tarihi)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, now()))
      RETURNING pozisyon_id`,
     [
       parametre.firmaId,
       parametre.baslik ?? `Pozisyon ${ikiHane(siradaki())}`,
+      parametre.aciklama ?? null,
+      parametre.pozisyonTuru ?? 'staj',
+      parametre.calismaSekli ?? 'hibrit',
+      parametre.sehir === undefined ? 'Ankara' : parametre.sehir,
       parametre.aktif ?? true,
+      parametre.olusturmaTarihi ?? null,
     ],
   );
   return satir.pozisyon_id;
@@ -239,25 +265,65 @@ export async function stajliBasvuruEkle(
 
 export async function pozisyonYetkinlikEkle(
   db: Queryable,
-  parametre: { pozisyonId: number; yetkinlikId: number; minSeviyeId?: number },
+  parametre: {
+    pozisyonId: number;
+    yetkinlikId: number;
+    minSeviyeId?: number;
+    minOnayDuzeyiId?: number;
+    onem?: 'zorunlu' | 'tercih';
+  },
 ): Promise<void> {
   await query(
     db,
-    `INSERT INTO pozisyon_yetkinlik (pozisyon_id, yetkinlik_id, min_seviye_id)
-     VALUES ($1, $2, $3)`,
-    [parametre.pozisyonId, parametre.yetkinlikId, parametre.minSeviyeId ?? 1],
+    `INSERT INTO pozisyon_yetkinlik (pozisyon_id, yetkinlik_id, min_seviye_id, min_onay_duzeyi_id, onem)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [
+      parametre.pozisyonId,
+      parametre.yetkinlikId,
+      parametre.minSeviyeId ?? 1,
+      parametre.minOnayDuzeyiId ?? 1,
+      parametre.onem ?? 'zorunlu',
+    ],
   );
 }
 
+// Onay durumları şema CHECK kısıtlarıyla uyumludur (İK-13/İK-14): karar varsa tarih dolu,
+// ret ise gerekçe zorunlu. firmaDurum verilirse onaylayan firma ZORUNLUDUR ve İK-11 gereği
+// o firmada devam eden/tamamlanan staj bulunmalıdır (çağıran önce stajliBasvuruEkle ile kurar).
 export async function ogrenciYetkinlikEkle(
   db: Queryable,
-  parametre: { ogrenciId: number; yetkinlikId: number; seviyeId?: number },
+  parametre: {
+    ogrenciId: number;
+    yetkinlikId: number;
+    seviyeId?: number;
+    koordinatorDurum?: 'beyan' | 'bekliyor' | 'onaylandi' | 'reddedildi';
+    firmaDurum?: 'yok' | 'onaylandi' | 'reddedildi';
+    onaylayanFirmaId?: number;
+  },
 ): Promise<void> {
+  const koordinatorDurum = parametre.koordinatorDurum ?? 'beyan';
+  const firmaDurum = parametre.firmaDurum ?? 'yok';
+  const koordinatorKararli = koordinatorDurum === 'onaylandi' || koordinatorDurum === 'reddedildi';
   await query(
     db,
-    `INSERT INTO ogrenci_yetkinlik (ogrenci_id, yetkinlik_id, seviye_id)
-     VALUES ($1, $2, $3)`,
-    [parametre.ogrenciId, parametre.yetkinlikId, parametre.seviyeId ?? 1],
+    `INSERT INTO ogrenci_yetkinlik
+       (ogrenci_id, yetkinlik_id, seviye_id,
+        koordinator_durum, koordinator_karar_tarihi, koordinator_aciklama,
+        firma_durum, onaylayan_firma_id, firma_karar_tarihi, firma_aciklama)
+     VALUES ($1, $2, $3,
+             $4::varchar, CASE WHEN $5::boolean THEN now() END,
+             CASE WHEN $4::varchar = 'reddedildi' THEN 'Test ret gerekçesi' END,
+             $6::varchar, $7::int, CASE WHEN $6::varchar <> 'yok' THEN now() END,
+             CASE WHEN $6::varchar = 'reddedildi' THEN 'Test ret gerekçesi' END)`,
+    [
+      parametre.ogrenciId,
+      parametre.yetkinlikId,
+      parametre.seviyeId ?? 1,
+      koordinatorDurum,
+      koordinatorKararli,
+      firmaDurum,
+      firmaDurum === 'yok' ? null : (parametre.onaylayanFirmaId ?? null),
+    ],
   );
 }
 

@@ -1,20 +1,44 @@
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { FirmalarSayfasi } from './pages/FirmalarSayfasi';
 import { OgrenciAkisiSayfasi } from './pages/OgrenciAkisiSayfasi';
+import { OgrenciFiltreSayfasi } from './pages/OgrenciFiltreSayfasi';
+import { PozisyonAramaSayfasi } from './pages/PozisyonAramaSayfasi';
 import { StajlarSayfasi } from './pages/StajlarSayfasi';
 import { YetkinliklerSayfasi } from './pages/YetkinliklerSayfasi';
-
-type Sekme = 'akis' | 'yetkinlikler' | 'firmalar' | 'stajlar';
+import { sekmeOku, sekmeSorgusu, type Sekme } from './utils/urlDurumu';
 
 const SEKMELER: readonly { kimlik: Sekme; baslik: string }[] = [
   { kimlik: 'akis', baslik: 'Öğrenci Akışı' },
   { kimlik: 'yetkinlikler', baslik: 'Yetkinlikler' },
   { kimlik: 'firmalar', baslik: 'Firmalar' },
   { kimlik: 'stajlar', baslik: 'Stajlar' },
+  { kimlik: 'pozisyonlar', baslik: 'Pozisyonlar' },
+  { kimlik: 'ogrenci-filtre', baslik: 'Öğrenci Filtresi' },
 ];
 
 export function App(): ReactElement {
-  const [aktifSekme, setAktifSekme] = useState<Sekme>('akis');
+  // Aktif sekmenin kaynağı URL'dir (`?sekme=`); state yalnızca çizimi tetikler.
+  const [aktifSekme, setAktifSekme] = useState<Sekme>(() => sekmeOku(window.location.search));
+  // Geri/ileri tuşunda sayfaların URL'den filtreleri yeniden okuması için sayfa anahtarını değiştirir.
+  const [urlSurumu, setUrlSurumu] = useState<number>(0);
+
+  useEffect(() => {
+    function geriIleri(): void {
+      setAktifSekme(sekmeOku(window.location.search));
+      setUrlSurumu((n) => n + 1);
+    }
+    window.addEventListener('popstate', geriIleri);
+    return () => {
+      window.removeEventListener('popstate', geriIleri);
+    };
+  }, []);
+
+  function sekmeDegistir(sekme: Sekme): void {
+    if (sekme === aktifSekme) return;
+    // pushState: sekme geçişi geçmişe girer. Eski sekmenin filtre parametreleri taşınmaz.
+    window.history.pushState(null, '', `${window.location.pathname}${sekmeSorgusu(sekme)}`);
+    setAktifSekme(sekme);
+  }
 
   return (
     <div className="uygulama-kabuk">
@@ -34,7 +58,7 @@ export function App(): ReactElement {
                   aria-current={aktif ? 'page' : undefined}
                   className={`sekme-buton ${aktif ? 'sekme-aktif' : ''}`}
                   onClick={() => {
-                    setAktifSekme(sekme.kimlik);
+                    sekmeDegistir(sekme.kimlik);
                   }}
                 >
                   {sekme.baslik}
@@ -45,11 +69,13 @@ export function App(): ReactElement {
         </div>
       </header>
 
-      <main className="icerik-siniri ana-alan">
+      <main className="icerik-siniri ana-alan" key={`${aktifSekme}-${String(urlSurumu)}`}>
         {aktifSekme === 'akis' && <OgrenciAkisiSayfasi />}
         {aktifSekme === 'yetkinlikler' && <YetkinliklerSayfasi />}
         {aktifSekme === 'firmalar' && <FirmalarSayfasi />}
         {aktifSekme === 'stajlar' && <StajlarSayfasi />}
+        {aktifSekme === 'pozisyonlar' && <PozisyonAramaSayfasi />}
+        {aktifSekme === 'ogrenci-filtre' && <OgrenciFiltreSayfasi />}
       </main>
     </div>
   );

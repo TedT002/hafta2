@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VARSAYILAN_IZINLI_HOSTLAR } from '../middleware/host-izin-listesi.js';
 import {
   EN_AZ_KILIT_ZAMAN_ASIMI_MS,
   EN_FAZLA_KILIT_ZAMAN_ASIMI_MS,
@@ -20,6 +21,7 @@ export interface UygulamaAyarlari {
   bcryptRounds: number;
   logLevel: LogSeviyesi;
   lockTimeoutMs: number;
+  izinliHostlar: string[];
 }
 
 export interface TestAyarlari {
@@ -83,6 +85,20 @@ const corsOriginSemasi = z
     error: 'CORS_ORIGIN tam origin listesi olmalıdır',
   });
 
+// IZINLI_HOSTLAR: virgülle ayrılmış, port'suz host adları (Host başlığı izin listesi, DNS rebinding).
+const hostAdiSemasi = /^(\[[0-9a-f:]+\]|[a-z0-9.-]+)$/;
+const izinliHostSemasi = z
+  .string()
+  .transform((metin) =>
+    metin
+      .split(',')
+      .map((parca) => parca.trim().toLowerCase())
+      .filter((parca) => parca.length > 0),
+  )
+  .refine((liste) => liste.length > 0 && liste.every((h) => hostAdiSemasi.test(h)), {
+    error: 'IZINLI_HOSTLAR port içermeyen host adı listesi olmalıdır',
+  });
+
 const uygulamaSemasi = z.object({
   DATABASE_URL: postgresUrlSemasi,
   PORT: tamSayiDizgisi(1, 65535).optional(),
@@ -93,6 +109,7 @@ const uygulamaSemasi = z.object({
   CORS_ORIGIN: corsOriginSemasi.optional(),
   BCRYPT_ROUNDS: tamSayiDizgisi(10, 14).optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+  IZINLI_HOSTLAR: izinliHostSemasi.optional(),
   // Satır kilidi bekleme sınırı (ms). Alt sınır: çok kısa değer sağlıklı işlemleri de düşürür.
   // Üst sınır statement_timeout'tan küçüktür (bkz. zaman-asimlari.ts).
   LOCK_TIMEOUT_MS: tamSayiDizgisi(
@@ -126,6 +143,7 @@ export function loadConfig(ortam: Ortam = process.env): UygulamaAyarlari {
     corsOrigins: veri.CORS_ORIGIN ?? [],
     bcryptRounds: veri.BCRYPT_ROUNDS ?? 12,
     logLevel: veri.LOG_LEVEL ?? 'info',
+    izinliHostlar: veri.IZINLI_HOSTLAR ?? [...VARSAYILAN_IZINLI_HOSTLAR],
     lockTimeoutMs: veri.LOCK_TIMEOUT_MS ?? VARSAYILAN_KILIT_ZAMAN_ASIMI_MS,
   };
 }

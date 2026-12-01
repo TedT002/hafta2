@@ -799,6 +799,7 @@ Trigger'lar `RAISE EXCEPTION` ile `check_violation` (23514) üretir ancak `const
 - CORS: yalnızca `CORS_ORIGIN` içindeki tam origin'ler. Eşleşmeyen origin için CORS başlığı üretilmez. Kimlik bilgisi (`credentials`) bu görevde kapalıdır.
 - İzin verilen CORS metotları: `GET, POST, PATCH, DELETE, OPTIONS`.
 - `trust proxy` kapalıdır.
+- Host başlığı izin listesi (DNS rebinding savunması): yalnızca `localhost`, `127.0.0.1`, `[::1]` (her port) kabul edilir; diğerleri 400 `GECERSIZ_ISTEK`. İsteğe bağlı `IZINLI_HOSTLAR` (virgülle ayrılmış, port'suz host adları) listeyi değiştirir; varsayılan loopback'tir.
 - PostgreSQL bağlantısı yalnızca yerel ağ (docker-compose `127.0.0.1` bağlama) üzerindendir.
 
 ### 6.6 Sırlar
@@ -828,6 +829,7 @@ Doğrulama `src/config/env.ts` içinde zod ile yapılır. Doğrulama hatasında 
 | `HOST` | hayır | `127.0.0.1` | Dinlenecek arayüz. Yetkilendirme uygulanana kadar yalnızca loopback (`127.0.0.1`, `::1`, `localhost`) kabul edilir; başka değer (ör. `0.0.0.0`) `NODE_ENV`'den bağımsız olarak başlatmayı reddeder. Konteyner içinde `0.0.0.0` gerekse bile bu kısıt, yetkilendirme eklenene kadar geçerlidir |
 | `NODE_ENV` | hayır | `development` | `development` \| `test` \| `production`. Kimlik doğrulama uygulanana kadar `production` değeriyle uygulama başlamaz (fail-closed) |
 | `CORS_ORIGIN` | hayır | boş (CORS kapalı) | virgülle ayrılmış tam origin listesi; her biri `http(s)://` ile başlar |
+| `IZINLI_HOSTLAR` | hayır | `localhost,127.0.0.1,[::1]` | Kabul edilen Host başlığı adları (port'suz, virgülle ayrılmış, küçük harfe çevrilir). Bkz. 6.5 |
 | `BCRYPT_ROUNDS` | hayır | 12 | 10..14 |
 | `LOCK_TIMEOUT_MS` | hayır | 5000 | 100..9999 (`statement_timeout` 10000 ms'den küçük olmalı; aksi halde kilit beklemesi 57014 → 500 olurdu); satır kilidi bekleme sınırı (3.1) |
 | `LOG_LEVEL` | hayır | `info` | `fatal` \| `error` \| `warn` \| `info` \| `debug` \| `trace` \| `silent` |

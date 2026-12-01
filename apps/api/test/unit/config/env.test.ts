@@ -20,6 +20,17 @@ describe('loadConfig (uygulama ortam değişkenleri)', () => {
     expect(ayar.bcryptRounds).toBe(12);
     expect(ayar.logLevel).toBe('info');
     expect(ayar.lockTimeoutMs).toBe(5000);
+    expect(ayar.izinliHostlar).toEqual(['localhost', '127.0.0.1', '[::1]']);
+  });
+
+  it('IZINLI_HOSTLAR listeyi değiştirir; port içeren veya boş değer reddedilir', () => {
+    const ayar = loadConfig({ DATABASE_URL: GECERLI_URL, IZINLI_HOSTLAR: 'Localhost, api.yerel' });
+    expect(ayar.izinliHostlar).toEqual(['localhost', 'api.yerel']);
+    for (const kotu of ['localhost:3000', '', 'a/b']) {
+      expect(() => loadConfig({ DATABASE_URL: GECERLI_URL, IZINLI_HOSTLAR: kotu })).toThrow(
+        KonfigurasyonHatasi,
+      );
+    }
   });
 
   it("LOCK_TIMEOUT_MS üst sınırı statement_timeout'tan küçüktür: 9999 kabul, 10000 reddedilir", () => {
