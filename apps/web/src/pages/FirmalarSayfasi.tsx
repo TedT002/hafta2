@@ -411,7 +411,9 @@ export function FirmalarSayfasi(): ReactElement {
                 id="fg-sehir"
                 type="text"
                 value={guncelleSehir}
-                aria-describedby={guncelleHatalari.sehir !== undefined ? 'fg-sehir-hata' : undefined}
+                aria-describedby={
+                  guncelleHatalari.sehir !== undefined ? 'fg-sehir-hata' : undefined
+                }
                 onChange={(e) => {
                   setGuncelleSehir(e.target.value);
                 }}
@@ -549,9 +551,7 @@ export function FirmalarSayfasi(): ReactElement {
               type="url"
               placeholder="https://ornek.com"
               value={kayitWeb}
-              aria-describedby={
-                kayitHatalari.web_sitesi !== undefined ? 'fk-web-hata' : undefined
-              }
+              aria-describedby={kayitHatalari.web_sitesi !== undefined ? 'fk-web-hata' : undefined}
               onChange={(e) => {
                 setKayitWeb(e.target.value);
               }}

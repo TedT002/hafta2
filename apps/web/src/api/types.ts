@@ -36,6 +36,11 @@ export interface SayfaliYanit<T> {
   sayfalama: SayfaBilgisi;
 }
 
+// Sözlük uçları (/sektorler, /yetkinlik-kategorileri) sayfalamasız `{ veri: [...] }` zarfı döndürür.
+export interface SozlukYaniti<T> {
+  veri: T[];
+}
+
 export interface SaglikYaniti {
   durum: 'ok' | 'hata';
   veritabani: 'ok' | 'erisilemiyor';

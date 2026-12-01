@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { HataSiniri } from './components/HataSiniri';
 import './styles.css';
 
 const kok = document.getElementById('root');
@@ -10,6 +11,8 @@ if (kok === null) {
 
 createRoot(kok).render(
   <StrictMode>
-    <App />
+    <HataSiniri>
+      <App />
+    </HataSiniri>
   </StrictMode>,
 );

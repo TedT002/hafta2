@@ -429,7 +429,9 @@ export function StajlarSayfasi(): ReactElement {
               <select
                 id="sg-durum"
                 value={guncelleDurum}
-                aria-describedby={guncelleHatalari.durum !== undefined ? 'sg-durum-hata' : undefined}
+                aria-describedby={
+                  guncelleHatalari.durum !== undefined ? 'sg-durum-hata' : undefined
+                }
                 onChange={(e) => {
                   setGuncelleDurum(e.target.value as StajDurum);
                 }}
@@ -472,7 +474,9 @@ export function StajlarSayfasi(): ReactElement {
               inputMode="numeric"
               placeholder="Örn: 1"
               value={yeniBasvuruId}
-              aria-describedby={yeniHatalari.basvuru_id !== undefined ? 'so-basvuru-hata' : undefined}
+              aria-describedby={
+                yeniHatalari.basvuru_id !== undefined ? 'so-basvuru-hata' : undefined
+              }
               onChange={(e) => {
                 setYeniBasvuruId(e.target.value);
               }}

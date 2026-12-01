@@ -8,6 +8,7 @@ import type {
   SaglikYaniti,
   SayfaliYanit,
   SektorDTO,
+  SozlukYaniti,
   StajDTO,
   StajDurum,
   StajGuncellemeGovde,
@@ -131,7 +132,8 @@ export function saglikKontrol(signal?: AbortSignal): Promise<SaglikYaniti> {
 }
 
 export function sektorleriGetir(signal?: AbortSignal): Promise<SektorDTO[]> {
-  return istekYap<SektorDTO[]>('/sektorler', { signal });
+  // Zarfı burada açarız; böylece sayfalar düz dizi almaya devam eder.
+  return istekYap<SozlukYaniti<SektorDTO>>('/sektorler', { signal }).then((y) => y.veri);
 }
 
 export interface FirmaListeParametreleri {
@@ -173,7 +175,9 @@ export function firmaAktiflestir(firmaId: number): Promise<FirmaDTO> {
 }
 
 export function kategorileriGetir(signal?: AbortSignal): Promise<KategoriDTO[]> {
-  return istekYap<KategoriDTO[]>('/yetkinlik-kategorileri', { signal });
+  return istekYap<SozlukYaniti<KategoriDTO>>('/yetkinlik-kategorileri', { signal }).then(
+    (y) => y.veri,
+  );
 }
 
 export interface YetkinlikListeParametreleri {

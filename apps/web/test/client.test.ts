@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { istekYap } from '../src/api/client';
+import { istekYap, kategorileriGetir, sektorleriGetir } from '../src/api/client';
 import { ApiIstemciHatasi } from '../src/utils/hataMesajlari';
 
 describe('istekYap', () => {
@@ -76,5 +76,44 @@ describe('istekYap', () => {
       expect((hata as ApiIstemciHatasi).kod).toBe('AG_HATASI');
       expect((hata as ApiIstemciHatasi).agHatasiMi).toBe(true);
     }
+  });
+});
+
+describe('sözlük uçları', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // API gerçekte `{ veri: [...] }` zarfı döndürür; istemci düz dizi vermelidir.
+  it('sektorleriGetir zarfı açıp diziyi döndürür', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ veri: [{ id: 1, ad: 'Yazılım' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    const sonuc = await sektorleriGetir();
+    expect(Array.isArray(sonuc)).toBe(true);
+    expect(sonuc).toHaveLength(1);
+  });
+
+  it('kategorileriGetir zarfı açıp diziyi döndürür', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ veri: [{ id: 1, ad: 'Teknik' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+
+    const sonuc = await kategorileriGetir();
+    expect(Array.isArray(sonuc)).toBe(true);
+    expect(sonuc).toHaveLength(1);
   });
 });

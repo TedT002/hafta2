@@ -7,13 +7,7 @@ import {
   stajlariListele,
   yetkinlikleriListele,
 } from '../api/client';
-import type {
-  FirmaDTO,
-  KategoriDTO,
-  SaglikYaniti,
-  StajDTO,
-  YetkinlikDTO,
-} from '../api/types';
+import type { FirmaDTO, KategoriDTO, SaglikYaniti, StajDTO, YetkinlikDTO } from '../api/types';
 import { AlanHatasi } from '../components/AlanHatasi';
 import { AktiflikRozeti, StajDurumRozeti } from '../components/DurumRozeti';
 import { HataKutusu } from '../components/HataKutusu';
@@ -277,7 +271,10 @@ export function OgrenciAkisiSayfasi(): ReactElement {
             {yetkinlikler.map((y) => {
               const secili = secilenYetkinlik?.yetkinlik_id === y.yetkinlik_id;
               return (
-                <div key={y.yetkinlik_id} className={`mini-kart ${secili ? 'mini-kart-secili' : ''}`}>
+                <div
+                  key={y.yetkinlik_id}
+                  className={`mini-kart ${secili ? 'mini-kart-secili' : ''}`}
+                >
                   <div className="mini-kart-ust">
                     <strong>{y.ad}</strong>
                     <span className="rozet rozet-bilgi">{y.kategori_ad}</span>
@@ -389,8 +386,8 @@ export function OgrenciAkisiSayfasi(): ReactElement {
           <div>
             <h3>Adım 3 — Öğrenci Staj Durumunu Takip Et</h3>
             <p className="alt-metin">
-              Öğrenci ID girerek (ör. demo öğrenci <code>ogrenci001</code> için <code>1</code>)
-              staj kayıtlarınızı ve güncel durumlarını kontrol edin.
+              Öğrenci ID girerek (ör. demo öğrenci <code>ogrenci001</code> için <code>1</code>) staj
+              kayıtlarınızı ve güncel durumlarını kontrol edin.
             </p>
           </div>
         </div>
@@ -408,7 +405,9 @@ export function OgrenciAkisiSayfasi(): ReactElement {
               type="text"
               inputMode="numeric"
               value={ogrenciIdMetni}
-              aria-describedby={ogrenciIdAlanHatasi !== undefined ? 'akis-ogrenci-id-hata' : undefined}
+              aria-describedby={
+                ogrenciIdAlanHatasi !== undefined ? 'akis-ogrenci-id-hata' : undefined
+              }
               onChange={(e) => {
                 setOgrenciIdMetni(e.target.value);
                 setOgrenciIdAlanHatasi(undefined);
