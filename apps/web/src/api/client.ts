@@ -13,12 +13,15 @@ import type {
   SayfaParametreleri,
   SaglikYaniti,
   SayfaliYanit,
+  SektorBeklentiDTO,
   SektorDTO,
+  SektorKarsilastirmaDTO,
   SozlukYaniti,
   StajDTO,
   StajDurum,
   StajGuncellemeGovde,
   StajOlusturGovde,
+  TalepRaporuDTO,
   YetkinlikDTO,
   YetkinlikGuncellemeGovde,
   YetkinlikOlusturGovde,
@@ -304,4 +307,37 @@ export function ogrencileriFiltrele(
     ara: filtre.ara,
   });
   return istekYap<SayfaliYanit<OgrenciListeDTO>>(`/ogrenciler${sorgu}`, { signal });
+}
+
+// ---------------------------------------------------------------------------
+// P2-12: sektör beklentisi, karşılaştırma ve talep raporu
+// ---------------------------------------------------------------------------
+
+export function sektorBeklentisiGetir(
+  sektorId: number,
+  signal?: AbortSignal,
+): Promise<SektorBeklentiDTO> {
+  return istekYap<SektorBeklentiDTO>(`/sektorler/${String(sektorId)}/beklenti`, { signal });
+}
+
+export function sektorKarsilastirmasiGetir(
+  ogrenciId: number,
+  sektorId: number,
+  signal?: AbortSignal,
+): Promise<SektorKarsilastirmaDTO> {
+  return istekYap<SektorKarsilastirmaDTO>(
+    `/ogrenciler/${String(ogrenciId)}/sektorler/${String(sektorId)}/karsilastirma`,
+    { signal },
+  );
+}
+
+/** `sektorId` verilmezse tüm sektörler; tanımsız parametre sorguya eklenmez. */
+export function talepRaporunuGetir(
+  sektorId: number | undefined,
+  signal?: AbortSignal,
+): Promise<TalepRaporuDTO> {
+  const sorgu = sorguDizgisiOlustur({ sektor_id: sektorId });
+  return istekYap<TalepRaporuDTO>(`/raporlar/en-cok-talep-edilen-yetkinlikler${sorgu}`, {
+    signal,
+  });
 }

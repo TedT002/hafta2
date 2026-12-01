@@ -3,6 +3,8 @@ import { FirmalarSayfasi } from './pages/FirmalarSayfasi';
 import { OgrenciAkisiSayfasi } from './pages/OgrenciAkisiSayfasi';
 import { OgrenciFiltreSayfasi } from './pages/OgrenciFiltreSayfasi';
 import { PozisyonAramaSayfasi } from './pages/PozisyonAramaSayfasi';
+import { RaporlarSayfasi } from './pages/RaporlarSayfasi';
+import { SektorKarsilastirmaSayfasi } from './pages/SektorKarsilastirmaSayfasi';
 import { StajlarSayfasi } from './pages/StajlarSayfasi';
 import { YetkinliklerSayfasi } from './pages/YetkinliklerSayfasi';
 import { sekmeOku, sekmeSorgusu, type Sekme } from './utils/urlDurumu';
@@ -14,6 +16,8 @@ const SEKMELER: readonly { kimlik: Sekme; baslik: string }[] = [
   { kimlik: 'stajlar', baslik: 'Stajlar' },
   { kimlik: 'pozisyonlar', baslik: 'Pozisyonlar' },
   { kimlik: 'ogrenci-filtre', baslik: 'Öğrenci Filtresi' },
+  { kimlik: 'karsilastirma', baslik: 'Sektör Karşılaştırması' },
+  { kimlik: 'raporlar', baslik: 'Raporlar' },
 ];
 
 export function App(): ReactElement {
@@ -46,7 +50,7 @@ export function App(): ReactElement {
         <div className="icerik-siniri ust-cubuk-ici">
           <div>
             <h1 className="uygulama-baslik">Staj ve Sektör Yetkinlik Haritası</h1>
-            <p className="uygulama-alt-baslik">Grup 2 • Temel Web Ekranları ve Kullanım Akışı</p>
+            <p className="uygulama-alt-baslik">Grup 2 • Staj ve Yetkinlik Eşleştirme</p>
           </div>
           <nav className="sekme-gezinme" aria-label="Ana menü">
             {SEKMELER.map((sekme) => {
@@ -76,6 +80,8 @@ export function App(): ReactElement {
         {aktifSekme === 'stajlar' && <StajlarSayfasi />}
         {aktifSekme === 'pozisyonlar' && <PozisyonAramaSayfasi />}
         {aktifSekme === 'ogrenci-filtre' && <OgrenciFiltreSayfasi />}
+        {aktifSekme === 'karsilastirma' && <SektorKarsilastirmaSayfasi />}
+        {aktifSekme === 'raporlar' && <RaporlarSayfasi />}
       </main>
     </div>
   );

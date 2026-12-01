@@ -11,6 +11,8 @@ export const SEKMELER = [
   'stajlar',
   'pozisyonlar',
   'ogrenci-filtre',
+  'karsilastirma',
+  'raporlar',
 ] as const;
 export type Sekme = (typeof SEKMELER)[number];
 
@@ -164,4 +166,43 @@ export function urlDuzeltmeSorgusu(hamArama: string, kanonikSorgu: string): stri
       .sort()
       .join('&');
   return imza(hamArama) === imza(kanonikSorgu) ? null : kanonikSorgu;
+}
+
+// ---------------------------------------------------------------------------
+// P2-12: Sektör Karşılaştırması ve Raporlar
+// ---------------------------------------------------------------------------
+
+export interface KarsilastirmaUrlDurumu {
+  ogrenci_id?: number;
+  sektor_id?: number;
+}
+
+export function karsilastirmaDurumunuOku(arama: string): KarsilastirmaUrlDurumu {
+  const p = new URLSearchParams(arama);
+  return tanimsizlariAyikla<KarsilastirmaUrlDurumu>({
+    ogrenci_id: aralikliTamSayi(p, 'ogrenci_id', 1, 2147483647),
+    sektor_id: aralikliTamSayi(p, 'sektor_id', 1, 32767),
+  });
+}
+
+export function karsilastirmaSorgusuOlustur(durum: KarsilastirmaUrlDurumu): string {
+  return sorguMetni('karsilastirma', {
+    ogrenci_id: durum.ogrenci_id,
+    sektor_id: durum.sektor_id,
+  });
+}
+
+export interface RaporUrlDurumu {
+  sektor_id?: number;
+}
+
+export function raporDurumunuOku(arama: string): RaporUrlDurumu {
+  const p = new URLSearchParams(arama);
+  return tanimsizlariAyikla<RaporUrlDurumu>({
+    sektor_id: aralikliTamSayi(p, 'sektor_id', 1, 32767),
+  });
+}
+
+export function raporSorgusuOlustur(durum: RaporUrlDurumu): string {
+  return sorguMetni('raporlar', { sektor_id: durum.sektor_id });
 }
