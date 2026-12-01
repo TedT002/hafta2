@@ -26,13 +26,20 @@ Bu belge, **P2-10 — Temel web ekranlarını ve hata mesajlarını oluştur** g
 Arayüz, iki katmanlı Türkçe hata yönetimi uygular:
 
 1. **İstemci Tarafı Form Doğrulaması (`apps/web/src/utils/dogrulama.ts`):**
-   - Zorunlu alanlar, e-posta biçimi, minimum 8 karakter şifre, geçerli `http://` / `https://` web adresi, pozitif tam sayı kimlikler, `YYYY-AA-GG` tarih biçimi, `bitis_tarihi >= baslangic_tarihi` kuralı ve `staj` durum geçişleri (`planlandi → devam_ediyor | iptal`, `devam_ediyor → tamamlandi | iptal`) istek gönderilmeden önce denetlenir.
-   - Hatalar ilgili alanın hemen altında (`AlanHatasi` bileşeni ve `aria-describedby` ile) gösterilir.
+   - Kurallar `apps/api` şemalarıyla eşitlenmiştir: kullanıcı adı 3-50 karakter ve sunucudaki karakter kalıbı; şifre en az 8 karakter ve en fazla 72 bayt (UTF-8); e-posta; web sitesi en fazla 255 karakter, yalnızca `http://` / `https://` ve içinde kullanıcı adı/parola olmayan adres; firma açıklaması ve yetkinlik açıklaması en fazla 5000, staj karar açıklaması en fazla 2000 karakter; görünmez/kontrol karakterleri reddi. Ayrıca pozitif tam sayı kimlikler, `YYYY-AA-GG` tarih biçimi, `bitis_tarihi >= baslangic_tarihi` ve `staj` durum geçişleri (`planlandi → devam_ediyor | iptal`, `devam_ediyor → tamamlandi | iptal`) istek gönderilmeden önce denetlenir. Sunucu şemaları değişirse bu dosya da güncellenmelidir.
+   - Hatalar ilgili alanın hemen altında (`AlanHatasi`, `role="alert"`) gösterilir; hatalı girdi `aria-invalid="true"` ve `aria-describedby` ile bağlanır, zorunlu alanlar `required` işaretlidir ve odak ilk hatalı alana taşınır.
+   - Düzenleme formları (`PATCH`) yalnızca başlangıç değerinden farklı alanları gönderir (`utils/degisiklik.ts`); fark yoksa istek atılmaz ve "Değişiklik yok." bilgisi gösterilir. Sektörü olan firmada boş "Sektör seçin" seçeneği kapalıdır (API `sektor_id` için `null` kabul etmez).
 2. **Sunucu ve Ağ Hataları (`apps/web/src/utils/hataMesajlari.ts`, `HataKutusu.tsx`):**
    - `apps/api` tarafından döndürülen `{ hata: { kod, mesaj, alanlar } }` zarfı ayrıştırılır.
-   - `422 DOGRULAMA_HATASI` yanıtlarındaki alan bazlı mesajlar hem genel uyarı kutusunda hem de form alanlarının altında gösterilir.
+   - Hata kutusu son kullanıcı dilindedir: başlık ve açıklayıcı mesaj gösterilir; ham hata kodu ve HTTP durumu yalnızca "Teknik ayrıntı" açılır bölümündedir.
+   - `422 DOGRULAMA_HATASI` yanıtlarında alan bazlı mesajlar yalnızca form alanlarının altında gösterilir; kutuda genel "Formdaki hatalı alanları düzeltin." mesajı yer alır.
    - `409 KULLANIMDA`, `409 BENZERSIZ_CAKISMA`, `409 DURUM_CAKISMASI`, `404 KAYIT_BULUNAMADI` ve `503 VERITABANI_ERISILEMIYOR` durumları kullanıcıya Türkçe başlık ve açıklamayla sunulur.
-   - API sunucusuna erişilemediğinde (`AG_HATASI`), kullanıcıya servisin çalışıp çalışmadığını kontrol etmesini öneren yönlendirme ve **Tekrar Dene** butonu gösterilir.
+   - Sunucuya erişilemediğinde (`AG_HATASI`) "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin." mesajı gösterilir. **Tekrar Dene** düğmesi yalnızca liste/yükleme hatalarında bulunur; form gönderim hatalarında gösterilmez (listeyi yeniler, formu değil).
+   - Sağlık kontrolü üç durumu ayırır: "API ve veri tabanı çalışıyor", "API çalışıyor, veri tabanına ulaşılamıyor" (`/health` 503 + `veritabani: erisilemiyor` gövdesi normal yanıt gibi işlenir) ve "API'ye ulaşılamıyor" (ağ hatası).
+3. **Geri Alınamayan İşlemler ve Liste Davranışı:**
+   - Yetkinlik **Sil** ve firma **Pasifleştir** işlemleri satır içi onay ister ("Emin misiniz? [Sil/Pasifleştir] [Vazgeç]"); odak güvenli seçenek olan Vazgeç'e gider, Esc/Vazgeç odağı tetik düğmeye geri verir.
+   - Filtre, sayfa değişimi ve "Tekrar Dene" çağrılarında önceki istek iptal edilir; iptal edilen yanıt ekrana yazılmaz (eski yanıt yarışı önlenir).
+   - Silme/pasifleştirme sonrası geçerli sayfa boş kalırsa liste son geçerli sayfaya düşer.
 
 ## 4. Yerel Çalıştırma
 
@@ -43,3 +50,5 @@ npm run dev -w apps/web
 ```
 
 Vite geliştirme sunucusu `http://localhost:5173` adresinde açılır ve `/api` isteklerini `http://127.0.0.1:3000` adresine yönlendirir (`apps/web/vite.config.ts`). Farklı bir API adresi kullanmak için `VITE_API_BASE_URL` ortam değişkeni tanımlanabilir.
+
+> **CORS notu:** `VITE_API_BASE_URL` farklı bir origin'e (ör. `https://api.ornek.com`) ayarlanırsa tarayıcı istekleri çapraz kaynaklı olur; API tarafındaki `CORS_ORIGIN` ortam değişkeni de web arayüzünün origin'ine göre güncellenmelidir. Varsayılan `/api/v1` yolu (Vite proxy veya aynı origin) bu ayarı gerektirmez.

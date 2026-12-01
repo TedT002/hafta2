@@ -69,6 +69,8 @@ export interface IstekSecenekleri {
   body?: unknown;
   signal?: AbortSignal;
   baseUrl?: string;
+  /** Bu durum kodlarında, gövde ApiHataYaniti değilse hata fırlatmak yerine gövde döndürülür. */
+  kabulDurumlari?: readonly number[];
 }
 
 export async function istekYap<T>(yol: string, secenekler: IstekSecenekleri = {}): Promise<T> {
@@ -107,13 +109,13 @@ export async function istekYap<T>(yol: string, secenekler: IstekSecenekleri = {}
       throw new ApiIstemciHatasi({
         httpDurum: yanit.status,
         kod: 'SUNUCU_HATASI',
-        mesaj: `Sunucu beklenmeyen bir yanıt döndürdü (HTTP ${String(yanit.status)}).`,
+        mesaj: 'Sunucu beklenmeyen bir yanıt döndürdü. Lütfen daha sonra tekrar deneyin.',
       });
     }
     throw new ApiIstemciHatasi({
       httpDurum: yanit.status,
       kod: 'SUNUCU_HATASI',
-      mesaj: 'Sunucudan gelen yanıt JSON olarak çözümlenemedi.',
+      mesaj: 'Sunucudan gelen yanıt okunamadı. Lütfen daha sonra tekrar deneyin.',
     });
   }
 
@@ -126,18 +128,44 @@ export async function istekYap<T>(yol: string, secenekler: IstekSecenekleri = {}
         alanlar: veri.hata.alanlar,
       });
     }
+    if (secenekler.kabulDurumlari?.includes(yanit.status) === true) {
+      return veri as T;
+    }
     throw new ApiIstemciHatasi({
       httpDurum: yanit.status,
       kod: 'SUNUCU_HATASI',
-      mesaj: `İstek başarısız oldu (HTTP ${String(yanit.status)}).`,
+      mesaj: 'İstek tamamlanamadı. Lütfen daha sonra tekrar deneyin.',
     });
   }
 
   return veri as T;
 }
 
-export function saglikKontrol(signal?: AbortSignal): Promise<SaglikYaniti> {
-  return istekYap<SaglikYaniti>('/health', { signal });
+function saglikYanitiMi(veri: unknown): veri is SaglikYaniti {
+  if (typeof veri !== 'object' || veri === null) {
+    return false;
+  }
+  const { durum, veritabani } = veri as Record<string, unknown>;
+  return (
+    (durum === 'ok' || durum === 'hata') && (veritabani === 'ok' || veritabani === 'erisilemiyor')
+  );
+}
+
+/**
+ * Veri tabanı kapalıyken API 503 + `{ durum: 'hata', veritabani: 'erisilemiyor' }` döndürür.
+ * Bu, "API ayakta ama veri tabanı yok" bilgisidir; ağ hatasından ayırt edilebilmesi için
+ * 503 gövdesi normal yanıt gibi işlenir. Ağ hatası ise yine ApiIstemciHatasi fırlatır.
+ */
+export async function saglikKontrol(signal?: AbortSignal): Promise<SaglikYaniti> {
+  const veri = await istekYap<unknown>('/health', { signal, kabulDurumlari: [503] });
+  if (!saglikYanitiMi(veri)) {
+    throw new ApiIstemciHatasi({
+      httpDurum: 200,
+      kod: 'SUNUCU_HATASI',
+      mesaj: 'Sunucu beklenmeyen bir yanıt döndürdü. Lütfen daha sonra tekrar deneyin.',
+    });
+  }
+  return veri;
 }
 
 export function sektorleriGetir(signal?: AbortSignal): Promise<SektorDTO[]> {
