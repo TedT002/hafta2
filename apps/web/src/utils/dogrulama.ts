@@ -334,3 +334,49 @@ export function stajGuncelleDogrula(
 
   return hatalar;
 }
+
+export interface SifreDegistirFormDegerleri {
+  mevcut_sifre: string;
+  yeni_sifre: string;
+  yeni_sifre_tekrar: string;
+}
+
+/**
+ * Şifre değiştirme ön denetimi (kimlik-ve-yetki-api 5.5, FR-03): sunucuyla aynı kurallar.
+ * Sunucu yine de son sözü söyler; buradaki amaç gereksiz isteği ve bekleme süresini önlemektir.
+ * Şifreler trim EDİLMEZ.
+ */
+export function sifreDegistirDogrula(form: SifreDegistirFormDegerleri): AlanHatalari {
+  const hatalar: AlanHatalari = {};
+
+  if (form.mevcut_sifre.length === 0) {
+    hatalar.mevcut_sifre = 'Mevcut şifre zorunludur.';
+  } else if (utf8BaytSayisi(form.mevcut_sifre) > 72) {
+    hatalar.mevcut_sifre = 'Şifre en fazla 72 bayt (UTF-8) olabilir.';
+  }
+
+  hataYaz(hatalar, 'yeni_sifre', sifreHatasi(form.yeni_sifre));
+  if (hatalar.yeni_sifre === undefined && form.yeni_sifre === form.mevcut_sifre) {
+    hatalar.yeni_sifre = 'Yeni şifre mevcut şifreden farklı olmalıdır.';
+  }
+
+  if (form.yeni_sifre_tekrar.length === 0) {
+    hatalar.yeni_sifre_tekrar = 'Yeni şifreyi tekrar girin.';
+  } else if (form.yeni_sifre_tekrar !== form.yeni_sifre) {
+    hatalar.yeni_sifre_tekrar = 'Şifreler eşleşmiyor.';
+  }
+
+  return hatalar;
+}
+
+/** Giriş formu ön denetimi: yalnızca "boş olmasın"; kural ayrıntısı sızdırılmaz. */
+export function girisDogrula(kullaniciAdi: string, sifre: string): AlanHatalari {
+  const hatalar: AlanHatalari = {};
+  if (kullaniciAdi.trim().length === 0) {
+    hatalar.kullanici_adi = 'Kullanıcı adı zorunludur.';
+  }
+  if (sifre.length === 0) {
+    hatalar.sifre = 'Şifre zorunludur.';
+  }
+  return hatalar;
+}

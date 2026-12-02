@@ -13,7 +13,37 @@ export type HataKodu =
   | 'SUNUCU_HATASI'
   | 'VERITABANI_ERISILEMIYOR'
   | 'KIMLIK_DOGRULANMADI'
-  | 'YETKISIZ';
+  | 'GIRIS_BASARISIZ'
+  | 'YETKISIZ'
+  | 'SIFRE_DEGISTIRILMELI'
+  | 'CSRF_GECERSIZ'
+  | 'COK_FAZLA_ISTEK';
+
+export type KullaniciRolu = 'ogrenci' | 'firma' | 'koordinator';
+
+/** Oturum DTO'su (kimlik-ve-yetki-api 5.1). `csrf_token` yalnızca bellekte tutulur. */
+export interface OturumDTO {
+  kullanici_id: number;
+  rol: KullaniciRolu;
+  gorunen_ad: string;
+  ogrenci_id: number | null;
+  firma_id: number | null;
+  koordinator_id: number | null;
+  sifre_degistirilmeli: boolean;
+  son_kullanma: string;
+  csrf_token: string;
+}
+
+export interface GirisGovdesi {
+  kullanici_adi: string;
+  sifre: string;
+}
+
+export interface SifreDegistirGovdesi {
+  mevcut_sifre: string;
+  yeni_sifre: string;
+  yeni_sifre_tekrar: string;
+}
 
 export type AlanHatalari = Record<string, string>;
 

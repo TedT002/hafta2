@@ -15,7 +15,11 @@ export const HATA_BASLIKLARI: Readonly<Record<HataKodu, string>> = {
   SUNUCU_HATASI: 'Sunucu hatası',
   VERITABANI_ERISILEMIYOR: 'Veri tabanına erişilemiyor',
   KIMLIK_DOGRULANMADI: 'Oturum gerekli',
+  GIRIS_BASARISIZ: 'Giriş yapılamadı',
   YETKISIZ: 'Bu işlem için yetkiniz yok',
+  SIFRE_DEGISTIRILMELI: 'Şifre değişikliği gerekli',
+  CSRF_GECERSIZ: 'İstek doğrulanamadı',
+  COK_FAZLA_ISTEK: 'Çok fazla deneme',
 };
 
 export const AG_HATASI_MESAJI = 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.';

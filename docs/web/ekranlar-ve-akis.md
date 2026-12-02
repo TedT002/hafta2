@@ -52,3 +52,51 @@ npm run dev -w apps/web
 Vite geliştirme sunucusu `http://localhost:5173` adresinde açılır ve `/api` isteklerini `http://127.0.0.1:3000` adresine yönlendirir (`apps/web/vite.config.ts`). Farklı bir API adresi kullanmak için `VITE_API_BASE_URL` ortam değişkeni tanımlanabilir.
 
 > **CORS notu:** `VITE_API_BASE_URL` farklı bir origin'e (ör. `https://api.ornek.com`) ayarlanırsa tarayıcı istekleri çapraz kaynaklı olur; API tarafındaki `CORS_ORIGIN` ortam değişkeni de web arayüzünün origin'ine göre güncellenmelidir. Varsayılan `/api/v1` yolu (Vite proxy veya aynı origin) bu ayarı gerektirmez.
+
+## 5. Giriş Akışı, Oturum Durumu ve Rol Tablosu (#22)
+
+Sözleşme: `docs/api/kimlik-ve-yetki-api.md`. Oturum, sunucu taraflı ve `HttpOnly` çerezle taşınır; arayüz çerezi okuyamaz.
+
+### 5.1 Oturum durumu
+
+Durum makinesi saf fonksiyondur (`apps/web/src/utils/oturum.ts`, `oturumGecisi`); React bağlamı (`oturum/OturumBaglami.tsx`) yalnızca sunucu yanıtlarını bu makineye iletir. Rol URL'den veya tarayıcı deposundan okunmaz.
+
+| Durum | Ne zaman | Ekran |
+|---|---|---|
+| `yukleniyor` | Sayfa açılışı, `GET /oturum/ben` bekleniyor | "Oturum denetleniyor…" |
+| `oturumsuz` | `ben` 401, çıkış veya çalışırken 401 | Giriş ekranı |
+| `oturumsuzMod` | `ben` 404 (oturum uçları henüz yok) | Bugünkü uygulama: tüm sekmeler, kullanıcı menüsü yok |
+| `sifreDegisimi` | `sifre_degistirilmeli = true` (İK-32) | Yalnızca zorunlu şifre değiştirme ekranı ve "Çıkış" |
+| `oturumlu` | `ben` / giriş 200 | Rolün sekmeleri, kullanıcı adı, rol etiketi, "Şifre değiştir", "Çıkış" |
+| `hata` | `ben` ağ hatası veya 5xx | Mesaj ve "Tekrar dene" |
+
+`ben` yanıtı: 200 → oturum; 401 → giriş ekranı; 404 → geriye uyum modu; diğerleri → `hata` (sessizce oturumsuz varsayılmaz).
+
+### 5.2 Giriş, CSRF, hata yönetimi
+
+- **Giriş ekranı:** ortada tek kart; "Kullanıcı adı", "Şifre" (göster/gizle düğmesi `aria-pressed`), "Giriş yap". Gönderimde düğme devre dışı ve "Giriş yapılıyor…". Yanlış kullanıcı, yanlış şifre ve pasif hesap aynı genel mesajı gösterir (alan vurgusu yok); 429'da bekleme metni.
+- **CSRF:** `X-CSRF-Token` değeri `giris`, `sifre-degistir` ve `ben` yanıt gövdesinden alınır ve yalnızca modül belleğinde tutulur (localStorage/sessionStorage yok). Başlık yalnızca `POST/PATCH/PUT/DELETE` isteklerinde ve token varken eklenir; `GET`'e eklenmez. Çerez `credentials: 'same-origin'` ile gönderilir (Vite proxy / aynı alan).
+- **401:** giriş/`ben`/çıkış dışındaki her istekte oturum bellekten silinir ve giriş ekranına dönülür; `?sekme=` korunur, girişten sonra aynı sekmeye dönülür.
+- **403:** `SIFRE_DEGISTIRILMELI` → şifre değiştirme ekranı; `CSRF_GECERSIZ` → token `ben` ile bir kez yenilenip istek bir kez tekrarlanır; `YETKISIZ` → sunucunun anlamlı mesajı hata kutusunda gösterilir.
+- **Çıkış:** `POST /oturum/cikis`; ağ/sunucu hatasında çerez canlı kalabileceğinden ekran değişmez ve hata gösterilir.
+
+### 5.3 Rol → sekme tablosu
+
+Arayüz yalnızca gizler; asıl yetki denetimi sunucudadır (NFR-03). Tablo `ROL_SEKMELERI` sabitindedir.
+
+| Sekme | Öğrenci | Firma | Koordinatör |
+|---|---|---|---|
+| Öğrenci Akışı | ✓ | — | ✓ |
+| Yetkinlikler | ✓ | ✓ | ✓ |
+| Firmalar | — | ✓ | ✓ |
+| Stajlar | ✓ | ✓ | ✓ |
+| Pozisyonlar | ✓ | ✓ | ✓ |
+| Öğrenci Filtresi | — | — | ✓ |
+| Sektör Karşılaştırması | ✓ | — | ✓ |
+| Raporlar | ✓ | ✓ | ✓ |
+
+Varsayılan sekme (AC-01.1): öğrenci → Öğrenci Akışı, firma → Stajlar, koordinatör → Öğrenci Filtresi. Rolün göremeyeceği bir sekme adres çubuğuna yazılırsa URL `replaceState` ile varsayılana düzeltilir. Rollü modda `?sekme=` her zaman URL'ye yazılır; çünkü parametresiz adres rolün varsayılanına çözülür.
+
+### 5.4 Şifre değiştirme (İK-32)
+
+Üç alan: mevcut şifre, yeni şifre, yeni şifre tekrar. Ön denetim sunucuyla aynıdır (FR-03): yeni şifre en az 8 karakter ve en fazla 72 bayt (UTF-8), tekrar birebir eşleşmeli, yeni şifre mevcutla aynı olamaz; şifreler kırpılmaz. Sunucu `alanlar` hataları ilgili alanın altına bağlanır. Başarıda sunucu yeni oturum açar; bağlam yeni DTO ile güncellenir ve zorunlu moddan kabuğa geçilir.
