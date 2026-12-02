@@ -3,6 +3,8 @@ import type {
   FirmaDTO,
   FirmaGuncellemeGovde,
   FirmaKayitGovde,
+  OgrenciKayitDTO,
+  OgrenciKayitGovde,
   FirmaPasiflestirSonucu,
   GirisGovdesi,
   KategoriDTO,
@@ -299,6 +301,11 @@ export function firmaKaydet(govde: FirmaKayitGovde): Promise<FirmaDTO> {
   return istekYap<FirmaDTO>('/firmalar', { method: 'POST', body: govde });
 }
 
+/** Oturumsuz öğrenci kaydı (HERKESE_ACIK). Koordinatör sunucuda otomatik atanır. */
+export function ogrenciKaydet(govde: OgrenciKayitGovde): Promise<OgrenciKayitDTO> {
+  return istekYap<OgrenciKayitDTO>('/ogrenciler', { method: 'POST', body: govde });
+}
+
 export function firmaGuncelle(firmaId: number, govde: FirmaGuncellemeGovde): Promise<FirmaDTO> {
   return istekYap<FirmaDTO>(`/firmalar/${String(firmaId)}`, { method: 'PATCH', body: govde });
 }
@@ -428,7 +435,6 @@ export function ogrencileriFiltrele(
   const sorgu = sorguDizgisiOlustur({
     limit: filtre.limit,
     offset: filtre.offset,
-    koordinator_id: filtre.koordinator_id,
     yetkinlik_id: filtre.yetkinlik_id,
     min_seviye_id: filtre.min_seviye_id,
     min_onay_duzeyi_id: filtre.min_onay_duzeyi_id,

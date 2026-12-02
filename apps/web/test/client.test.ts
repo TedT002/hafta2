@@ -208,8 +208,9 @@ describe('P2-11 istemci fonksiyonları', () => {
 
   it('ogrencileriFiltrele parametreleri sözleşmedeki adlarla gönderir', async () => {
     const sahte = sahteFetch({ veri: [], sayfalama: { limit: 20, offset: 0, toplam: 0 } });
+    // koordinator_id tipten kaldırıldı; zorla geçirilse bile istekte yer almaz (oturumdan gelir).
     await ogrencileriFiltrele({
-      koordinator_id: 2,
+      ...({ koordinator_id: 2 } as object),
       yetkinlik_id: 17,
       min_seviye_id: 2,
       min_onay_duzeyi_id: 2,
@@ -218,7 +219,6 @@ describe('P2-11 istemci fonksiyonları', () => {
     const url = new URL(cagrilanUrl(sahte), 'http://x');
     expect(url.pathname).toBe('/api/v1/ogrenciler');
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      koordinator_id: '2',
       yetkinlik_id: '17',
       min_seviye_id: '2',
       min_onay_duzeyi_id: '2',

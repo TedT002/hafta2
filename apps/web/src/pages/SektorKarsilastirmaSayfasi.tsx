@@ -11,7 +11,9 @@ import { OgrenciSecici, type SeciliOgrenci } from '../components/OgrenciSecici';
 import { SecenekHatasi } from '../components/SecenekHatasi';
 import { SektorBeklentiTablosu } from '../components/SektorBeklentiTablosu';
 import { esikNotuMetni, kapsamBasligi } from '../utils/bicim';
+import { useAktifOturum } from '../oturum/OturumBaglami';
 import { hatayiNormalizeEt, type ApiIstemciHatasi } from '../utils/hataMesajlari';
+import { sabitKimlikler } from '../utils/rolYetenekleri';
 import {
   karsilastirmaDurumunuOku,
   karsilastirmaSorgusuOlustur,
@@ -29,21 +31,31 @@ function ogrenciYerTutucu(id: number): string {
 }
 
 export function SektorKarsilastirmaSayfasi(): ReactElement {
+  // Öğrenci rolünde öğrenci oturumdan gelir: seçici çizilmez (GET /ogrenciler koordinatöre özeldir),
+  // URL'deki ogrenci_id yok sayılır ve karşılaştırma hep kendisi için yapılır.
+  const oturum = useAktifOturum();
+  const { ogrenciId: sabitOgrenciId } = sabitKimlikler(oturum);
+  const sabitAd = oturum?.gorunen_ad ?? '';
   // Uygulanan seçimlerin tek kaynağı URL'dir; açılışta bir kez okunur.
   const [uygulanan, setUygulanan] = useState<KarsilastirmaUrlDurumu>(() => {
     const okunan = karsilastirmaDurumunuOku(window.location.search);
+    if (sabitOgrenciId !== undefined) {
+      return { ...okunan, ogrenci_id: sabitOgrenciId };
+    }
     // Sektörsüz yalnızca ogrenci_id: öğrenci adı yanıttan gelmez ve kimlikle aranamaz;
     // "Öğrenci #1" yer tutucusu kalıcı kalmasın diye öğrenci URL durumundan atılır.
     return okunan.sektor_id === undefined ? { ...okunan, ogrenci_id: undefined } : okunan;
   });
   // Taslak: "Karşılaştır"a basılana kadar yalnızca form alanlarını besler.
   const [seciliOgrenci, setSeciliOgrenci] = useState<SeciliOgrenci | null>(() =>
-    uygulanan.ogrenci_id === undefined
-      ? null
-      : {
-          ogrenci_id: uygulanan.ogrenci_id,
-          etiket: ogrenciYerTutucu(uygulanan.ogrenci_id),
-        },
+    sabitOgrenciId !== undefined
+      ? { ogrenci_id: sabitOgrenciId, etiket: sabitAd }
+      : uygulanan.ogrenci_id === undefined
+        ? null
+        : {
+            ogrenci_id: uygulanan.ogrenci_id,
+            etiket: ogrenciYerTutucu(uygulanan.ogrenci_id),
+          },
   );
   const [sektorId, setSektorId] = useState<string>(
     uygulanan.sektor_id === undefined ? '' : String(uygulanan.sektor_id),
@@ -159,7 +171,7 @@ export function SektorKarsilastirmaSayfasi(): ReactElement {
     }
     setFormHatasi(null);
     const yeni: KarsilastirmaUrlDurumu = {
-      ogrenci_id: seciliOgrenci?.ogrenci_id,
+      ogrenci_id: sabitOgrenciId ?? seciliOgrenci?.ogrenci_id,
       sektor_id: Number(sektorId),
     };
     window.history.replaceState(null, '', karsilastirmaSorgusuOlustur(yeni));
@@ -169,9 +181,11 @@ export function SektorKarsilastirmaSayfasi(): ReactElement {
   }
 
   const aciklama =
-    seciliOgrenci === null
-      ? 'Yalnızca sektör seçerseniz sektörün beklenen yetkinlikleri listelenir.'
-      : 'Öğrenci ve sektör seçerek karşılaştırın.';
+    sabitOgrenciId !== undefined
+      ? 'Bir sektör seçerek yetkinliklerinizi o sektörün beklentileriyle karşılaştırın.'
+      : seciliOgrenci === null
+        ? 'Yalnızca sektör seçerseniz sektörün beklenen yetkinlikleri listelenir.'
+        : 'Öğrenci ve sektör seçerek karşılaştırın.';
 
   return (
     <div className="sayfa-icerik">
@@ -185,7 +199,13 @@ export function SektorKarsilastirmaSayfasi(): ReactElement {
 
       <form className="kart" onSubmit={gonder} aria-label="Karşılaştırma seçimleri">
         <div className="form-izgara">
-          <OgrenciSecici etiket="Öğrenci" secili={seciliOgrenci} onSec={setSeciliOgrenci} />
+          {sabitOgrenciId === undefined ? (
+            <OgrenciSecici etiket="Öğrenci" secili={seciliOgrenci} onSec={setSeciliOgrenci} />
+          ) : (
+            <p className="alt-metin">
+              Öğrenci: <strong>{sabitAd}</strong>
+            </p>
+          )}
           <div className="form-alani">
             <label htmlFor={sektorKimligi}>Sektör</label>
             <select

@@ -76,9 +76,8 @@ describe('pozisyon URL durumu', () => {
 });
 
 describe('öğrenci URL durumu', () => {
-  it('gidiş-dönüş ve koordinator_id okuma', () => {
+  it('gidiş-dönüş', () => {
     const filtre = {
-      koordinator_id: 2,
       yetkinlik_id: 17,
       min_seviye_id: 2,
       min_onay_duzeyi_id: 2,
@@ -92,8 +91,11 @@ describe('öğrenci URL durumu', () => {
     expect(ogrenciSorgusuOlustur({ min_seviye_id: 2 }, 0)).toBe('?sekme=ogrenci-filtre');
   });
 
-  it('geçersiz koordinator_id atılır', () => {
-    expect(ogrenciDurumunuOku('?koordinator_id=1.5').filtre).toEqual({});
+  it('koordinator_id URL parametresi artık okunmaz ve yazılmaz (oturumdan gelir)', () => {
+    expect(ogrenciDurumunuOku('?koordinator_id=2').filtre).toEqual({});
+    expect(ogrenciSorgusuOlustur(ogrenciDurumunuOku('?koordinator_id=2').filtre, 0)).toBe(
+      '?sekme=ogrenci-filtre',
+    );
   });
 });
 
@@ -115,8 +117,9 @@ describe('urlDuzeltmeSorgusu', () => {
   it('öğrenci: yetkinliksiz min_* ve bilinmeyen parametre temizlenir', () => {
     const ham = '?sekme=ogrenci-filtre&min_seviye_id=2&koordinator_id=2&x=1';
     const { filtre, offset } = ogrenciDurumunuOku(ham);
+    // koordinator_id de bilinmeyen sayılır ve adres çubuğundan temizlenir.
     expect(urlDuzeltmeSorgusu(ham, ogrenciSorgusuOlustur(filtre, offset))).toBe(
-      '?sekme=ogrenci-filtre&koordinator_id=2',
+      '?sekme=ogrenci-filtre',
     );
   });
 });

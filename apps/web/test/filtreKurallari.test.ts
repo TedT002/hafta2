@@ -36,8 +36,10 @@ describe('pozisyon filtre kuralları', () => {
 describe('öğrenci filtre kuralları', () => {
   it('yetkinlik yokken min_* alanları atılır', () => {
     expect(
-      ogrenciFiltresiniDuzelt({ min_seviye_id: 2, min_onay_duzeyi_id: 2, koordinator_id: 2 }),
-    ).toEqual({ koordinator_id: 2 });
+      ogrenciFiltresiniDuzelt({ min_seviye_id: 2, min_onay_duzeyi_id: 2, ara: 'Ece' }),
+    ).toEqual({
+      ara: 'Ece',
+    });
   });
 
   it('yetkinlik temizlenince min_* temizlenir', () => {

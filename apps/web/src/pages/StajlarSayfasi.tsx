@@ -27,6 +27,8 @@ import {
   hatayiNormalizeEt,
   type ApiIstemciHatasi,
 } from '../utils/hataMesajlari';
+import { useAktifOturum } from '../oturum/OturumBaglami';
+import { rolYetenekleri, sabitKimlikler } from '../utils/rolYetenekleri';
 import { asiriOffsetDuzelt } from '../utils/sayfalama';
 
 const SAYFA_BOYUTU = 10;
@@ -39,6 +41,13 @@ const DURUM_SECENEKLERI: readonly { deger: StajDurum; etiket: string }[] = [
 ];
 
 export function StajlarSayfasi(): ReactElement {
+  const oturum = useAktifOturum();
+  const yetenekler = rolYetenekleri(oturum?.rol ?? null);
+  // Rol kimliği sabitler: öğrenci yalnızca kendi stajlarını, firma yalnızca kendi pozisyonlarındaki
+  // stajları görür. Kimlik alanı gizlenir; istek yine de oturumdaki kimlikle süzülür (zorlama
+  // kapalıyken de doğru liste, açıkken kapsamla aynı kesişim).
+  const { ogrenciId: sabitOgrenciId, firmaId: sabitFirmaId } = sabitKimlikler(oturum);
+  const yazabilir = yetenekler.stajYazabilir;
   const [stajlar, setStajlar] = useState<StajDTO[]>([]);
   const [sayfalama, setSayfalama] = useState<SayfaBilgisi>({
     limit: SAYFA_BOYUTU,
@@ -78,57 +87,62 @@ export function StajlarSayfasi(): ReactElement {
   // Eski yanıt yarışı: yeni liste isteği öncekini iptal eder; iptal edilen yanıt state'e yazılmaz.
   const listeIstegi = useRef<AbortController | null>(null);
 
-  const listeyiGetir = useCallback(async function getir(
-    offset: number,
-    durumStr: string,
-    firmaStr: string,
-    ogrenciStr: string,
-  ): Promise<void> {
-    // Geçersiz filtre girişinde de önceki istek iptal edilir; aksi hâlde eski yanıt gelip listeyi ezerdi.
-    listeIstegi.current?.abort();
-    const denetleyici = new AbortController();
-    listeIstegi.current = denetleyici;
-    const { signal } = denetleyici;
+  const listeyiGetir = useCallback(
+    async function getir(
+      offset: number,
+      durumStr: string,
+      firmaStr: string,
+      ogrenciStr: string,
+    ): Promise<void> {
+      // Geçersiz filtre girişinde de önceki istek iptal edilir; aksi hâlde eski yanıt gelip listeyi ezerdi.
+      listeIstegi.current?.abort();
+      const denetleyici = new AbortController();
+      listeIstegi.current = denetleyici;
+      const { signal } = denetleyici;
 
-    setListeHatasi(null);
-    const firmaId = firmaStr.trim() === '' ? undefined : pozitifTamSayiMi(firmaStr);
-    const ogrenciId = ogrenciStr.trim() === '' ? undefined : pozitifTamSayiMi(ogrenciStr);
-    if (firmaId === null || ogrenciId === null) {
-      setFiltreAlanHatasi('Firma ID ve Öğrenci ID alanları pozitif tam sayı olmalıdır.');
-      setYukleniyor(false);
-      return;
-    }
-    setFiltreAlanHatasi(undefined);
-
-    setYukleniyor(true);
-    try {
-      const sonuc = await stajlariListele(
-        {
-          limit: SAYFA_BOYUTU,
-          offset,
-          durum: durumStr === '' ? undefined : (durumStr as StajDurum),
-          firma_id: firmaId,
-          ogrenci_id: ogrenciId,
-        },
-        signal,
-      );
-      if (signal.aborted) return;
-      const duzeltilmis = asiriOffsetDuzelt(sonuc.sayfalama, sonuc.veri.length);
-      if (duzeltilmis !== null) {
-        await getir(duzeltilmis, durumStr, firmaStr, ogrenciStr);
+      setListeHatasi(null);
+      const firmaId =
+        sabitFirmaId ?? (firmaStr.trim() === '' ? undefined : pozitifTamSayiMi(firmaStr));
+      const ogrenciId =
+        sabitOgrenciId ?? (ogrenciStr.trim() === '' ? undefined : pozitifTamSayiMi(ogrenciStr));
+      if (firmaId === null || ogrenciId === null) {
+        setFiltreAlanHatasi('Firma ID ve Öğrenci ID alanları pozitif tam sayı olmalıdır.');
+        setYukleniyor(false);
         return;
       }
-      setStajlar(sonuc.veri);
-      setSayfalama(sonuc.sayfalama);
-    } catch (err) {
-      if (signal.aborted) return;
-      setListeHatasi(hatayiNormalizeEt(err));
-    } finally {
-      if (!signal.aborted) {
-        setYukleniyor(false);
+      setFiltreAlanHatasi(undefined);
+
+      setYukleniyor(true);
+      try {
+        const sonuc = await stajlariListele(
+          {
+            limit: SAYFA_BOYUTU,
+            offset,
+            durum: durumStr === '' ? undefined : (durumStr as StajDurum),
+            firma_id: firmaId,
+            ogrenci_id: ogrenciId,
+          },
+          signal,
+        );
+        if (signal.aborted) return;
+        const duzeltilmis = asiriOffsetDuzelt(sonuc.sayfalama, sonuc.veri.length);
+        if (duzeltilmis !== null) {
+          await getir(duzeltilmis, durumStr, firmaStr, ogrenciStr);
+          return;
+        }
+        setStajlar(sonuc.veri);
+        setSayfalama(sonuc.sayfalama);
+      } catch (err) {
+        if (signal.aborted) return;
+        setListeHatasi(hatayiNormalizeEt(err));
+      } finally {
+        if (!signal.aborted) {
+          setYukleniyor(false);
+        }
       }
-    }
-  }, []);
+    },
+    [sabitFirmaId, sabitOgrenciId],
+  );
 
   useEffect(() => {
     void listeyiGetir(0, '', '', '');
@@ -268,8 +282,9 @@ export function StajlarSayfasi(): ReactElement {
       <section className="kart">
         <h2>Staj Kayıtları</h2>
         <p className="alt-metin">
-          Staj kayıtlarını durum, firma veya öğrenciye göre filtreleyin. Kurumsal kural (FR-22)
-          gereği staj kayıtları silinmez; iptal veya tamamlandı durumuna geçirilir.
+          {yazabilir
+            ? 'Staj kayıtlarını durum, firma veya öğrenciye göre filtreleyin. Kurumsal kural (FR-22) gereği staj kayıtları silinmez; iptal veya tamamlandı durumuna geçirilir.'
+            : 'Staj kayıtlarını durumuna göre filtreleyin. Staj kayıtları silinmez; iptal veya tamamlandı durumuna geçirilir.'}
         </p>
 
         <BasariBildirimi
@@ -313,36 +328,38 @@ export function StajlarSayfasi(): ReactElement {
             </select>
           </div>
 
-          <div className="form-alani">
-            <label htmlFor="staj-filtre-firma">Firma ID</label>
-            <input
-              id="staj-filtre-firma"
-              type="text"
-              inputMode="numeric"
-              placeholder="Örn: 1"
-              value={filtreFirmaId}
-              {...alanOzellikleri('staj-filtre', firmaGecersiz ? filtreAlanHatasi : undefined)}
-              onChange={(e) => {
-                setFiltreFirmaId(e.target.value);
-              }}
-            />
-          </div>
-
-          <div className="form-alani">
-            <label htmlFor="staj-filtre-ogrenci">Öğrenci ID</label>
-            <input
-              id="staj-filtre-ogrenci"
-              type="text"
-              inputMode="numeric"
-              placeholder="Örn: 1"
-              value={filtreOgrenciId}
-              {...alanOzellikleri('staj-filtre', ogrenciGecersiz ? filtreAlanHatasi : undefined)}
-              onChange={(e) => {
-                setFiltreOgrenciId(e.target.value);
-              }}
-            />
-          </div>
-
+          {sabitFirmaId === undefined && (
+            <div className="form-alani">
+              <label htmlFor="staj-filtre-firma">Firma ID</label>
+              <input
+                id="staj-filtre-firma"
+                type="text"
+                inputMode="numeric"
+                placeholder="Örn: 1"
+                value={filtreFirmaId}
+                {...alanOzellikleri('staj-filtre', firmaGecersiz ? filtreAlanHatasi : undefined)}
+                onChange={(e) => {
+                  setFiltreFirmaId(e.target.value);
+                }}
+              />
+            </div>
+          )}
+          {sabitOgrenciId === undefined && (
+            <div className="form-alani">
+              <label htmlFor="staj-filtre-ogrenci">Öğrenci ID</label>
+              <input
+                id="staj-filtre-ogrenci"
+                type="text"
+                inputMode="numeric"
+                placeholder="Örn: 1"
+                value={filtreOgrenciId}
+                {...alanOzellikleri('staj-filtre', ogrenciGecersiz ? filtreAlanHatasi : undefined)}
+                onChange={(e) => {
+                  setFiltreOgrenciId(e.target.value);
+                }}
+              />
+            </div>
+          )}
           <div className="form-buton-alani">
             <button type="submit" className="buton buton-birincil" disabled={yukleniyor}>
               Filtrele
@@ -374,13 +391,13 @@ export function StajlarSayfasi(): ReactElement {
                 <th>Başlangıç</th>
                 <th>Bitiş</th>
                 <th>Durum</th>
-                <th>İşlem</th>
+                {yazabilir && <th>İşlem</th>}
               </tr>
             </thead>
             <tbody>
               {stajlar.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="bos-hucre">
+                  <td colSpan={yazabilir ? 7 : 6} className="bos-hucre">
                     {yukleniyor ? 'Yükleniyor...' : 'Kayıt bulunamadı.'}
                   </td>
                 </tr>
@@ -399,17 +416,19 @@ export function StajlarSayfasi(): ReactElement {
                     <td>
                       <StajDurumRozeti durum={s.durum} />
                     </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="buton buton-ikincil buton-kucuk"
-                        onClick={() => {
-                          duzenlemeyeAl(s);
-                        }}
-                      >
-                        Güncelle
-                      </button>
-                    </td>
+                    {yazabilir && (
+                      <td>
+                        <button
+                          type="button"
+                          className="buton buton-ikincil buton-kucuk"
+                          onClick={() => {
+                            duzenlemeyeAl(s);
+                          }}
+                        >
+                          Güncelle
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -426,7 +445,7 @@ export function StajlarSayfasi(): ReactElement {
         />
       </section>
 
-      {duzenlenenStaj !== null && (
+      {yazabilir && duzenlenenStaj !== null && (
         <section className="kart">
           <div className="kart-baslik-satiri">
             <h3>
@@ -516,93 +535,95 @@ export function StajlarSayfasi(): ReactElement {
         </section>
       )}
 
-      <section className="kart">
-        <h3>Başvuru Kabulü ile Staj Oluştur</h3>
-        <p className="alt-metin">
-          Beklemedeki bir başvuruyu kabul ederek aynı işlemde yeni staj kaydı oluşturur.
-        </p>
+      {yazabilir && (
+        <section className="kart">
+          <h3>Başvuru Kabulü ile Staj Oluştur</h3>
+          <p className="alt-metin">
+            Beklemedeki bir başvuruyu kabul ederek aynı işlemde yeni staj kaydı oluşturur.
+          </p>
 
-        <HataKutusu
-          hata={yeniHatasi}
-          kapat={() => {
-            setYeniHatasi(null);
-          }}
-        />
+          <HataKutusu
+            hata={yeniHatasi}
+            kapat={() => {
+              setYeniHatasi(null);
+            }}
+          />
 
-        <form
-          className="form-izgara"
-          noValidate
-          onSubmit={(e) => {
-            void stajOlusturGonder(e);
-          }}
-        >
-          <div className="form-alani">
-            <label htmlFor="so-basvuru">Başvuru ID *</label>
-            <input
-              id="so-basvuru"
-              type="text"
-              inputMode="numeric"
-              required
-              placeholder="Örn: 1"
-              value={yeniBasvuruId}
-              {...alanOzellikleri('so-basvuru', yeniHatalari.basvuru_id)}
-              onChange={(e) => {
-                setYeniBasvuruId(e.target.value);
-              }}
-            />
-            <AlanHatasi id="so-basvuru-hata" mesaj={yeniHatalari.basvuru_id} />
-          </div>
+          <form
+            className="form-izgara"
+            noValidate
+            onSubmit={(e) => {
+              void stajOlusturGonder(e);
+            }}
+          >
+            <div className="form-alani">
+              <label htmlFor="so-basvuru">Başvuru ID *</label>
+              <input
+                id="so-basvuru"
+                type="text"
+                inputMode="numeric"
+                required
+                placeholder="Örn: 1"
+                value={yeniBasvuruId}
+                {...alanOzellikleri('so-basvuru', yeniHatalari.basvuru_id)}
+                onChange={(e) => {
+                  setYeniBasvuruId(e.target.value);
+                }}
+              />
+              <AlanHatasi id="so-basvuru-hata" mesaj={yeniHatalari.basvuru_id} />
+            </div>
 
-          <div className="form-alani">
-            <label htmlFor="so-baslangic">Başlangıç Tarihi *</label>
-            <input
-              id="so-baslangic"
-              type="date"
-              required
-              value={yeniBaslangic}
-              {...alanOzellikleri('so-baslangic', yeniHatalari.baslangic_tarihi)}
-              onChange={(e) => {
-                setYeniBaslangic(e.target.value);
-              }}
-            />
-            <AlanHatasi id="so-baslangic-hata" mesaj={yeniHatalari.baslangic_tarihi} />
-          </div>
+            <div className="form-alani">
+              <label htmlFor="so-baslangic">Başlangıç Tarihi *</label>
+              <input
+                id="so-baslangic"
+                type="date"
+                required
+                value={yeniBaslangic}
+                {...alanOzellikleri('so-baslangic', yeniHatalari.baslangic_tarihi)}
+                onChange={(e) => {
+                  setYeniBaslangic(e.target.value);
+                }}
+              />
+              <AlanHatasi id="so-baslangic-hata" mesaj={yeniHatalari.baslangic_tarihi} />
+            </div>
 
-          <div className="form-alani">
-            <label htmlFor="so-bitis">Bitiş Tarihi</label>
-            <input
-              id="so-bitis"
-              type="date"
-              value={yeniBitis}
-              {...alanOzellikleri('so-bitis', yeniHatalari.bitis_tarihi)}
-              onChange={(e) => {
-                setYeniBitis(e.target.value);
-              }}
-            />
-            <AlanHatasi id="so-bitis-hata" mesaj={yeniHatalari.bitis_tarihi} />
-          </div>
+            <div className="form-alani">
+              <label htmlFor="so-bitis">Bitiş Tarihi</label>
+              <input
+                id="so-bitis"
+                type="date"
+                value={yeniBitis}
+                {...alanOzellikleri('so-bitis', yeniHatalari.bitis_tarihi)}
+                onChange={(e) => {
+                  setYeniBitis(e.target.value);
+                }}
+              />
+              <AlanHatasi id="so-bitis-hata" mesaj={yeniHatalari.bitis_tarihi} />
+            </div>
 
-          <div className="form-alani form-tam-genislik">
-            <label htmlFor="so-aciklama">Karar Açıklaması</label>
-            <textarea
-              id="so-aciklama"
-              rows={2}
-              value={yeniKararAciklama}
-              {...alanOzellikleri('so-aciklama', yeniHatalari.karar_aciklama)}
-              onChange={(e) => {
-                setYeniKararAciklama(e.target.value);
-              }}
-            />
-            <AlanHatasi id="so-aciklama-hata" mesaj={yeniHatalari.karar_aciklama} />
-          </div>
+            <div className="form-alani form-tam-genislik">
+              <label htmlFor="so-aciklama">Karar Açıklaması</label>
+              <textarea
+                id="so-aciklama"
+                rows={2}
+                value={yeniKararAciklama}
+                {...alanOzellikleri('so-aciklama', yeniHatalari.karar_aciklama)}
+                onChange={(e) => {
+                  setYeniKararAciklama(e.target.value);
+                }}
+              />
+              <AlanHatasi id="so-aciklama-hata" mesaj={yeniHatalari.karar_aciklama} />
+            </div>
 
-          <div className="form-tam-genislik">
-            <button type="submit" className="buton buton-birincil" disabled={olusturuluyor}>
-              {olusturuluyor ? 'Oluşturuluyor...' : 'Başvuruyu Kabul Et ve Staj Oluştur'}
-            </button>
-          </div>
-        </form>
-      </section>
+            <div className="form-tam-genislik">
+              <button type="submit" className="buton buton-birincil" disabled={olusturuluyor}>
+                {olusturuluyor ? 'Oluşturuluyor...' : 'Başvuruyu Kabul Et ve Staj Oluştur'}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
     </div>
   );
 }

@@ -104,6 +104,30 @@ export interface FirmaKayitGovde {
   aciklama?: string | null;
 }
 
+/** `POST /ogrenciler` gövdesi (basvuru-ve-kayit-api 7). `rol`/`koordinator_id` gönderilmez (422). */
+export interface OgrenciKayitGovde {
+  kullanici_adi: string;
+  eposta: string;
+  sifre: string;
+  ogrenci_no: string;
+  ad: string;
+  soyad: string;
+  bolum: string;
+  sinif: number;
+}
+
+/** `POST /ogrenciler` yanıtı; kullanıcı adı/e-posta/şifre içermez (NFR-09). */
+export interface OgrenciKayitDTO {
+  ogrenci_id: number;
+  kullanici_id: number;
+  ogrenci_no: string;
+  ad: string;
+  soyad: string;
+  bolum: string;
+  sinif: number;
+  koordinator: { koordinator_id: number; ad: string; soyad: string };
+}
+
 export interface FirmaGuncellemeGovde {
   ad?: string;
   sehir?: string | null;
@@ -266,8 +290,11 @@ export interface PozisyonDetayDTO {
   beklentiler: PozisyonBeklentisiDTO[];
 }
 
+/**
+ * Öğrenci listesi filtresi. `koordinator_id` YOKTUR: koordinatör kapsamı oturumdan gelir
+ * (API sorgudaki değeri yok sayar; #22 kimlik-ve-yetki-api 6.7).
+ */
 export interface OgrenciFiltresi {
-  koordinator_id?: number;
   yetkinlik_id?: number;
   min_seviye_id?: number;
   min_onay_duzeyi_id?: number;

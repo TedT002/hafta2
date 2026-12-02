@@ -1,10 +1,44 @@
-import { useRef, useState, type ReactElement, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type SyntheticEvent } from 'react';
 import { AlanHatasi } from '../components/AlanHatasi';
+import { FirmaKayitFormu } from '../components/FirmaKayitFormu';
+import { OgrenciKayitFormu } from '../components/OgrenciKayitFormu';
 import { useOturum } from '../oturum/OturumBaglami';
 import { ApiIstemciHatasi, hatayiNormalizeEt } from '../utils/hataMesajlari';
 import { alanOzellikleri, ilkHataliAlanaOdaklan } from '../utils/erisilebilirlik';
 import { girisDogrula } from '../utils/dogrulama';
 import { girisHataMesaji } from '../utils/oturumMesajlari';
+
+type Gorunum = 'giris' | 'firma-kayit' | 'ogrenci-kayit';
+
+/**
+ * Oturumsuz kayıt görünümü (POST /firmalar, POST /ogrenciler: HERKESE_ACIK). Başlığa odaklanır:
+ * "Hesap oluştur" bağlantısına basan klavye/ekran okuyucu kullanıcısı nerede olduğunu duyar.
+ */
+function KayitKarti({
+  baslik,
+  aciklama,
+  children,
+}: {
+  baslik: string;
+  aciklama: string;
+  children: ReactElement;
+}): ReactElement {
+  const baslikRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    baslikRef.current?.focus();
+  }, []);
+  return (
+    <main className="giris-kabuk">
+      <section className="kart giris-karti giris-karti-genis" aria-labelledby="kayit-baslik">
+        <h1 id="kayit-baslik" ref={baslikRef} tabIndex={-1} className="giris-baslik">
+          {baslik}
+        </h1>
+        <p className="alt-metin">{aciklama}</p>
+        {children}
+      </section>
+    </main>
+  );
+}
 
 /**
  * Giriş ekranı: ortada tek kart. Hata mesajı bilerek GENEL tutulur ("Kullanıcı adı veya şifre
@@ -19,6 +53,65 @@ export function GirisSayfasi({ sonlandi }: { sonlandi: boolean }): ReactElement 
   const [yerelHatalar, setYerelHatalar] = useState<Record<string, string>>({});
   const [genelHata, setGenelHata] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const [gorunum, setGorunum] = useState<Gorunum>('giris');
+  // Başarılı kayıttan sonra giriş ekranında gösterilen bilgi (sonlandi bildirimine göre önceliklidir).
+  const [kayitBilgisi, setKayitBilgisi] = useState<string | null>(null);
+  const bilgiRef = useRef<HTMLDivElement>(null);
+
+  // Kayıttan dönüşte odak bilgi mesajına gider: ekran okuyucu sonucu duyar, klavye akışı kopmaz.
+  useEffect(() => {
+    if (gorunum === 'giris' && kayitBilgisi !== null) {
+      bilgiRef.current?.focus();
+    }
+  }, [gorunum, kayitBilgisi]);
+
+  function girisEkraninaDon(): void {
+    setGorunum('giris');
+  }
+
+  const geriDugmesi = (
+    <button type="button" className="buton buton-ikincil" onClick={girisEkraninaDon}>
+      Giriş ekranına dön
+    </button>
+  );
+
+  if (gorunum === 'firma-kayit') {
+    return (
+      <KayitKarti
+        baslik="Firma hesabı oluştur"
+        aciklama="Kullanıcı hesabı ve firma profili tek işlemde oluşturulur; sektör bilgisi giriş yaptıktan sonra profilden atanır."
+      >
+        <FirmaKayitFormu
+          ekEylem={geriDugmesi}
+          onKaydedildi={(firma) => {
+            setKayitBilgisi(
+              `“${firma.ad}” firma hesabı oluşturuldu. Kullanıcı adınız ve şifrenizle giriş yapabilirsiniz.`,
+            );
+            setGorunum('giris');
+          }}
+        />
+      </KayitKarti>
+    );
+  }
+
+  if (gorunum === 'ogrenci-kayit') {
+    return (
+      <KayitKarti
+        baslik="Öğrenci hesabı oluştur"
+        aciklama="Hesabınız oluşturulunca size bir koordinatör otomatik atanır."
+      >
+        <OgrenciKayitFormu
+          ekEylem={geriDugmesi}
+          onKaydedildi={(ogrenci) => {
+            setKayitBilgisi(
+              `Öğrenci hesabınız oluşturuldu (koordinatörünüz: ${ogrenci.koordinator.ad} ${ogrenci.koordinator.soyad}). Kullanıcı adınız ve şifrenizle giriş yapabilirsiniz.`,
+            );
+            setGorunum('giris');
+          }}
+        />
+      </KayitKarti>
+    );
+  }
 
   async function gonder(olay: SyntheticEvent<HTMLFormElement>): Promise<void> {
     olay.preventDefault();
@@ -52,7 +145,12 @@ export function GirisSayfasi({ sonlandi }: { sonlandi: boolean }): ReactElement 
         </h1>
         <p className="alt-metin">Devam etmek için hesabınızla giriş yapın.</p>
 
-        {sonlandi && genelHata === null && (
+        {kayitBilgisi !== null && (
+          <div ref={bilgiRef} tabIndex={-1} className="uyari-kutusu uyari-basari" role="status">
+            {kayitBilgisi}
+          </div>
+        )}
+        {sonlandi && genelHata === null && kayitBilgisi === null && (
           <div className="uyari-kutusu uyari-bilgi" role="status">
             Oturumunuz sona erdi. Lütfen yeniden giriş yapın.
           </div>
@@ -81,7 +179,7 @@ export function GirisSayfasi({ sonlandi }: { sonlandi: boolean }): ReactElement 
               autoCapitalize="none"
               spellCheck={false}
               required
-              autoFocus
+              autoFocus={kayitBilgisi === null}
               value={kullaniciAdi}
               {...alanOzellikleri('giris-kullanici', yerelHatalar.kullanici_adi)}
               onChange={(e) => {
@@ -124,6 +222,30 @@ export function GirisSayfasi({ sonlandi }: { sonlandi: boolean }): ReactElement 
             {gonderiliyor ? 'Giriş yapılıyor…' : 'Giriş yap'}
           </button>
         </form>
+
+        <div className="giris-alt-baglantilar">
+          <span className="alt-metin">Hesabınız yok mu?</span>
+          <button
+            type="button"
+            className="buton-baglanti"
+            onClick={() => {
+              setKayitBilgisi(null);
+              setGorunum('firma-kayit');
+            }}
+          >
+            Firma hesabı oluştur
+          </button>
+          <button
+            type="button"
+            className="buton-baglanti"
+            onClick={() => {
+              setKayitBilgisi(null);
+              setGorunum('ogrenci-kayit');
+            }}
+          >
+            Öğrenci hesabı oluştur
+          </button>
+        </div>
       </section>
     </main>
   );

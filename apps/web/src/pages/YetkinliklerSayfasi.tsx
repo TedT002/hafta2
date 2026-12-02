@@ -28,11 +28,15 @@ import {
   hatayiNormalizeEt,
   type ApiIstemciHatasi,
 } from '../utils/hataMesajlari';
+import { useAktifOturum } from '../oturum/OturumBaglami';
+import { rolYetenekleri } from '../utils/rolYetenekleri';
 import { asiriOffsetDuzelt } from '../utils/sayfalama';
 
 const SAYFA_BOYUTU = 10;
 
 export function YetkinliklerSayfasi(): ReactElement {
+  // Yazma (POST/PATCH/DELETE /yetkinlikler) yalnızca koordinatöre açıktır; diğer roller salt okur.
+  const yazabilir = rolYetenekleri(useAktifOturum()?.rol ?? null).yetkinlikYazabilir;
   const [kategoriler, setKategoriler] = useState<KategoriDTO[]>([]);
   const [yetkinlikler, setYetkinlikler] = useState<YetkinlikDTO[]>([]);
   const [sayfalama, setSayfalama] = useState<SayfaBilgisi>({
@@ -242,11 +246,12 @@ export function YetkinliklerSayfasi(): ReactElement {
     <div className="sayfa-icerik">
       <section className="kart">
         <h2 ref={baslikRef} tabIndex={-1}>
-          Yetkinlik Sözlüğü Yönetimi
+          {yazabilir ? 'Yetkinlik Sözlüğü Yönetimi' : 'Yetkinlik Sözlüğü'}
         </h2>
         <p className="alt-metin">
-          Yetkinlikleri kategoriye veya ada göre filtreleyin; yeni yetkinlik ekleyin, düzenleyin
-          veya kullanımda değilse silin.
+          {yazabilir
+            ? 'Yetkinlikleri kategoriye veya ada göre filtreleyin; yeni yetkinlik ekleyin, düzenleyin veya kullanımda değilse silin.'
+            : 'Yetkinlikleri kategoriye veya ada göre filtreleyin.'}
         </p>
 
         <BasariBildirimi
@@ -338,13 +343,13 @@ export function YetkinliklerSayfasi(): ReactElement {
                 <th>Yetkinlik Adı</th>
                 <th>Kategori</th>
                 <th>Açıklama</th>
-                <th>İşlemler</th>
+                {yazabilir && <th>İşlemler</th>}
               </tr>
             </thead>
             <tbody>
               {yetkinlikler.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="bos-hucre">
+                  <td colSpan={yazabilir ? 5 : 4} className="bos-hucre">
                     {yukleniyor ? 'Yükleniyor...' : 'Kayıt bulunamadı.'}
                   </td>
                 </tr>
@@ -357,45 +362,47 @@ export function YetkinliklerSayfasi(): ReactElement {
                     </td>
                     <td>{y.kategori_ad}</td>
                     <td>{y.aciklama ?? '—'}</td>
-                    <td className="islem-hucre">
-                      {onayBekleyenId === y.yetkinlik_id ? (
-                        <SatirIciOnay
-                          tetikKimligi={`yetkinlik-sil-${String(y.yetkinlik_id)}`}
-                          aciklama="Silinen yetkinlik geri getirilemez."
-                          onayEtiketi="Sil"
-                          mesgul={silinenId === y.yetkinlik_id}
-                          onayla={() => {
-                            void kayitSil(y);
-                          }}
-                          vazgec={() => {
-                            setOnayBekleyenId(null);
-                          }}
-                        />
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            className="buton buton-ikincil buton-kucuk"
-                            onClick={() => {
-                              duzenlemeyeAl(y);
+                    {yazabilir && (
+                      <td className="islem-hucre">
+                        {onayBekleyenId === y.yetkinlik_id ? (
+                          <SatirIciOnay
+                            tetikKimligi={`yetkinlik-sil-${String(y.yetkinlik_id)}`}
+                            aciklama="Silinen yetkinlik geri getirilemez."
+                            onayEtiketi="Sil"
+                            mesgul={silinenId === y.yetkinlik_id}
+                            onayla={() => {
+                              void kayitSil(y);
                             }}
-                          >
-                            Düzenle
-                          </button>
-                          <button
-                            id={`yetkinlik-sil-${String(y.yetkinlik_id)}`}
-                            type="button"
-                            className="buton buton-tehlike buton-kucuk"
-                            onClick={() => {
-                              // Geri alınamayan işlem: önce satır içi onay istenir.
-                              setOnayBekleyenId(y.yetkinlik_id);
+                            vazgec={() => {
+                              setOnayBekleyenId(null);
                             }}
-                          >
-                            Sil
-                          </button>
-                        </>
-                      )}
-                    </td>
+                          />
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="buton buton-ikincil buton-kucuk"
+                              onClick={() => {
+                                duzenlemeyeAl(y);
+                              }}
+                            >
+                              Düzenle
+                            </button>
+                            <button
+                              id={`yetkinlik-sil-${String(y.yetkinlik_id)}`}
+                              type="button"
+                              className="buton buton-tehlike buton-kucuk"
+                              onClick={() => {
+                                // Geri alınamayan işlem: önce satır içi onay istenir.
+                                setOnayBekleyenId(y.yetkinlik_id);
+                              }}
+                            >
+                              Sil
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -413,92 +420,94 @@ export function YetkinliklerSayfasi(): ReactElement {
         />
       </section>
 
-      <section className="kart">
-        <h3>
-          {duzenlenen === null
-            ? 'Yeni Yetkinlik Ekle'
-            : `Yetkinlik Düzenle (#${String(duzenlenen.yetkinlik_id)})`}
-        </h3>
-        <HataKutusu
-          hata={formHatasi}
-          kapat={() => {
-            setFormHatasi(null);
-          }}
-        />
-        <BilgiMesaji mesaj={formBilgi} />
-        <form
-          className="form-izgara"
-          noValidate
-          onSubmit={(e) => {
-            void formGonder(e);
-          }}
-        >
-          <div className="form-alani">
-            <label htmlFor="yet-ad">Yetkinlik Adı *</label>
-            <input
-              id="yet-ad"
-              type="text"
-              required
-              value={formAd}
-              {...alanOzellikleri('yet-ad', alanHatalari.ad)}
-              onChange={(e) => {
-                setFormAd(e.target.value);
-              }}
-            />
-            <AlanHatasi id="yet-ad-hata" mesaj={alanHatalari.ad} />
-          </div>
+      {yazabilir && (
+        <section className="kart">
+          <h3>
+            {duzenlenen === null
+              ? 'Yeni Yetkinlik Ekle'
+              : `Yetkinlik Düzenle (#${String(duzenlenen.yetkinlik_id)})`}
+          </h3>
+          <HataKutusu
+            hata={formHatasi}
+            kapat={() => {
+              setFormHatasi(null);
+            }}
+          />
+          <BilgiMesaji mesaj={formBilgi} />
+          <form
+            className="form-izgara"
+            noValidate
+            onSubmit={(e) => {
+              void formGonder(e);
+            }}
+          >
+            <div className="form-alani">
+              <label htmlFor="yet-ad">Yetkinlik Adı *</label>
+              <input
+                id="yet-ad"
+                type="text"
+                required
+                value={formAd}
+                {...alanOzellikleri('yet-ad', alanHatalari.ad)}
+                onChange={(e) => {
+                  setFormAd(e.target.value);
+                }}
+              />
+              <AlanHatasi id="yet-ad-hata" mesaj={alanHatalari.ad} />
+            </div>
 
-          <div className="form-alani">
-            <label htmlFor="yet-kat">Kategori *</label>
-            <select
-              id="yet-kat"
-              required
-              value={formKategoriId}
-              {...alanOzellikleri('yet-kat', alanHatalari.kategori_id)}
-              onChange={(e) => {
-                setFormKategoriId(e.target.value);
-              }}
-            >
-              <option value="">Seçiniz...</option>
-              {kategoriler.map((k) => (
-                <option key={k.kategori_id} value={String(k.kategori_id)}>
-                  {k.ad}
-                </option>
-              ))}
-            </select>
-            <AlanHatasi id="yet-kat-hata" mesaj={alanHatalari.kategori_id} />
-          </div>
+            <div className="form-alani">
+              <label htmlFor="yet-kat">Kategori *</label>
+              <select
+                id="yet-kat"
+                required
+                value={formKategoriId}
+                {...alanOzellikleri('yet-kat', alanHatalari.kategori_id)}
+                onChange={(e) => {
+                  setFormKategoriId(e.target.value);
+                }}
+              >
+                <option value="">Seçiniz...</option>
+                {kategoriler.map((k) => (
+                  <option key={k.kategori_id} value={String(k.kategori_id)}>
+                    {k.ad}
+                  </option>
+                ))}
+              </select>
+              <AlanHatasi id="yet-kat-hata" mesaj={alanHatalari.kategori_id} />
+            </div>
 
-          <div className="form-alani form-tam-genislik">
-            <label htmlFor="yet-aciklama">Açıklama</label>
-            <textarea
-              id="yet-aciklama"
-              rows={3}
-              value={formAciklama}
-              {...alanOzellikleri('yet-aciklama', alanHatalari.aciklama)}
-              onChange={(e) => {
-                setFormAciklama(e.target.value);
-              }}
-            />
-            <AlanHatasi id="yet-aciklama-hata" mesaj={alanHatalari.aciklama} />
-          </div>
+            <div className="form-alani form-tam-genislik">
+              <label htmlFor="yet-aciklama">Açıklama</label>
+              <textarea
+                id="yet-aciklama"
+                rows={3}
+                value={formAciklama}
+                {...alanOzellikleri('yet-aciklama', alanHatalari.aciklama)}
+                onChange={(e) => {
+                  setFormAciklama(e.target.value);
+                }}
+              />
+              <AlanHatasi id="yet-aciklama-hata" mesaj={alanHatalari.aciklama} />
+            </div>
 
-          <div className="form-tam-genislik form-buton-satiri">
-            <button type="submit" className="buton buton-birincil" disabled={kaydediliyor}>
-              {kaydediliyor
-                ? 'Kaydediliyor...'
-                : duzenlenen === null
-                  ? 'Yetkinlik Oluştur'
-                  : 'Değişiklikleri Kaydet'}
-            </button>
-            {duzenlenen !== null && (
-              <button type="button" className="buton buton-ikincil" onClick={formuSifirla}>
-                İptal
+            <div className="form-tam-genislik form-buton-satiri">
+              <button type="submit" className="buton buton-birincil" disabled={kaydediliyor}>
+                {kaydediliyor
+                  ? 'Kaydediliyor...'
+                  : duzenlenen === null
+                    ? 'Yetkinlik Oluştur'
+                    : 'Değişiklikleri Kaydet'}
               </button>
-            )}
-          </div>
-        </form>
-      </section>
+              {duzenlenen !== null && (
+                <button type="button" className="buton buton-ikincil" onClick={formuSifirla}>
+                  İptal
+                </button>
+              )}
+            </div>
+          </form>
+        </section>
+      )}
     </div>
   );
 }
