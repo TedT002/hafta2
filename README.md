@@ -104,7 +104,7 @@ Ayrıntılı gereksinimler, kabul kriterleri ve izlenebilirlik için [docs/05-ge
 
 ## Veri tabanı yapısı
 
-Veri tabanı PostgreSQL 16 üzerinde çalışır ve 16 tablodan oluşur. Tablolar dört gruba ayrılır:
+Veri tabanı PostgreSQL 16 üzerinde çalışır. Veri sözlüğündeki 16 tablo dört gruba ayrılır; bunlara ek olarak sunucu taraflı oturumlar için teknik bir `oturum` tablosu bulunur (toplam 17 tablo):
 
 - **Hesap ve rol:** `kullanici`, `koordinator`, `ogrenci`, `firma`
 - **Sözlükler:** `sektor`, `yetkinlik_kategori`, `yetkinlik`, `seviye`, `onay_duzeyi`
@@ -267,6 +267,7 @@ Kod kalitesi denetimleri:
 ```bash
 npm run lint
 npm run format:check
+npm run typecheck   # API, web ve E2E çalışma alanlarının tip denetimi
 ```
 
 ### Web Arayüzü

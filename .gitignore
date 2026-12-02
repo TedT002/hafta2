@@ -70,3 +70,6 @@ pgdata/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# --- Yerel araç yapılandırması ---
+.claude/
