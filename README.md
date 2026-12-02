@@ -40,7 +40,8 @@ Hedef kullanıcılar:
 5. **Filtreleme:** Pozisyonlar sektör, firma, yetkinlik, seviye, çalışma şekli ve şehre göre; öğrenciler yetkinlik, seviye ve onay düzeyine göre filtrelenir.
 6. **Raporlar:** En çok talep edilen yetkinlikler ve grup yetkinlik boşlukları (pozisyon veya sektör bazında).
 7. **Başvuru ve staj süreci:** Öğrenci aktif pozisyona başvurur. Firmanın kabulüyle staj kaydı oluşur ve durumu firma tarafından güncellenir.
-8. **Rol bazlı erişim:** Öğrenci, koordinatör ve firma rolleri; her rol yalnızca yetkili olduğu verilere erişir. Yetkilendirme sunucu tarafında yapılır.
+8. **Rol bazlı erişim:** Öğrenci, koordinatör ve firma rolleri; her rol yalnızca yetkili olduğu verilere erişir. Yetkilendirme sunucu tarafında, varsayılan red ilkesiyle ve nesne düzeyinde sahiplik denetimiyle yapılır.
+9. **Oturum ve hesap güvenliği:** Kullanıcı adı ve şifreyle giriş, çıkış ve şifre değiştirme. Oturum sunucu tarafında tutulur (httpOnly çerez); yazma isteklerinde CSRF denetimi, giriş ve kayıt uçlarında hız sınırı uygulanır.
 
 ## Ekran görüntüleri
 
@@ -235,7 +236,7 @@ npm install
 npm run dev -w apps/api
 ```
 
-API `http://127.0.0.1:3000/api/v1` adresinde açılır; `GET /api/v1/health` veri tabanı bağlantısını da denetler. Geliştirme sunucusu ayarları kök dizindeki `.env` dosyasından okur. Uç noktaların sözleşmesi: [docs/api/crud-api.md](docs/api/crud-api.md) (CRUD) ve [docs/api/sorgu-ve-rapor-api.md](docs/api/sorgu-ve-rapor-api.md) (filtreleme, karşılaştırma ve raporlar).
+API `http://127.0.0.1:3000/api/v1` adresinde açılır; `GET /api/v1/health` veri tabanı bağlantısını da denetler. Geliştirme sunucusu ayarları kök dizindeki `.env` dosyasından okur. Uç noktaların sözleşmeleri [docs/api/](docs/api/) altındadır (liste: [Belgeler](#belgeler)). Sağlık denetimi (`GET /health`), giriş/çıkış ve öğrenci ile firma kaydı dışındaki tüm uçlar oturum ister; oturum `POST /api/v1/oturum/giris` ile açılır. Kimlik doğrulama ve yetki kuralları: [docs/api/kimlik-ve-yetki-api.md](docs/api/kimlik-ve-yetki-api.md).
 
 Derlenmiş sürüm:
 
@@ -244,15 +245,24 @@ npm run build -w apps/api
 npm start -w apps/api
 ```
 
-`npm start` `.env` dosyasını okumaz; değişkenler ortamdan verilmelidir. Kimlik doğrulama henüz uygulanmadığı için API `NODE_ENV=production` ile başlamaz ve varsayılan olarak yalnızca `127.0.0.1` adresini dinler.
+`npm start` `.env` dosyasını okumaz; değişkenler ortamdan verilmelidir. Kimlik doğrulama ve yetkilendirme uygulanmıştır; ancak üretim önkoşulları (en az yetkili veri tabanı rolü, TLS, paylaşılan hız sınırı deposu; #22) tamamlanmadığından API `NODE_ENV=production` ile ve loopback dışı bir `HOST` ile başlamaz, yalnızca `127.0.0.1` adresini dinler.
 
 ### Testler
 
-```bash
-npm test -w apps/api
-```
+Komutlar depo kök dizininden çalıştırılır:
 
-Testler `.env` içindeki `TEST_DATABASE_URL` ile çalışır; veri tabanı adı `_test` ile bitmek zorundadır. Test veri tabanı her çalıştırmada aynı PostgreSQL sunucusunda sıfırdan oluşturulur, geliştirme verisine dokunulmaz. Kod kalitesi denetimleri:
+| Komut | Kapsam |
+|---|---|
+| `npm test` | API birim ve entegrasyon testleri (Vitest + Supertest) |
+| `npm run test:butunluk` · `test:guvenlik` · `test:kurulum` | Yalnızca veri bütünlüğü (P2-13), güvenli sorgu (P2-14) veya temiz kurulum ve performans testleri |
+| `npm run test:ci` | Tüm API testleri ve JUnit çıktısı (`test-results/vitest-junit.xml`) |
+| `npm run test:web` | Web arayüzü birim testleri |
+| `npm run test:e2e` | Playwright uçtan uca API testleri; API'yi ayrı bir `_e2e` veri tabanıyla kendisi derleyip başlatır |
+| `npm run test:ozet` | JUnit çıktılarından TC bazlı sonuç özeti (`test-results/tc-sonuclari.md`) |
+
+API testleri `.env` içindeki `TEST_DATABASE_URL` ile çalışır; veri tabanı adı `_test` ile bitmek zorundadır. Test veri tabanı her çalıştırmada aynı PostgreSQL sunucusunda sıfırdan oluşturulur, geliştirme verisine dokunulmaz. Test planı, sonuçlar ve izlenebilirlik matrisi [docs/test/](docs/test/) ve [docs/09-izlenebilirlik.md](docs/09-izlenebilirlik.md) içindedir.
+
+Kod kalitesi denetimleri:
 
 ```bash
 npm run lint
@@ -267,7 +277,11 @@ API çalışırken web arayüzünü başlatmak için:
 npm run dev -w apps/web
 ```
 
-Arayüz `http://localhost:5173` adresinde açılır ve `/api` isteklerini `http://127.0.0.1:3000` adresindeki API sunucusuna yönlendirir. Derleme ve birim testleri için:
+Arayüz `http://localhost:5173` adresinde açılır ve `/api` isteklerini `http://127.0.0.1:3000` adresindeki API sunucusuna yönlendirir. Açılışta giriş ekranı gelir; [demo hesaplarından](#demo-verisi) biriyle giriş yapılır. Öğrenci ve firma hesapları giriş ekranındaki kayıt bağlantısından da oluşturulabilir. Sekmeler ve sayfa içi işlemler oturumdaki role göre gösterilir; şifre, kullanıcı menüsündeki şifre değiştirme ekranından güncellenir.
+
+> **Not:** `.env` içindeki `CORS_ORIGIN` web arayüzünün adresini (`http://localhost:5173`) içermelidir. İçermezse yazma istekleri `403 CSRF_GECERSIZ` ile reddedilir.
+
+Derleme ve birim testleri için:
 
 ```bash
 npm run build -w apps/web
@@ -305,7 +319,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 ```
 .
 ├── .github/
-│   ├── workflows/ci.yml           CI: lint, tip denetimi, derleme, testler (PostgreSQL 16), güvenlik
+│   ├── workflows/ci.yml           CI: lint ve tip denetimi, testler (PostgreSQL 16), uçtan uca (Playwright), güvenlik
 │   └── pull_request_template.md   Pull request şablonu
 ├── apps/
 │   ├── api/                       REST API (Express 5, TypeScript)
@@ -326,13 +340,19 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── 06-veri-sozlugu.md         Veri sözlüğü ve iş kuralları
 │   ├── 07-iliskisel-sema.md       İlişkisel şema özeti
 │   ├── 08-normalizasyon.md        Normalizasyon analizi (1NF–3NF)
+│   ├── 09-izlenebilirlik.md       Gereksinim–test izlenebilirlik matrisi
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
-│   ├── api/                       API sözleşmeleri (CRUD; sorgu, filtreleme ve raporlar)
+│   ├── api/                       API sözleşmeleri (CRUD, sorgu ve rapor, pozisyon, başvuru, öğrenci yetkinlik, kimlik ve yetki)
 │   ├── web/                       Web arayüzü ekran ve kullanım akışı belgesi
+│   ├── test/                      Test planı, test kayıtları, sonuç özeti ve demo senaryoları
 │   ├── ekran-goruntuleri/         README'deki arayüz ekran görüntüleri
 │   ├── docx/                      Analiz belgelerinin Word (.docx) sürümleri
 │   └── ders/                      Resmî ders belgeleri (Markdown)
+├── scripts/
+│   └── test-sonuc-ozeti.mjs       JUnit çıktılarından TC bazlı sonuç özeti üretir
+├── tests/
+│   └── e2e/                       Playwright uçtan uca API testleri (ayrı npm çalışma alanı)
 ├── .editorconfig                  Biçim kuralları (UTF-8, LF, girinti)
 ├── .env.example                   Ortam değişkenleri örneği
 ├── .gitignore
@@ -362,7 +382,19 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/ders/degerlendirme-ve-formlar.md](docs/ders/degerlendirme-ve-formlar.md) | Puanlama rubriği, teslim kontrol listesi, akran değerlendirme formu |
 | [docs/api/crud-api.md](docs/api/crud-api.md) | CRUD API sözleşmesi: uç noktalar, hata modeli, güvenlik, test stratejisi (P2-09) |
 | [docs/api/sorgu-ve-rapor-api.md](docs/api/sorgu-ve-rapor-api.md) | Sorgu, filtreleme ve rapor API sözleşmesi: çoklu tablo sorguları, sektör karşılaştırması, raporlar (P2-11, P2-12) |
+| [docs/api/pozisyon-yonetimi-api.md](docs/api/pozisyon-yonetimi-api.md) | Pozisyon oluşturma, güncelleme, pasifleştirme ve yetkinlik beklentisi uçları |
+| [docs/api/basvuru-ve-kayit-api.md](docs/api/basvuru-ve-kayit-api.md) | Başvuru oluşturma, geri çekme, firma kabul/ret ve öğrenci kaydı uçları |
+| [docs/api/ogrenci-yetkinlik-api.md](docs/api/ogrenci-yetkinlik-api.md) | Öğrenci yetkinlik kayıtları ve koordinatör onay uçları |
+| [docs/api/kimlik-ve-yetki-api.md](docs/api/kimlik-ve-yetki-api.md) | Kimlik doğrulama ve yetkilendirme sözleşmesi: oturum, CSRF, hız sınırı, rol ve sahiplik kuralları (#22) |
 | [docs/web/ekranlar-ve-akis.md](docs/web/ekranlar-ve-akis.md) | Temel web ekranları, uçtan uca öğrenci akışı ve hata yönetimi (P2-10) |
+| [docs/09-izlenebilirlik.md](docs/09-izlenebilirlik.md) | Gereksinim–test izlenebilirlik matrisi: FR → AC → TC → sonuç (P2-16) |
+| [docs/test/00-test-plani.md](docs/test/00-test-plani.md) | Test planı, TC kimlik düzeni ve test ortamı |
+| [docs/test/01-p2-13-butunluk-test-kayitlari.md](docs/test/01-p2-13-butunluk-test-kayitlari.md) | Veri bütünlüğü test kayıtları (P2-13) |
+| [docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md](docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md) | Güvenli sorgu ve veri minimizasyonu denetimi (P2-14) |
+| [docs/test/03-p2-15-entegrasyon-turu-raporu.md](docs/test/03-p2-15-entegrasyon-turu-raporu.md) | Uçtan uca entegrasyon turu raporu (P2-15) |
+| [docs/test/04-hata-kayitlari.md](docs/test/04-hata-kayitlari.md) | Hata ve eksik özellik kayıtları |
+| [docs/test/05-test-sonuc-ozeti.md](docs/test/05-test-sonuc-ozeti.md) | Test sonuç özeti |
+| [docs/test/06-demo-dogrulama-senaryolari.md](docs/test/06-demo-dogrulama-senaryolari.md) | Demoda gösterilecek test senaryoları (P2-19) |
 
 ## Geliştirme süreci
 
@@ -370,9 +402,10 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 2. Çalışma dalı `feature/<görev-kodu>-<kısa-ad>` biçiminde açılır.
 3. Commit mesajları [Conventional Commits](https://www.conventionalcommits.org/tr/v1.0.0/) biçimindedir. Örnek: `feat(api): firma CRUD uç noktalarını ekle`
 4. Pull request açılır; açıklamasına `Closes #<issue-no>` yazılır. Şablon: `.github/pull_request_template.md`.
-5. En az bir onay alındıktan sonra birleştirme (merge) yapılır.
+5. Pull request ekip lideri tarafından incelenir; bulgular PR'a yorum olarak yazılır.
+6. CI'daki dört zorunlu kontrol (**Lint ve tip denetimi**, **Test (PostgreSQL 16)**, **E2E (Playwright)**, **Güvenlik**) geçtikten sonra squash merge ile birleştirilir ve dal silinir.
 
-Haftalık milestone'lar (Hafta 1–4) ve `rol: *` etiketleri ile görevin sorumlu rolü işaretlenir. `main` dalına doğrudan push yapılmaz.
+Haftalık milestone'lar (Hafta 1–4) ve `rol: *` etiketleri ile görevin sorumlu rolü işaretlenir. `main` dalı korumalıdır: doğrudan push yapılamaz, değişiklikler yalnızca zorunlu kontrolleri geçen pull request'lerle girer.
 
 ## Ekip
 
