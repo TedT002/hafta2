@@ -1033,3 +1033,77 @@ button:focus-visible {
     width: 64px;
   }
 }
+
+/* --- Oturum: giriş kartı, kullanıcı menüsü --- */
+.giris-kabuk {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.giris-karti {
+  width: 100%;
+  max-width: 400px;
+}
+
+.giris-baslik {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+}
+
+.giris-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.sifre-satiri {
+  display: flex;
+  gap: 8px;
+}
+
+.sifre-satiri input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sifre-karti {
+  max-width: 440px;
+}
+
+.ana-alan-ortada {
+  display: flex;
+  justify-content: center;
+}
+
+.kullanici-menusu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.kullanici-ozeti {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  margin-right: 4px;
+  font-size: 0.9rem;
+}
+
+.kullanici-rol {
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+.sekme-buton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sekme-buton:focus-visible {
+  outline-color: #93c5fd;
+}

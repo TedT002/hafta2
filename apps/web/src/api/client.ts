@@ -4,9 +4,11 @@ import type {
   FirmaGuncellemeGovde,
   FirmaKayitGovde,
   FirmaPasiflestirSonucu,
+  GirisGovdesi,
   KategoriDTO,
   OgrenciFiltresi,
   OgrenciListeDTO,
+  OturumDTO,
   PozisyonDetayDTO,
   PozisyonFiltresi,
   PozisyonOzetDTO,
@@ -16,6 +18,7 @@ import type {
   SektorBeklentiDTO,
   SektorDTO,
   SektorKarsilastirmaDTO,
+  SifreDegistirGovdesi,
   SozlukYaniti,
   StajDTO,
   StajDurum,
@@ -27,6 +30,60 @@ import type {
   YetkinlikOlusturGovde,
 } from './types';
 import { ApiIstemciHatasi, hatayiNormalizeEt } from '../utils/hataMesajlari';
+import {
+  OTURUM_BELIRLENEMEDI_MESAJI,
+  benDurumunuSonucaEsle,
+  csrfGerektirenMetotMu,
+  yanitiSiniflandir,
+  type BenSonucu,
+} from '../utils/oturum';
+
+// ---------------------------------------------------------------------------
+// CSRF token'ı ve oturum olayları
+// ---------------------------------------------------------------------------
+
+// CSRF token'ı YALNIZCA bellekte tutulur (localStorage/sessionStorage yok): XSS durumunda bile
+// kalıcı bir sızıntı olmaz; sayfa yenilenince `GET /oturum/ben` ile yeniden alınır.
+let csrfToken: string | null = null;
+
+export function csrfTokeniAyarla(token: string | null): void {
+  csrfToken = token;
+}
+
+export function csrfTokeniVarMi(): boolean {
+  return csrfToken !== null;
+}
+
+export type OturumIstekOlayi = 'oturumDustu' | 'sifreDegisimiGerekli';
+type OturumIstekDinleyicisi = (olay: OturumIstekOlayi) => void;
+
+const oturumDinleyicileri = new Set<OturumIstekDinleyicisi>();
+
+/** Herhangi bir istekte 401 / 403 SIFRE_DEGISTIRILMELI görüldüğünde çağrılır; abonelikten çıkış döner. */
+export function oturumOlayiniDinle(dinleyici: OturumIstekDinleyicisi): () => void {
+  oturumDinleyicileri.add(dinleyici);
+  return () => {
+    oturumDinleyicileri.delete(dinleyici);
+  };
+}
+
+function oturumOlayiYay(hata: unknown, secenekler: IstekSecenekleri): void {
+  if (secenekler.oturumOlayiYayma === false || !(hata instanceof ApiIstemciHatasi)) {
+    return;
+  }
+  const sinif = yanitiSiniflandir(hata.httpDurum, hata.kod, false);
+  if (sinif === 'oturumDustu') {
+    // Düşen oturumun token'ı artık anlamsızdır; yeni girişte yenisi alınır.
+    csrfToken = null;
+    oturumDinleyicileri.forEach((d) => {
+      d('oturumDustu');
+    });
+  } else if (sinif === 'sifreDegisimiGerekli') {
+    oturumDinleyicileri.forEach((d) => {
+      d('sifreDegisimiGerekli');
+    });
+  }
+}
 
 function apiTabanUrlAl(): string {
   const ortamUrl: unknown = import.meta.env.VITE_API_BASE_URL;
@@ -71,13 +128,54 @@ export interface IstekSecenekleri {
   baseUrl?: string;
   /** Bu durum kodlarında, gövde ApiHataYaniti değilse hata fırlatmak yerine gövde döndürülür. */
   kabulDurumlari?: readonly number[];
+  /** false: 401/403 olayı yayınlanmaz ve CSRF yenilemesi denenmez (giriş, `ben`, çıkış uçları). */
+  oturumOlayiYayma?: boolean;
 }
 
+/**
+ * Tek giriş noktası. Olay yayını ve CSRF yenilemesi burada:
+ * 403 CSRF_GECERSIZ (ör. sunucu yeniden başladı/token eskidi) → `GET /oturum/ben` ile token
+ * bir kez yenilenir ve istek bir kez tekrarlanır; yine olmazsa hata olduğu gibi yüzeye çıkar.
+ */
 export async function istekYap<T>(yol: string, secenekler: IstekSecenekleri = {}): Promise<T> {
+  try {
+    return await tekIstekYap<T>(yol, secenekler);
+  } catch (hata) {
+    const csrfYenilenebilir =
+      hata instanceof ApiIstemciHatasi &&
+      hata.httpDurum === 403 &&
+      hata.kod === 'CSRF_GECERSIZ' &&
+      csrfToken !== null &&
+      secenekler.oturumOlayiYayma !== false;
+    if (csrfYenilenebilir) {
+      try {
+        await oturumGetir(secenekler.signal);
+      } catch {
+        oturumOlayiYay(hata, secenekler);
+        throw hata;
+      }
+      try {
+        return await tekIstekYap<T>(yol, secenekler);
+      } catch (ikinci) {
+        oturumOlayiYay(ikinci, secenekler);
+        throw ikinci;
+      }
+    }
+    oturumOlayiYay(hata, secenekler);
+    throw hata;
+  }
+}
+
+async function tekIstekYap<T>(yol: string, secenekler: IstekSecenekleri): Promise<T> {
   const tabanUrl = secenekler.baseUrl ?? apiTabanUrlAl();
   const basliklar: Record<string, string> = {
     Accept: 'application/json',
   };
+  const metot = secenekler.method ?? 'GET';
+  // GET'e başlık eklenmez (gereksiz ön kontrol tetiklemez); token yoksa (oturumsuz/geriye uyum) eklenmez.
+  if (csrfToken !== null && csrfGerektirenMetotMu(metot)) {
+    basliklar['X-CSRF-Token'] = csrfToken;
+  }
   let govdeMetni: string | undefined;
 
   if (secenekler.body !== undefined) {
@@ -88,8 +186,10 @@ export async function istekYap<T>(yol: string, secenekler: IstekSecenekleri = {}
   let yanit: Response;
   try {
     yanit = await fetch(`${tabanUrl}${yol}`, {
-      method: secenekler.method ?? 'GET',
+      method: metot,
       headers: basliklar,
+      // Çerez yalnızca aynı kökene gider (Vite proxy / aynı alan); API tarafında CORS credentials kapalıdır.
+      credentials: 'same-origin',
       body: govdeMetni,
       signal: secenekler.signal,
     });
@@ -368,4 +468,91 @@ export function talepRaporunuGetir(
   return istekYap<TalepRaporuDTO>(`/raporlar/en-cok-talep-edilen-yetkinlikler${sorgu}`, {
     signal,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Oturum uçları (kimlik-ve-yetki-api 5)
+// ---------------------------------------------------------------------------
+
+const OTURUM_UCU: Pick<IstekSecenekleri, 'oturumOlayiYayma'> = { oturumOlayiYayma: false };
+
+export async function oturumGetir(signal?: AbortSignal): Promise<OturumDTO> {
+  const oturum = await istekYap<OturumDTO>('/oturum/ben', { ...OTURUM_UCU, signal });
+  csrfToken = oturum.csrf_token;
+  return oturum;
+}
+
+/** `GET /oturum/ben` sonucunu 200/401/404/diğer ayrımıyla döndürür (404: geriye uyum modu). */
+export async function oturumDurumuGetir(signal?: AbortSignal): Promise<BenSonucu> {
+  try {
+    return benDurumunuSonucaEsle(200, await oturumGetir(signal));
+  } catch (hata) {
+    const h = hatayiNormalizeEt(hata);
+    if (h.agHatasiMi) {
+      return { tur: 'hata', mesaj: OTURUM_BELIRLENEMEDI_MESAJI };
+    }
+    return benDurumunuSonucaEsle(h.httpDurum);
+  }
+}
+
+export async function girisYap(govde: GirisGovdesi): Promise<OturumDTO> {
+  const oturum = await istekYap<OturumDTO>('/oturum/giris', {
+    ...OTURUM_UCU,
+    method: 'POST',
+    body: govde,
+  });
+  csrfToken = oturum.csrf_token;
+  return oturum;
+}
+
+const cikisIstegi = (): Promise<undefined> =>
+  istekYap<undefined>('/oturum/cikis', { ...OTURUM_UCU, method: 'POST' });
+
+function durumMu(hata: unknown, durum: number): boolean {
+  return hata instanceof ApiIstemciHatasi && hata.httpDurum === durum;
+}
+
+/**
+ * Çıkış. Yerel durum (token) YALNIZCA sunucu oturumunun bittiği kesinleşince silinir;
+ * aksi halde kullanıcı çıktığını sanırken sunucu oturumu açık kalırdı.
+ *  - 200/204 veya 401 (zaten oturum yok) → başarı.
+ *  - 403 CSRF_GECERSIZ → `GET /oturum/ben` ile token yenilenip çıkış BİR kez tekrarlanır;
+ *    `ben` 401 dönerse oturum zaten yoktur (başarı); tekrar 403 olursa hata fırlatılır, token korunur.
+ *  - Ağ/sunucu hatası → hata çağırana iletilir (ekran değişmez).
+ */
+export async function cikisYap(): Promise<void> {
+  try {
+    await cikisIstegi();
+  } catch (hata) {
+    if (durumMu(hata, 401)) {
+      csrfToken = null;
+      return;
+    }
+    if (!(durumMu(hata, 403) && (hata as ApiIstemciHatasi).kod === 'CSRF_GECERSIZ')) {
+      throw hata;
+    }
+    try {
+      await oturumGetir(); // taze token alır
+    } catch (benHatasi) {
+      if (!durumMu(benHatasi, 401)) throw benHatasi;
+      csrfToken = null; // oturum zaten yok
+      return;
+    }
+    try {
+      await cikisIstegi();
+    } catch (tekrarHatasi) {
+      if (!durumMu(tekrarHatasi, 401)) throw tekrarHatasi;
+    }
+  }
+  csrfToken = null;
+}
+
+export async function sifreDegistir(govde: SifreDegistirGovdesi): Promise<OturumDTO> {
+  const oturum = await istekYap<OturumDTO>('/oturum/sifre-degistir', {
+    method: 'POST',
+    body: govde,
+  });
+  // Şifre değişince tüm oturumlar yenilenir: yeni token'a geçilir.
+  csrfToken = oturum.csrf_token;
+  return oturum;
 }
