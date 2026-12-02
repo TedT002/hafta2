@@ -7,6 +7,7 @@ import {
   validateIdParam,
   validateQuery,
 } from '../../middleware/validate.js';
+import { aktorZorunlu } from '../oturum/aktor.js';
 import { MESAJ } from '../../errors/messages.js';
 import type { StajServisi } from './staj.service.js';
 import {
@@ -24,10 +25,10 @@ export function createStajRouter(servis: StajServisi): Router {
 
   router.get(
     '/',
-    authorize('OTURUM_GEREKLI'),
+    authorize('KAPSAMLI_OKUMA'),
     validateQuery(stajListeSorgusu),
     async (_istek: Request, yanit: Response) => {
-      const sonuc = await servis.listele(sorguAl<StajListeSorgusu>(yanit));
+      const sonuc = await servis.listele(aktorZorunlu(yanit), sorguAl<StajListeSorgusu>(yanit));
       yanit.status(200).json(sonuc);
     },
   );
@@ -37,7 +38,7 @@ export function createStajRouter(servis: StajServisi): Router {
     authorize('FIRMA_SAHIBI'),
     validateBody(stajOlusturSemasi),
     async (istek: Request<unknown, unknown, StajOlusturGovde>, yanit: Response) => {
-      const staj = await servis.kabulEt(istek.body);
+      const staj = await servis.kabulEt(aktorZorunlu(yanit), istek.body);
       yanit
         .status(201)
         .location(`${istek.baseUrl}/${String(staj.staj_id)}`)
@@ -49,10 +50,10 @@ export function createStajRouter(servis: StajServisi): Router {
 
   router.get(
     '/:id',
-    authorize('OTURUM_GEREKLI'),
+    authorize('KAPSAMLI_OKUMA'),
     validateIdParam('id', 'INTEGER', MESAJ.staj.bulunamadi),
     async (istek: Request<{ id: string }>, yanit: Response) => {
-      yanit.status(200).json(await servis.getir(Number(istek.params.id)));
+      yanit.status(200).json(await servis.getir(aktorZorunlu(yanit), Number(istek.params.id)));
     },
   );
 
@@ -62,7 +63,9 @@ export function createStajRouter(servis: StajServisi): Router {
     validateIdParam('id', 'INTEGER', MESAJ.staj.bulunamadi),
     validateBody(stajGuncellemeSemasi),
     async (istek: Request<{ id: string }, unknown, StajGuncellemeGovde>, yanit: Response) => {
-      yanit.status(200).json(await servis.guncelle(Number(istek.params.id), istek.body));
+      yanit
+        .status(200)
+        .json(await servis.guncelle(aktorZorunlu(yanit), Number(istek.params.id), istek.body));
     },
   );
 

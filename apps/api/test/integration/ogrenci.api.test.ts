@@ -5,6 +5,12 @@ import request from 'supertest';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import {
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku, hataGovdesi } from '../helpers/http.js';
 import {
@@ -49,14 +55,25 @@ interface ListeYaniti {
 
 let havuz: pg.Pool;
 let app: Express;
+// Liste ucu koordinatörün KENDİ öğrencilerini döner: son kurulan koordinatör oturum sahibidir.
+let koordinatorOturum: TestOturumu;
+let koordinator: OturumluIstemci;
+
+async function koordinatorKur(): Promise<number> {
+  const id = await koordinatorEkle(havuz);
+  koordinatorOturum = await koordinatorOturumu(havuz, id);
+  return id;
+}
 
 beforeAll(() => {
   havuz = createTestPool();
   app = createTestApp(havuz);
+  koordinator = oturumlu(app, () => koordinatorOturum);
 });
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  await koordinatorKur();
 });
 
 afterAll(async () => {
@@ -64,7 +81,7 @@ afterAll(async () => {
 });
 
 async function listele(sorgu: string): Promise<ListeYaniti> {
-  const yanit = await request(app).get(`${YOL}${sorgu}`).expect(200);
+  const yanit = await koordinator.get(`${YOL}${sorgu}`).expect(200);
   return govdeOku<ListeYaniti>(yanit);
 }
 
@@ -84,8 +101,8 @@ describe('GET /ogrenciler — F-5: koordinatör + yetkinlik + minimum seviye ve 
   it('yalnızca o koordinatörün, koşulu sağlayan öğrencileri döner; beyan düzeyindeki yoktur', async () => {
     const kategori = await kategoriEkle(havuz);
     const sql = await yetkinlikEkle(havuz, { kategoriId: kategori, ad: 'SQL' });
-    const k1 = await koordinatorEkle(havuz);
-    const k2 = await koordinatorEkle(havuz);
+    const k1 = await koordinatorKur();
+    const k2 = await koordinatorKur();
     const uygun = await ogrenciEkle(havuz, { koordinatorId: k2, ad: 'Emre', soyad: 'Taşdelen' });
     const beyanli = await ogrenciEkle(havuz, { koordinatorId: k2, ad: 'Beyan', soyad: 'Düzeyi' });
     const dusukSeviye = await ogrenciEkle(havuz, {
@@ -119,7 +136,7 @@ describe('GET /ogrenciler — F-5: koordinatör + yetkinlik + minimum seviye ve 
     });
 
     const liste = await listele(
-      `?koordinator_id=${String(k2)}&yetkinlik_id=${String(sql)}&min_seviye_id=2&min_onay_duzeyi_id=2`,
+      `?yetkinlik_id=${String(sql)}&min_seviye_id=2&min_onay_duzeyi_id=2`,
     );
 
     expect(idler(liste)).toEqual([uygun]);
@@ -138,7 +155,7 @@ describe('GET /ogrenciler — F-5: koordinatör + yetkinlik + minimum seviye ve 
   it('min_seviye_id ve min_onay_duzeyi_id sınırı dahildir (>=)', async () => {
     const kategori = await kategoriEkle(havuz);
     const y = await yetkinlikEkle(havuz, { kategoriId: kategori });
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const orta = await ogrenciEkle(havuz, { koordinatorId: k });
     const ileri = await ogrenciEkle(havuz, { koordinatorId: k });
     await ogrenciYetkinlikEkle(havuz, { ogrenciId: orta, yetkinlikId: y, seviyeId: 2 });
@@ -159,7 +176,7 @@ describe('GET /ogrenciler — F-5: koordinatör + yetkinlik + minimum seviye ve 
   it('firma onayı onay düzeyi 3 sayılır ve min_onay_duzeyi_id=3 yalnızca onu bulur', async () => {
     const kategori = await kategoriEkle(havuz);
     const y = await yetkinlikEkle(havuz, { kategoriId: kategori });
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const firmaOnayli = await ogrenciEkle(havuz, { koordinatorId: k });
     const koordOnayli = await ogrenciEkle(havuz, { koordinatorId: k });
     const firmaId = await firmaKararliKurulum(firmaOnayli);
@@ -187,7 +204,7 @@ describe('GET /ogrenciler — F-6 ve sayılan kayıt kuralı (İK-47)', () => {
   it('F-6: koordinatör onaylı ama firma tarafından reddedilmiş tek kayıt sayılmaz', async () => {
     const kategori = await kategoriEkle(havuz);
     const docker = await yetkinlikEkle(havuz, { kategoriId: kategori, ad: 'Docker' });
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const reddedilen = await ogrenciEkle(havuz, { koordinatorId: k, ad: 'Ece' });
     const normal = await ogrenciEkle(havuz, { koordinatorId: k, ad: 'Diğer' });
     const firmaId = await firmaKararliKurulum(reddedilen);
@@ -214,7 +231,7 @@ describe('GET /ogrenciler — F-6 ve sayılan kayıt kuralı (İK-47)', () => {
     // Şema bu kombinasyona izin verir (firma kararı koordinatörden bağımsızdır, İK-12).
     const kategori = await kategoriEkle(havuz);
     const y = await yetkinlikEkle(havuz, { kategoriId: kategori });
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId: k });
     const firmaId = await firmaKararliKurulum(ogrenci);
     await ogrenciYetkinlikEkle(havuz, {
@@ -234,7 +251,7 @@ describe('GET /ogrenciler — F-6 ve sayılan kayıt kuralı (İK-47)', () => {
   it('koordinatör reddi sayılmaz; beyan ve bekliyor onay düzeyi 1 olarak sayılır', async () => {
     const kategori = await kategoriEkle(havuz);
     const y = await yetkinlikEkle(havuz, { kategoriId: kategori });
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const reddedilmis = await ogrenciEkle(havuz, { koordinatorId: k });
     const beyan = await ogrenciEkle(havuz, { koordinatorId: k });
     const bekliyor = await ogrenciEkle(havuz, { koordinatorId: k });
@@ -263,7 +280,7 @@ describe('GET /ogrenciler — F-6 ve sayılan kayıt kuralı (İK-47)', () => {
   it('eslesen_kayit: koşulu sağlayanlar arasında seviyesi, eşitlikte onay düzeyi en yüksek olan', async () => {
     const kategori = await kategoriEkle(havuz);
     const y = await yetkinlikEkle(havuz, { kategoriId: kategori });
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const o = await ogrenciEkle(havuz, { koordinatorId: k });
     // İK-04: seviye yalnızca yükselir; bu yüzden artan sırada eklenir.
     await ogrenciYetkinlikEkle(havuz, {
@@ -286,7 +303,7 @@ describe('GET /ogrenciler — F-6 ve sayılan kayıt kuralı (İK-47)', () => {
   it('öğrenci tek satır döner (birden çok kaydı olsa da) ve toplam öğrenci sayısıdır', async () => {
     const kategori = await kategoriEkle(havuz);
     const y = await yetkinlikEkle(havuz, { kategoriId: kategori });
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const o = await ogrenciEkle(havuz, { koordinatorId: k });
     for (const seviyeId of [1, 2, 3]) {
       await ogrenciYetkinlikEkle(havuz, { ogrenciId: o, yetkinlikId: y, seviyeId });
@@ -299,7 +316,7 @@ describe('GET /ogrenciler — F-6 ve sayılan kayıt kuralı (İK-47)', () => {
   });
 
   it('yetkinlik verilmezse eslesen_kayit null; yalnızca aktif öğrenciler listelenir', async () => {
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const aktif = await ogrenciEkle(havuz, { koordinatorId: k });
     await ogrenciEkle(havuz, { koordinatorId: k, aktif: false });
 
@@ -312,25 +329,39 @@ describe('GET /ogrenciler — F-6 ve sayılan kayıt kuralı (İK-47)', () => {
   it('pasif öğrenci yetkinlik filtresinde de listelenmez', async () => {
     const kategori = await kategoriEkle(havuz);
     const y = await yetkinlikEkle(havuz, { kategoriId: kategori });
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const pasif = await ogrenciEkle(havuz, { koordinatorId: k, aktif: false });
     await ogrenciYetkinlikEkle(havuz, { ogrenciId: pasif, yetkinlikId: y });
 
     expect((await listele(`?yetkinlik_id=${String(y)}`)).veri).toEqual([]);
   });
 
-  it('var olmayan koordinator_id ve yetkinlik_id boş liste döner', async () => {
-    const k = await koordinatorEkle(havuz);
+  it('var olmayan yetkinlik_id boş liste döner', async () => {
+    const k = await koordinatorKur();
     await ogrenciEkle(havuz, { koordinatorId: k });
 
-    expect((await listele('?koordinator_id=30000')).veri).toEqual([]);
     expect((await listele('?yetkinlik_id=30000')).veri).toEqual([]);
+  });
+
+  // Sözleşme 6.7: koordinator_id doğrulanır ama yok sayılır; liste her zaman oturumdaki koordinatörün öğrencileridir.
+  it('?koordinator_id=<başka koordinatör> yok sayılır: yalnızca oturumdaki koordinatörün öğrencileri döner', async () => {
+    const benim = await koordinatorKur();
+    const baska = await koordinatorEkle(havuz);
+    const kendi = await ogrenciEkle(havuz, { koordinatorId: benim });
+    const yabanci = await ogrenciEkle(havuz, { koordinatorId: baska });
+
+    for (const sorgu of [`?koordinator_id=${String(baska)}`, '?koordinator_id=30000', '']) {
+      const liste = await listele(sorgu);
+      expect(idler(liste)).toEqual([kendi]);
+      expect(liste.sayfalama.toplam).toBe(1);
+    }
+    expect(yabanci).toBeGreaterThan(0);
   });
 });
 
 describe('GET /ogrenciler — arama, sıralama, sayfalama, gizlilik', () => {
   it('ara: ad, soyad ve öğrenci numarasında alt dize, büyük/küçük harf duyarsız', async () => {
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const ayse = await ogrenciEkle(havuz, {
       koordinatorId: k,
       ad: 'Ayşe',
@@ -358,7 +389,7 @@ describe('GET /ogrenciler — arama, sıralama, sayfalama, gizlilik', () => {
   });
 
   it('ara: küçük harfli "ismail" hem "İsmail" (tr-TR) hem "Ismail" (ICU) kaydını bulur', async () => {
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const turkce = await ogrenciEkle(havuz, { koordinatorId: k, ad: 'İsmail', soyad: 'Kara' });
     const ingilizce = await ogrenciEkle(havuz, { koordinatorId: k, ad: 'Ismail', soyad: 'Demir' });
 
@@ -371,7 +402,7 @@ describe('GET /ogrenciler — arama, sıralama, sayfalama, gizlilik', () => {
   });
 
   it('ara içindeki % ve _ düz karakterdir; enjeksiyon denemesi sonuçsuz ve hatasızdır', async () => {
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     await ogrenciEkle(havuz, { koordinatorId: k, ad: 'Ali', soyad: 'Veli' });
 
     expect((await listele('?ara=%25')).veri).toEqual([]);
@@ -381,7 +412,7 @@ describe('GET /ogrenciler — arama, sıralama, sayfalama, gizlilik', () => {
   });
 
   it('soyad, ad, ogrenci_id sırasıyla sıralar; limit/offset ve toplam doğrudur', async () => {
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const c = await ogrenciEkle(havuz, { koordinatorId: k, ad: 'Ece', soyad: 'Tan' });
     const a = await ogrenciEkle(havuz, { koordinatorId: k, ad: 'Ali', soyad: 'Tan' });
     const b = await ogrenciEkle(havuz, { koordinatorId: k, ad: 'Can', soyad: 'Acar' });
@@ -396,10 +427,10 @@ describe('GET /ogrenciler — arama, sıralama, sayfalama, gizlilik', () => {
   });
 
   it('yanıtta e-posta, kullanıcı adı, hakkımda ve CV alanı yoktur', async () => {
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     await ogrenciEkle(havuz, { koordinatorId: k });
 
-    const yanit = await request(app).get(YOL).expect(200);
+    const yanit = await koordinator.get(YOL).expect(200);
     const metin = JSON.stringify(yanit.body);
 
     for (const yasakli of [
@@ -430,7 +461,7 @@ describe('GET /ogrenciler — arama, sıralama, sayfalama, gizlilik', () => {
 
 describe('GET /ogrenciler — doğrulama ve yöntem', () => {
   async function hataAl(sorgu: string) {
-    const yanit = await request(app).get(`${YOL}${sorgu}`);
+    const yanit = await koordinator.get(`${YOL}${sorgu}`);
     return {
       durum: yanit.status,
       kod: hataGovdesi(yanit).hata.kod,
@@ -486,7 +517,7 @@ describe('GET /ogrenciler — doğrulama ve yöntem', () => {
 
 describe('findOgrenciOzetById (rapor modülü için paylaşılan sorgu)', () => {
   it('aktif ve pasif öğrenciyi aktif_mi ile döner; kişisel alan içermez; olmayan kimlik null', async () => {
-    const k = await koordinatorEkle(havuz);
+    const k = await koordinatorKur();
     const aktif = await ogrenciEkle(havuz, {
       koordinatorId: k,
       ad: 'Ece',
@@ -494,8 +525,9 @@ describe('findOgrenciOzetById (rapor modülü için paylaşılan sorgu)', () => 
       ogrenciNo: '20220001',
     });
     const pasif = await ogrenciEkle(havuz, { koordinatorId: k, aktif: false });
+    const kapsam = { ogrenci_id: null, koordinator_id: k };
 
-    const aktifOzet = await findOgrenciOzetById(havuz, aktif);
+    const aktifOzet = await findOgrenciOzetById(havuz, aktif, kapsam);
     expect(aktifOzet).toEqual({
       ogrenci_id: aktif,
       ogrenci_no: '20220001',
@@ -505,7 +537,28 @@ describe('findOgrenciOzetById (rapor modülü için paylaşılan sorgu)', () => 
       sinif: 2,
       aktif_mi: true,
     });
-    expect((await findOgrenciOzetById(havuz, pasif))?.aktif_mi).toBe(false);
-    expect(await findOgrenciOzetById(havuz, 999999)).toBeNull();
+    expect((await findOgrenciOzetById(havuz, pasif, kapsam))?.aktif_mi).toBe(false);
+    expect(await findOgrenciOzetById(havuz, 999999, kapsam)).toBeNull();
+  });
+
+  it('kapsam aynı sorgudadır: başka koordinatörün öğrencisi null; öğrenci yalnızca kendini görür; kapsamsız çağrı hiçbir şey görmez', async () => {
+    const k = await koordinatorEkle(havuz);
+    const baska = await koordinatorEkle(havuz);
+    const ogrenci = await ogrenciEkle(havuz, { koordinatorId: k });
+    const digerOgrenci = await ogrenciEkle(havuz, { koordinatorId: k });
+
+    expect(
+      await findOgrenciOzetById(havuz, ogrenci, { ogrenci_id: null, koordinator_id: baska }),
+    ).toBeNull();
+    expect(
+      (await findOgrenciOzetById(havuz, ogrenci, { ogrenci_id: ogrenci, koordinator_id: null }))
+        ?.ogrenci_id,
+    ).toBe(ogrenci);
+    expect(
+      await findOgrenciOzetById(havuz, digerOgrenci, { ogrenci_id: ogrenci, koordinator_id: null }),
+    ).toBeNull();
+    expect(
+      await findOgrenciOzetById(havuz, ogrenci, { ogrenci_id: null, koordinator_id: null }),
+    ).toBeNull();
   });
 });

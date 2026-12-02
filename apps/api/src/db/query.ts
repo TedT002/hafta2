@@ -8,11 +8,7 @@ import { isPgHatasi, pgHatasiniEsle } from '../errors/pg-error-map.js';
 export type Queryable = Pool | PoolClient;
 
 // text her zaman sabit bir SQL metnidir; kullanıcı girdisi yalnızca params ile gider (sözleşme 3.3).
-export async function query<T>(
-  db: Queryable,
-  text: string,
-  params: unknown[] = [],
-): Promise<T[]> {
+export async function query<T>(db: Queryable, text: string, params: unknown[] = []): Promise<T[]> {
   const sonuc = await db.query<QueryResultRow>(text, params);
   // pg satırları genel tip olarak döner; repository her sorguda beklenen
   // satır tipini açıkça belirtir. Dönüşüm tek noktada, burada yapılır.
@@ -74,7 +70,10 @@ export async function withTransaction<T>(
         logger.warn({ sqlstate: sqlstateAl(hata), deneme }, 'Eşzamanlılık çakışması tekrarlandı');
         throw eszamanliIslem();
       }
-      logger.warn({ sqlstate: sqlstateAl(hata), deneme }, 'Eşzamanlılık çakışması; yeniden deneniyor');
+      logger.warn(
+        { sqlstate: sqlstateAl(hata), deneme },
+        'Eşzamanlılık çakışması; yeniden deneniyor',
+      );
       await bekle(rastgeleBeklemeMs());
     }
   }

@@ -1,21 +1,17 @@
 import pg, { type Pool } from 'pg';
 import { logger } from '../config/logger.js';
-import {
-  STATEMENT_TIMEOUT_MS,
-  VARSAYILAN_KILIT_ZAMAN_ASIMI_MS,
-} from '../config/zaman-asimlari.js';
+import { STATEMENT_TIMEOUT_MS, VARSAYILAN_KILIT_ZAMAN_ASIMI_MS } from '../config/zaman-asimlari.js';
 
 // Tip ayarları modül yüklenirken bir kez uygulanır (sözleşme 3.1).
 // DATE: saat dilimi kaymasını önlemek için düz metin 'YYYY-MM-DD' olarak okunur.
 // TIMESTAMPTZ: pg'nin kendi ayrıştırıcısı çalıştırılır, sonuç UTC ISO 8601 metnine çevrilir.
 pg.types.setTypeParser(pg.types.builtins.DATE, (deger: string) => deger);
 // pg tip tanımı dönüş tipini any olarak verir; beklenen imza burada açıkça belirtilir.
-const zamanAyristiricisi = pg.types.getTypeParser(
-  pg.types.builtins.TIMESTAMPTZ,
-) as (deger: string) => unknown;
-pg.types.setTypeParser(
-  pg.types.builtins.TIMESTAMPTZ,
-  (deger: string) => (zamanAyristiricisi(deger) as Date).toISOString(),
+const zamanAyristiricisi = pg.types.getTypeParser(pg.types.builtins.TIMESTAMPTZ) as (
+  deger: string,
+) => unknown;
+pg.types.setTypeParser(pg.types.builtins.TIMESTAMPTZ, (deger: string) =>
+  (zamanAyristiricisi(deger) as Date).toISOString(),
 );
 
 // Havuz ayarları sabittir (ortam değişkeni değildir, sözleşme 3.1).

@@ -145,6 +145,15 @@ export class Veri {
     };
   }
 
+  /** Öğrencinin bağlı olduğu koordinatör (İK-27 kapsamlı okuma için doğru koordinatör bağlamı seçilir). */
+  async ogrenciKoordinatoru(ogrenciId: number): Promise<number> {
+    const satir = await this.tek<{ koordinator_id: number }>(
+      'SELECT koordinator_id FROM ogrenci WHERE ogrenci_id = $1',
+      [ogrenciId],
+    );
+    return satir.koordinator_id;
+  }
+
   async basvuruDurumu(basvuruId: number): Promise<BasvuruDurumu> {
     return this.tek<BasvuruDurumu>(
       'SELECT durum, karar_aciklama FROM basvuru WHERE basvuru_id = $1',

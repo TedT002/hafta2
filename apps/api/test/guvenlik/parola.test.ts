@@ -7,6 +7,13 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { query } from '../../src/db/query.js';
 import { createTestApp } from '../helpers/app.js';
+import {
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
+import { koordinatorEkle } from '../setup/fixtures.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku } from '../helpers/http.js';
 import { seedliVeritabaniKur, type GeciciVeritabani } from '../helpers/seedli-veritabani.js';
@@ -23,14 +30,19 @@ const KAYIT = {
 
 let havuz: Pool;
 let app: Express;
+// Firma kaydı oturumsuzdur (HERKESE_ACIK); okuma/güncelleme/pasifleştirme koordinatör oturumuyla yapılır.
+let koordinatorOturum: TestOturumu;
+let koordinator: OturumluIstemci;
 
 beforeAll(() => {
   havuz = createTestPool();
   app = createTestApp(havuz);
+  koordinator = oturumlu(app, () => koordinatorOturum);
 });
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  koordinatorOturum = await koordinatorOturumu(havuz, await koordinatorEkle(havuz));
 });
 
 afterAll(async () => {
@@ -74,7 +86,11 @@ describe('TC-N01.1: parola bcrypt ile saklanır', () => {
         ad: 'İkinci A.Ş.',
       });
 
-    const satirlar = await query<{ sifre_hash: string }>(havuz, 'SELECT sifre_hash FROM kullanici');
+    // Yalnızca kayıtla oluşan firma hesapları (testin oturum için kurduğu koordinatör hariç).
+    const satirlar = await query<{ sifre_hash: string }>(
+      havuz,
+      "SELECT sifre_hash FROM kullanici WHERE rol = 'firma'",
+    );
 
     expect(satirlar).toHaveLength(2);
     expect(satirlar[0]?.sifre_hash).not.toBe(satirlar[1]?.sifre_hash);
@@ -115,12 +131,10 @@ describe('TC-N01.3 / TC-N01.4: parola alanı hiçbir yerde açığa çıkmaz', (
 
     const yanitlar = [
       olustur,
-      await request(app).get(API),
-      await request(app).get(`${API}/${String(firmaId)}`),
-      await request(app)
-        .patch(`${API}/${String(firmaId)}`)
-        .send({ sehir: 'Ankara' }),
-      await request(app).delete(`${API}/${String(firmaId)}`),
+      await koordinator.get(API),
+      await koordinator.get(`${API}/${String(firmaId)}`),
+      await koordinator.patch(`${API}/${String(firmaId)}`).send({ sehir: 'Ankara' }),
+      await koordinator.delete(`${API}/${String(firmaId)}`),
     ];
 
     expect(yanitlar.map((y) => y.status)).toEqual([201, 200, 200, 200, 200]);

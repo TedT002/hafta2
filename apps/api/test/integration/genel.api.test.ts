@@ -6,6 +6,12 @@ import request from 'supertest';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import {
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { expectTemizHataYaniti, govdeOku, hataGovdesi } from '../helpers/http.js';
 import {
@@ -29,14 +35,18 @@ interface ListeGovdesi {
 
 let havuz: pg.Pool;
 let app: Express;
+let koordinatorOturum: TestOturumu;
+let koordinator: OturumluIstemci;
 
 beforeAll(() => {
   havuz = createTestPool();
   app = createTestApp(havuz);
+  koordinator = oturumlu(app, () => koordinatorOturum);
 });
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  koordinatorOturum = await koordinatorOturumu(havuz, await koordinatorEkle(havuz));
 });
 
 afterAll(async () => {
@@ -67,7 +77,7 @@ describe('bozuk ve desteklenmeyen gövde (AK-18)', () => {
   });
 
   it('JSON nesnesi olmayan gövde (düz metin JSON değeri) 400 döner', async () => {
-    const yanit = await request(app)
+    const yanit = await koordinator
       .patch('/api/v1/yetkinlikler/1')
       .set('Content-Type', 'application/json')
       .send('"merhaba"');
@@ -79,7 +89,7 @@ describe('bozuk ve desteklenmeyen gövde (AK-18)', () => {
     const buyukGovde = { ad: 'x'.repeat(110_000) };
 
     const kayit = await request(app).post('/api/v1/firmalar').send(buyukGovde);
-    const guncelleme = await request(app).patch('/api/v1/firmalar/1').send(buyukGovde);
+    const guncelleme = await koordinator.patch('/api/v1/firmalar/1').send(buyukGovde);
 
     expect(kayit.status).toBe(413);
     expect(hataGovdesi(kayit).hata.kod).toBe('ICERIK_COK_BUYUK');
@@ -98,7 +108,7 @@ describe('bozuk ve desteklenmeyen gövde (AK-18)', () => {
   });
 
   it('bilinmeyen gövde alanı 422 "Bu alan kabul edilmez" ile reddedilir', async () => {
-    const yanit = await request(app)
+    const yanit = await koordinator
       .post('/api/v1/yetkinlikler')
       .send({ ad: 'Redis', kategori_id: 1, bilinmeyen_alan: 'x' });
 
@@ -142,7 +152,7 @@ describe('yol ve yöntem hataları (AK-19)', () => {
 
 describe('liste sayfalama sözleşmesi (AK-16)', () => {
   it('varsayılan sayfalama limit 20 ve offset 0 döner; boş listede toplam 0', async () => {
-    const yanit = await request(app).get('/api/v1/firmalar');
+    const yanit = await koordinator.get('/api/v1/firmalar');
 
     expect(yanit.status).toBe(200);
     expect(yanit.body).toEqual({ veri: [], sayfalama: { limit: 20, offset: 0, toplam: 0 } });
@@ -156,7 +166,7 @@ describe('liste sayfalama sözleşmesi (AK-16)', () => {
     ['/api/v1/stajlar?limit=101', 'limit'],
     ['/api/v1/stajlar?limit=abc', 'limit'],
   ])('%s → 422 ve alan %s', async (yol, alan) => {
-    const yanit = await request(app).get(yol);
+    const yanit = await koordinator.get(yol);
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.kod).toBe('DOGRULAMA_HATASI');
@@ -170,7 +180,7 @@ describe('liste sayfalama sözleşmesi (AK-16)', () => {
       await firmaEkle(havuz, { sektorId: sektor, ad: `Firma ${String(i)} A.Ş.` });
     }
 
-    const yanit = await request(app).get('/api/v1/firmalar?limit=2&offset=0');
+    const yanit = await koordinator.get('/api/v1/firmalar?limit=2&offset=0');
 
     expect(govdeOku<ListeGovdesi>(yanit).veri).toHaveLength(2);
     expect(govdeOku<ListeGovdesi>(yanit).sayfalama).toEqual({ limit: 2, offset: 0, toplam: 3 });
@@ -183,6 +193,8 @@ describe('veri biçimi (AK-21)', () => {
     const firma = await firmaEkle(havuz, { sektorId: sektor });
     const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
     const koordinatorId = await koordinatorEkle(havuz);
+    // Staj okuması öğrencinin koordinatörüyle yapılır (İK-27).
+    koordinatorOturum = await koordinatorOturumu(havuz, koordinatorId);
     const ogrenciId = await ogrenciEkle(havuz, { koordinatorId });
     await stajliBasvuruEkle(havuz, {
       ogrenciId,
@@ -191,7 +203,7 @@ describe('veri biçimi (AK-21)', () => {
       bitisTarihi: '2027-07-31',
     });
 
-    const yanit = await request(app).get('/api/v1/stajlar');
+    const yanit = await koordinator.get('/api/v1/stajlar');
 
     expect(govdeOku<StajListesi>(yanit).veri[0]).toMatchObject({
       baslangic_tarihi: '2027-02-01',
@@ -200,7 +212,7 @@ describe('veri biçimi (AK-21)', () => {
   });
 
   it('COUNT sonuçları sayı olarak döner (bigint metni değil)', async () => {
-    const yanit = await request(app).get('/api/v1/firmalar');
+    const yanit = await koordinator.get('/api/v1/firmalar');
 
     expect(typeof govdeOku<ListeGovdesi>(yanit).sayfalama.toplam).toBe('number');
   });
@@ -226,7 +238,7 @@ describe('hata yanıtları gizliliği (AK-15, NFR-08)', () => {
   });
 
   it('hata yanıtı yalnızca hata zarfını içerir (kod, mesaj, alanlar)', async () => {
-    const yanit = await request(app).get('/api/v1/stajlar/abc');
+    const yanit = await koordinator.get('/api/v1/stajlar/abc');
 
     expect(Object.keys(govdeOku<object>(yanit))).toEqual(['hata']);
     expect(Object.keys(hataGovdesi(yanit).hata).sort()).toEqual(['alanlar', 'kod', 'mesaj']);
@@ -238,14 +250,14 @@ describe('Host başlığı izin listesi (DNS rebinding savunması)', () => {
   const SAGLIK = '/api/v1/saglik';
 
   it('supertest varsayılan Host başlığı (127.0.0.1:<port>) kabul edilir', async () => {
-    const yanit = await request(app).get('/api/v1/sektorler');
+    const yanit = await koordinator.get('/api/v1/sektorler');
     expect(yanit.status).toBe(200);
   });
 
   it.each(['127.0.0.1:3000', 'localhost', 'localhost:5173', '[::1]:3000', 'LOCALHOST:3000'])(
     'Host: %s kabul edilir',
     async (host) => {
-      const yanit = await request(app).get('/api/v1/sektorler').set('Host', host);
+      const yanit = await koordinator.get('/api/v1/sektorler').set('Host', host);
       expect(yanit.status).toBe(200);
     },
   );

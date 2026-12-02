@@ -1,4 +1,4 @@
-// Başlatma koruması: yetkilendirme yer tutucusu dururken loopback dışı HOST ve production reddedilir.
+// Başlatma koruması: üretim önkoşulları tamamlanmadan loopback dışı HOST ve production reddedilir.
 import { describe, expect, it } from 'vitest';
 import {
   PRODUCTION_ENGEL_MESAJI,
@@ -22,7 +22,7 @@ describe('loopbackMu', () => {
   );
 });
 
-describe('baslatmaEngeli (yetkilendirme uygulanmadı)', () => {
+describe('baslatmaEngeli (üretim önkoşulları tamamlanmadı)', () => {
   it.each(['development', 'test'] as const)(
     'NODE_ENV=%s iken loopback dışı HOST (0.0.0.0) reddedilir; mesaj Türkçe ve HOST değerini içerir',
     (nodeEnv) => {
@@ -52,11 +52,11 @@ describe('baslatmaEngeli (yetkilendirme uygulanmadı)', () => {
     );
   });
 
-  it('yetkilendirme uygulandıysa engel yoktur', () => {
+  it('üretim önkoşulları tamamlandıysa engel yoktur', () => {
     expect(baslatmaEngeli({ host: '0.0.0.0', nodeEnv: 'production' }, true)).toBeNull();
   });
 
-  it('varsayılan davranış (yer tutucu hâlâ duruyor): 0.0.0.0 reddedilir', () => {
+  it('varsayılan davranış (önkoşullar hâlâ eksik): 0.0.0.0 reddedilir', () => {
     expect(baslatmaEngeli({ host: '0.0.0.0', nodeEnv: 'development' })).not.toBeNull();
   });
 });

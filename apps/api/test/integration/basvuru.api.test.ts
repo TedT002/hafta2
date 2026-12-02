@@ -5,6 +5,14 @@ import request from 'supertest';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import {
+  firmaOturumu,
+  koordinatorOturumu,
+  ogrenciOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { expectTemizHataYaniti, govdeOku, hataGovdesi } from '../helpers/http.js';
 import {
@@ -51,11 +59,22 @@ const BASVURU_DTO_ANAHTARLARI = [
 
 let havuz: pg.Pool;
 let app: Express;
+// Rol bazlı istemciler: oturumlar testin kurduğu fixture'dan (temelKur) seçilir; veri tabanı her testte temizlendiği için
+// beforeEach/temelKur yeniden üretir. ogr: başvuran öğrenci, frm: pozisyonun firması, koord: öğrencinin koordinatörü.
+let ogrenciOturum: TestOturumu;
+let firmaOturum: TestOturumu;
+let koordinatorOturum: TestOturumu;
+let ogr: OturumluIstemci;
+let frm: OturumluIstemci;
+let koord: OturumluIstemci;
 
 beforeAll(() => {
   // lock_timeout yükseltilir (8 sn): eşzamanlılık testleri kilitte beklemeyi 4 sn'ye kadar yoklar.
   havuz = createTestPool(8_000);
   app = createTestApp(havuz);
+  ogr = oturumlu(app, () => ogrenciOturum);
+  frm = oturumlu(app, () => firmaOturum);
+  koord = oturumlu(app, () => koordinatorOturum);
 });
 
 beforeEach(async () => {
@@ -84,6 +103,9 @@ async function temelKur(): Promise<{
     firmaId: firma.firmaId,
     baslik: 'Backend Stajyeri',
   });
+  ogrenciOturum = await ogrenciOturumu(havuz, ogrenciId);
+  firmaOturum = await firmaOturumu(havuz, firma.firmaId);
+  koordinatorOturum = await koordinatorOturumu(havuz, koordinatorId);
   return {
     ogrenciId,
     pozisyonId,
@@ -98,9 +120,7 @@ async function sayi(metin: string, params: unknown[] = []): Promise<number> {
 }
 
 function basvur(govde: unknown): request.Test {
-  return request(app)
-    .post(YOL)
-    .send(govde as object);
+  return ogr.post(YOL).send(govde as object);
 }
 
 async function durumOku(basvuruId: number): Promise<string> {
@@ -149,7 +169,7 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
   it('aktif pozisyona beklemede başvuru oluşturur; 201, Location ve tam BasvuruDTO döner (AC-16.1)', async () => {
     const { ogrenciId, pozisyonId, firmaId } = await temelKur();
 
-    const yanit = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId });
+    const yanit = await basvur({ pozisyon_id: pozisyonId });
 
     expect(yanit.status).toBe(201);
     const b = govdeOku<BasvuruYanit>(yanit);
@@ -174,7 +194,7 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
     const { ogrenciId, pozisyonId } = await temelKur();
     await basvuruEkle(havuz, { ogrenciId, pozisyonId });
 
-    const yanit = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId });
+    const yanit = await basvur({ pozisyon_id: pozisyonId });
 
     expect(yanit.status).toBe(409);
     expect(hataGovdesi(yanit).hata.kod).toBe('BENZERSIZ_CAKISMA');
@@ -188,7 +208,7 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
     const { ogrenciId, pozisyonId } = await temelKur();
     await stajliBasvuruEkle(havuz, { ogrenciId, pozisyonId });
 
-    const yanit = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId });
+    const yanit = await basvur({ pozisyon_id: pozisyonId });
 
     expect(yanit.status).toBe(409);
     expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty('pozisyon_id');
@@ -200,7 +220,7 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
       const { ogrenciId, pozisyonId } = await temelKur();
       const eskiId = await basvuruEkle(havuz, { ogrenciId, pozisyonId, durum: eskiDurum });
 
-      const yanit = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId });
+      const yanit = await basvur({ pozisyon_id: pozisyonId });
 
       expect(yanit.status).toBe(201);
       const yeni = govdeOku<BasvuruYanit>(yanit);
@@ -216,7 +236,7 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
     await havuz.query(`UPDATE staj SET durum = 'iptal' WHERE staj_id = $1`, [stajId]);
     expect(await durumOku(basvuruId)).toBe('kapandi');
 
-    const yanit = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId });
+    const yanit = await basvur({ pozisyon_id: pozisyonId });
 
     expect(yanit.status).toBe(201);
   });
@@ -224,29 +244,31 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
   it('ret sonrası yeniden yapılan başvuru da beklemedeyken tekrar başvuru yine 409 alır', async () => {
     const { ogrenciId, pozisyonId } = await temelKur();
     await basvuruEkle(havuz, { ogrenciId, pozisyonId, durum: 'ret' });
-    expect((await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId })).status).toBe(201);
+    expect((await basvur({ pozisyon_id: pozisyonId })).status).toBe(201);
 
-    const ucuncu = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId });
+    const ucuncu = await basvur({ pozisyon_id: pozisyonId });
 
     expect(ucuncu.status).toBe(409);
   });
 
   it('farklı öğrenciler aynı pozisyona başvurabilir; aynı öğrenci farklı pozisyonlara başvurabilir', async () => {
-    const { ogrenciId, pozisyonId, firmaId } = await temelKur();
+    const { pozisyonId, firmaId } = await temelKur();
     const koordinatorId = await koordinatorEkle(havuz);
     const digerOgrenci = await ogrenciEkle(havuz, { koordinatorId });
     const digerPozisyon = await pozisyonEkle(havuz, { firmaId, baslik: 'Frontend Stajyeri' });
 
-    expect((await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId })).status).toBe(201);
-    expect((await basvur({ ogrenci_id: digerOgrenci, pozisyon_id: pozisyonId })).status).toBe(201);
-    expect((await basvur({ ogrenci_id: ogrenciId, pozisyon_id: digerPozisyon })).status).toBe(201);
+    expect((await basvur({ pozisyon_id: pozisyonId })).status).toBe(201);
+    expect((await basvur({ pozisyon_id: digerPozisyon })).status).toBe(201);
+    // İkinci öğrenci kendi oturumuyla aynı pozisyona başvurur.
+    ogrenciOturum = await ogrenciOturumu(havuz, digerOgrenci);
+    expect((await basvur({ pozisyon_id: pozisyonId })).status).toBe(201);
   });
 
   it('pasif pozisyona başvuru 422 IS_KURALI_IHLALI (İK-18) döner ve satır oluşmaz (AC-16.3)', async () => {
-    const { ogrenciId, firmaId } = await temelKur();
+    const { firmaId } = await temelKur();
     const pasif = await pozisyonEkle(havuz, { firmaId, baslik: 'Kapalı İlan', aktif: false });
 
-    const yanit = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pasif });
+    const yanit = await basvur({ pozisyon_id: pasif });
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.kod).toBe('IS_KURALI_IHLALI');
@@ -256,11 +278,11 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
   });
 
   it('pasif firmanın (aktif işaretli) pozisyonuna başvuru 422 döner', async () => {
-    const { ogrenciId } = await temelKur();
+    await temelKur();
     const pasifFirma = await firmaEkle(havuz, { ad: 'Pasif Firma A.Ş.', aktif: false });
     const pozisyonId = await pozisyonEkle(havuz, { firmaId: pasifFirma.firmaId });
 
-    const yanit = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId });
+    const yanit = await basvur({ pozisyon_id: pozisyonId });
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.kod).toBe('IS_KURALI_IHLALI');
@@ -268,34 +290,56 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
     expect(await sayi('SELECT count(*)::int AS n FROM basvuru')).toBe(0);
   });
 
-  it('olmayan pozisyon 422 pozisyon_id alanı; olmayan öğrenci 422 ogrenci_id alanı döner', async () => {
-    const { ogrenciId, pozisyonId } = await temelKur();
+  it('olmayan pozisyon 422 pozisyon_id alanı döner', async () => {
+    await temelKur();
 
-    const yok1 = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: 99999 });
-    const yok2 = await basvur({ ogrenci_id: 99999, pozisyon_id: pozisyonId });
+    const yok = await basvur({ pozisyon_id: 99999 });
 
-    expect(yok1.status).toBe(422);
-    expect(hataGovdesi(yok1).hata.alanlar).toEqual({
+    expect(yok.status).toBe(422);
+    expect(hataGovdesi(yok).hata.alanlar).toEqual({
       pozisyon_id: 'Seçilen pozisyon bulunamadı',
     });
-    expect(yok2.status).toBe(422);
-    expect(hataGovdesi(yok2).hata.alanlar).toEqual({ ogrenci_id: 'Seçilen öğrenci bulunamadı' });
+  });
+
+  it('gövdede ogrenci_id gönderilirse 422 "kabul edilmez"; başvuran her zaman oturumdaki öğrencidir (sözleşme 6.7)', async () => {
+    const { ogrenciId, pozisyonId } = await temelKur();
+    const koordinatorId = await koordinatorEkle(havuz);
+    const baskasi = await ogrenciEkle(havuz, { koordinatorId });
+
+    for (const kimlik of [ogrenciId, baskasi, 99999]) {
+      const yanit = await basvur({ ogrenci_id: kimlik, pozisyon_id: pozisyonId });
+      expect(yanit.status).toBe(422);
+      expect(hataGovdesi(yanit).hata.alanlar).toEqual({ ogrenci_id: MESAJ.alan.kabulEdilmez });
+    }
+    expect(await sayi('SELECT count(*)::int AS n FROM basvuru')).toBe(0);
+  });
+
+  it('başvuru oturumdaki öğrenci adına açılır', async () => {
+    const { ogrenciId, pozisyonId } = await temelKur();
+    const koordinatorId = await koordinatorEkle(havuz);
+    const baskasi = await ogrenciEkle(havuz, { koordinatorId });
+
+    const yanit = await basvur({ pozisyon_id: pozisyonId });
+
+    expect(yanit.status).toBe(201);
+    expect(govdeOku<BasvuruYanit>(yanit).ogrenci.ogrenci_id).toBe(ogrenciId);
+    expect(
+      await sayi('SELECT count(*)::int AS n FROM basvuru WHERE ogrenci_id = $1', [baskasi]),
+    ).toBe(0);
   });
 
   it.each([
-    ['gövde yok', {}, ['ogrenci_id', 'pozisyon_id']],
-    ['durum alanı (mass assignment)', { ogrenci_id: 1, pozisyon_id: 1, durum: 'kabul' }, ['durum']],
-    [
-      'karar_tarihi alanı',
-      { ogrenci_id: 1, pozisyon_id: 1, karar_tarihi: '2026-01-01' },
-      ['karar_tarihi'],
-    ],
-    ['metin kimlik', { ogrenci_id: '1', pozisyon_id: 1 }, ['ogrenci_id']],
-    ['ondalık kimlik', { ogrenci_id: 1, pozisyon_id: 1.5 }, ['pozisyon_id']],
-    ['sıfır kimlik', { ogrenci_id: 0, pozisyon_id: 1 }, ['ogrenci_id']],
-    ['aralık dışı kimlik', { ogrenci_id: 1, pozisyon_id: 2147483648 }, ['pozisyon_id']],
-    ['null kimlik', { ogrenci_id: null, pozisyon_id: 1 }, ['ogrenci_id']],
+    ['gövde yok', {}, ['pozisyon_id']],
+    ['gövdede ogrenci_id (aktör alanı)', { ogrenci_id: 1, pozisyon_id: 1 }, ['ogrenci_id']],
+    ['durum alanı (mass assignment)', { pozisyon_id: 1, durum: 'kabul' }, ['durum']],
+    ['karar_tarihi alanı', { pozisyon_id: 1, karar_tarihi: '2026-01-01' }, ['karar_tarihi']],
+    ['metin kimlik', { pozisyon_id: '1' }, ['pozisyon_id']],
+    ['ondalık kimlik', { pozisyon_id: 1.5 }, ['pozisyon_id']],
+    ['sıfır kimlik', { pozisyon_id: 0 }, ['pozisyon_id']],
+    ['aralık dışı kimlik', { pozisyon_id: 2147483648 }, ['pozisyon_id']],
+    ['null kimlik', { pozisyon_id: null }, ['pozisyon_id']],
   ])('geçersiz gövde 422 döner: %s', async (_ad, govde, alanlar) => {
+    await temelKur();
     const yanit = await basvur(govde);
 
     expect(yanit.status).toBe(422);
@@ -304,7 +348,7 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
   });
 
   it('bozuk JSON 400 döner', async () => {
-    const yanit = await request(app)
+    const yanit = await ogr
       .post(YOL)
       .set('Content-Type', 'application/json')
       .send('{"ogrenci_id":');
@@ -317,7 +361,7 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
     const { ogrenciId, pozisyonId } = await temelKur();
 
     const yanitlar = await Promise.all(
-      Array.from({ length: 5 }, () => basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId })),
+      Array.from({ length: 5 }, () => basvur({ pozisyon_id: pozisyonId })),
     );
 
     const durumlar = yanitlar.map((y) => y.status).sort();
@@ -328,7 +372,7 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
   });
 
   it('pozisyon pasifleştirmesi bekleyen bir işlemdeyken gelen başvuru kilitte bekler, sonra İK-18 ile reddedilir', async () => {
-    const { ogrenciId, pozisyonId } = await temelKur();
+    const { pozisyonId } = await temelKur();
     const kilitci = await kilitciAc();
     let acik = false;
     try {
@@ -339,7 +383,7 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
         pozisyonId,
       ]);
 
-      const istek = basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId }).then((y) => y);
+      const istek = basvur({ pozisyon_id: pozisyonId }).then((y) => y);
       await beklemeyiBekle(1);
       expect(await sayi('SELECT count(*)::int AS n FROM basvuru')).toBe(0);
 
@@ -361,11 +405,11 @@ describe('POST /api/v1/basvurular (AC-16.1, AC-16.2, AC-16.3)', () => {
     // beklemede başvuru yoktur (ya başvuru reddedilir ya da toplu ret ile 'ret' olur).
     for (let tur = 0; tur < 6; tur++) {
       await veriTabaniniTemizle(havuz);
-      const { ogrenciId, pozisyonId, firmaId } = await temelKur();
+      const { pozisyonId, firmaId } = await temelKur();
 
       const [basvuruYaniti, pasifYaniti] = await Promise.all([
-        basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId }),
-        request(app).delete(`/api/v1/firmalar/${String(firmaId)}`),
+        basvur({ pozisyon_id: pozisyonId }),
+        koord.delete(`/api/v1/firmalar/${String(firmaId)}`),
       ]);
 
       expect(pasifYaniti.status).toBe(200);
@@ -398,7 +442,7 @@ describe('POST /api/v1/basvurular/:id/geri-cek (AC-16.4)', () => {
   it('beklemedeki başvuruyu geri çeker: durum geri_cekildi, karar alanları boş kalır', async () => {
     const { basvuruId } = await bekleyen();
 
-    const yanit = await request(app).post(`${YOL}/${String(basvuruId)}/geri-cek`);
+    const yanit = await ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`);
 
     expect(yanit.status).toBe(200);
     const b = govdeOku<BasvuruYanit>(yanit);
@@ -412,18 +456,16 @@ describe('POST /api/v1/basvurular/:id/geri-cek (AC-16.4)', () => {
   it('boş JSON nesnesi gövdesi kabul edilir', async () => {
     const { basvuruId } = await bekleyen();
 
-    const yanit = await request(app)
-      .post(`${YOL}/${String(basvuruId)}/geri-cek`)
-      .send({});
+    const yanit = await ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`).send({});
 
     expect(yanit.status).toBe(200);
   });
 
   it('geri çekme sonrası aynı pozisyona yeniden başvuru yapılabilir (FR-20)', async () => {
-    const { basvuruId, ogrenciId, pozisyonId } = await bekleyen();
-    await request(app).post(`${YOL}/${String(basvuruId)}/geri-cek`);
+    const { basvuruId, pozisyonId } = await bekleyen();
+    await ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`);
 
-    const yeni = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId });
+    const yeni = await basvur({ pozisyon_id: pozisyonId });
 
     expect(yeni.status).toBe(201);
     expect(govdeOku<BasvuruYanit>(yeni).basvuru_id).not.toBe(basvuruId);
@@ -436,7 +478,7 @@ describe('POST /api/v1/basvurular/:id/geri-cek (AC-16.4)', () => {
       pozisyonId: t.pozisyonId,
     });
 
-    const yanit = await request(app).post(`${YOL}/${String(basvuruId)}/geri-cek`);
+    const yanit = await ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`);
 
     expect(yanit.status).toBe(409);
     expect(hataGovdesi(yanit).hata.kod).toBe('DURUM_CAKISMASI');
@@ -455,7 +497,7 @@ describe('POST /api/v1/basvurular/:id/geri-cek (AC-16.4)', () => {
         durum,
       });
 
-      const yanit = await request(app).post(`${YOL}/${String(basvuruId)}/geri-cek`);
+      const yanit = await ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`);
 
       expect(yanit.status).toBe(409);
       expect(hataGovdesi(yanit).hata.kod).toBe('DURUM_CAKISMASI');
@@ -471,7 +513,7 @@ describe('POST /api/v1/basvurular/:id/geri-cek (AC-16.4)', () => {
     });
     await havuz.query(`UPDATE staj SET durum = 'iptal' WHERE staj_id = $1`, [stajId]);
 
-    const yanit = await request(app).post(`${YOL}/${String(basvuruId)}/geri-cek`);
+    const yanit = await ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`);
 
     expect(yanit.status).toBe(409);
     expect(await durumOku(basvuruId)).toBe('kapandi');
@@ -480,12 +522,10 @@ describe('POST /api/v1/basvurular/:id/geri-cek (AC-16.4)', () => {
   it('olmayan başvuru 404; geçersiz kimlik 400; aralık dışı kimlik 404; dolu gövde 422', async () => {
     const { basvuruId } = await bekleyen();
 
-    const yok = await request(app).post(`${YOL}/99999/geri-cek`);
-    const bicim = await request(app).post(`${YOL}/abc/geri-cek`);
-    const aralik = await request(app).post(`${YOL}/2147483648/geri-cek`);
-    const govdeli = await request(app)
-      .post(`${YOL}/${String(basvuruId)}/geri-cek`)
-      .send({ durum: 'kabul' });
+    const yok = await ogr.post(`${YOL}/99999/geri-cek`);
+    const bicim = await ogr.post(`${YOL}/abc/geri-cek`);
+    const aralik = await ogr.post(`${YOL}/2147483648/geri-cek`);
+    const govdeli = await ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`).send({ durum: 'kabul' });
 
     expect(yok.status).toBe(404);
     expect(hataGovdesi(yok).hata.kod).toBe('KAYIT_BULUNAMADI');
@@ -506,10 +546,8 @@ describe('POST /api/v1/basvurular/:id/geri-cek (AC-16.4)', () => {
       acik = true;
       await kilitci.query('SELECT 1 FROM basvuru WHERE basvuru_id = $1 FOR UPDATE', [basvuruId]);
 
-      const geriCek = request(app)
-        .post(`${YOL}/${String(basvuruId)}/geri-cek`)
-        .then((y) => y);
-      const kabul = request(app)
+      const geriCek = ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`).then((y) => y);
+      const kabul = frm
         .post('/api/v1/stajlar')
         .send({ basvuru_id: basvuruId, baslangic_tarihi: '2027-02-01' })
         .then((y) => y);
@@ -555,7 +593,7 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
   it('beklemedeki başvuruyu gerekçeyle reddeder: ret, karar_tarihi dolu, staj oluşmaz', async () => {
     const { basvuruId } = await bekleyen();
 
-    const yanit = await request(app)
+    const yanit = await frm
       .post(`${YOL}/${String(basvuruId)}/reddet`)
       .send({ karar_aciklama: '  Kontenjan doldu.\nBaşka dönemde bekleriz.  ' });
 
@@ -571,11 +609,9 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
 
   it('ret sonrası firma kabul etmeye çalışırsa staj yine oluşmaz (409)', async () => {
     const { basvuruId } = await bekleyen();
-    await request(app)
-      .post(`${YOL}/${String(basvuruId)}/reddet`)
-      .send({ karar_aciklama: 'Uygun değil' });
+    await frm.post(`${YOL}/${String(basvuruId)}/reddet`).send({ karar_aciklama: 'Uygun değil' });
 
-    const kabul = await request(app)
+    const kabul = await frm
       .post('/api/v1/stajlar')
       .send({ basvuru_id: basvuruId, baslangic_tarihi: '2027-02-01' });
 
@@ -584,24 +620,20 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
   });
 
   it('ret sonrası öğrenci aynı pozisyona yeniden başvurabilir (FR-20, İK-19)', async () => {
-    const { basvuruId, ogrenciId, pozisyonId } = await bekleyen();
-    await request(app)
-      .post(`${YOL}/${String(basvuruId)}/reddet`)
-      .send({ karar_aciklama: 'Uygun değil' });
+    const { basvuruId, pozisyonId } = await bekleyen();
+    await frm.post(`${YOL}/${String(basvuruId)}/reddet`).send({ karar_aciklama: 'Uygun değil' });
 
-    const yeni = await basvur({ ogrenci_id: ogrenciId, pozisyon_id: pozisyonId });
+    const yeni = await basvur({ pozisyon_id: pozisyonId });
 
     expect(yeni.status).toBe(201);
   });
 
   it('reddedilen başvuru artık geri çekilemez (409) ve ikinci kez reddedilemez (409)', async () => {
     const { basvuruId } = await bekleyen();
-    await request(app)
-      .post(`${YOL}/${String(basvuruId)}/reddet`)
-      .send({ karar_aciklama: 'Uygun değil' });
+    await frm.post(`${YOL}/${String(basvuruId)}/reddet`).send({ karar_aciklama: 'Uygun değil' });
 
-    const geriCek = await request(app).post(`${YOL}/${String(basvuruId)}/geri-cek`);
-    const tekrar = await request(app)
+    const geriCek = await ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`);
+    const tekrar = await frm
       .post(`${YOL}/${String(basvuruId)}/reddet`)
       .send({ karar_aciklama: 'Yine ret' });
 
@@ -625,7 +657,7 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
               durum: 'geri_cekildi',
             });
 
-      const yanit = await request(app)
+      const yanit = await frm
         .post(`${YOL}/${String(basvuruId)}/reddet`)
         .send({ karar_aciklama: 'Uygun değil' });
 
@@ -646,9 +678,7 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
   ])('geçersiz gerekçe 422 döner ve başvuru beklemede kalır: %s', async (_ad, govde, mesaj) => {
     const { basvuruId } = await bekleyen();
 
-    const yanit = await request(app)
-      .post(`${YOL}/${String(basvuruId)}/reddet`)
-      .send(govde);
+    const yanit = await frm.post(`${YOL}/${String(basvuruId)}/reddet`).send(govde);
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ karar_aciklama: mesaj });
@@ -658,7 +688,7 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
   it('2000 karakterlik gerekçe kabul edilir (sınır)', async () => {
     const { basvuruId } = await bekleyen();
 
-    const yanit = await request(app)
+    const yanit = await frm
       .post(`${YOL}/${String(basvuruId)}/reddet`)
       .send({ karar_aciklama: 'a'.repeat(2000) });
 
@@ -668,7 +698,7 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
   it('bilinmeyen alan (durum, karar_tarihi) 422 ile reddedilir', async () => {
     const { basvuruId } = await bekleyen();
 
-    const yanit = await request(app)
+    const yanit = await frm
       .post(`${YOL}/${String(basvuruId)}/reddet`)
       .send({ karar_aciklama: 'x', durum: 'kabul', karar_tarihi: '2026-01-01' });
 
@@ -680,14 +710,15 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
   });
 
   it('olmayan başvuru 404; geçersiz kimlik 400', async () => {
-    const yok = await request(app).post(`${YOL}/99999/reddet`).send({ karar_aciklama: 'x' });
-    const bicim = await request(app).post(`${YOL}/0/reddet`).send({ karar_aciklama: 'x' });
+    await temelKur();
+    const yok = await frm.post(`${YOL}/99999/reddet`).send({ karar_aciklama: 'x' });
+    const bicim = await frm.post(`${YOL}/0/reddet`).send({ karar_aciklama: 'x' });
 
     expect(yok.status).toBe(404);
     expect(bicim.status).toBe(400);
   });
 
-  it('pasif firma bekleyen başvuruyu yine de reddedebilir', async () => {
+  it('pasif hesaplı firmanın oturumu düşer (İK-45): reddetme 401 alır ve başvuru değişmez', async () => {
     const t = await temelKur();
     const basvuruId = await basvuruEkle(havuz, {
       ogrenciId: t.ogrenciId,
@@ -697,11 +728,12 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
       t.firmaKullaniciId,
     ]);
 
-    const yanit = await request(app)
+    const yanit = await frm
       .post(`${YOL}/${String(basvuruId)}/reddet`)
       .send({ karar_aciklama: 'Uygun değil' });
 
-    expect(yanit.status).toBe(200);
+    expect(yanit.status).toBe(401);
+    expect(await durumOku(basvuruId)).toBe('beklemede');
   });
 
   it('ret ve geri çekme eşzamanlı gelirse yalnızca biri başarılı olur', async () => {
@@ -712,13 +744,11 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
       await kilitci.query('BEGIN');
       acik = true;
       await kilitci.query('SELECT 1 FROM basvuru WHERE basvuru_id = $1 FOR UPDATE', [basvuruId]);
-      const ret = request(app)
+      const ret = frm
         .post(`${YOL}/${String(basvuruId)}/reddet`)
         .send({ karar_aciklama: 'Uygun değil' })
         .then((y) => y);
-      const geri = request(app)
-        .post(`${YOL}/${String(basvuruId)}/geri-cek`)
-        .then((y) => y);
+      const geri = ogr.post(`${YOL}/${String(basvuruId)}/geri-cek`).then((y) => y);
       await beklemeyiBekle(2);
       await kilitci.query('ROLLBACK');
       acik = false;
@@ -735,9 +765,15 @@ describe('POST /api/v1/basvurular/:id/reddet (AC-17.2)', () => {
 });
 
 describe('GET /api/v1/basvurular ve /:id (FR-31)', () => {
+  // Biçim (422/400) testleri için varsayılan koordinatör oturumu; veriKur kendi koordinatörüyle ezer.
+  beforeEach(async () => {
+    koordinatorOturum = await koordinatorOturumu(havuz, await koordinatorEkle(havuz));
+  });
+
   // Üç başvuru: öğrenci A → P1 (ret), A → P2 (beklemede), B → P1 (kabul + staj).
   async function veriKur() {
     const koordinatorId = await koordinatorEkle(havuz);
+    koordinatorOturum = await koordinatorOturumu(havuz, koordinatorId);
     const ogrA = await ogrenciEkle(havuz, { koordinatorId, ogrenciNo: 'A-1', ad: 'Ali' });
     const ogrB = await ogrenciEkle(havuz, { koordinatorId, ogrenciNo: 'B-1', ad: 'Bora' });
     const firma1 = await firmaEkle(havuz, { ad: 'Firma Bir' });
@@ -756,7 +792,7 @@ describe('GET /api/v1/basvurular ve /:id (FR-31)', () => {
   it('geçmiş dahil tüm başvuruları en yeni önce listeler; ret gerekçesi ve staj durumu görünür', async () => {
     const v = await veriKur();
 
-    const yanit = await request(app).get(YOL);
+    const yanit = await koord.get(YOL);
 
     expect(yanit.status).toBe(200);
     const liste = govdeOku<ListeYaniti>(yanit);
@@ -773,9 +809,7 @@ describe('GET /api/v1/basvurular ve /:id (FR-31)', () => {
   it('ogrenci_id süzgeci öğrencinin başvurularını (geçmiş dahil) döndürür', async () => {
     const v = await veriKur();
 
-    const liste = govdeOku<ListeYaniti>(
-      await request(app).get(`${YOL}?ogrenci_id=${String(v.ogrA)}`),
-    );
+    const liste = govdeOku<ListeYaniti>(await koord.get(`${YOL}?ogrenci_id=${String(v.ogrA)}`));
 
     expect(liste.veri.map((b) => b.basvuru_id)).toEqual([v.b2, v.b1]);
     expect(liste.sayfalama.toplam).toBe(2);
@@ -785,12 +819,12 @@ describe('GET /api/v1/basvurular ve /:id (FR-31)', () => {
     const v = await veriKur();
 
     const firma = govdeOku<ListeYaniti>(
-      await request(app).get(`${YOL}?firma_id=${String(v.firma1.firmaId)}`),
+      await koord.get(`${YOL}?firma_id=${String(v.firma1.firmaId)}`),
     );
     const bilesik = govdeOku<ListeYaniti>(
-      await request(app).get(`${YOL}?pozisyon_id=${String(v.p1)}&durum=ret`),
+      await koord.get(`${YOL}?pozisyon_id=${String(v.p1)}&durum=ret`),
     );
-    const bos = govdeOku<ListeYaniti>(await request(app).get(`${YOL}?durum=kapandi`));
+    const bos = govdeOku<ListeYaniti>(await koord.get(`${YOL}?durum=kapandi`));
 
     expect(firma.veri.map((b) => b.basvuru_id)).toEqual([v.b3, v.b1]);
     expect(bilesik.veri.map((b) => b.basvuru_id)).toEqual([v.b1]);
@@ -801,8 +835,8 @@ describe('GET /api/v1/basvurular ve /:id (FR-31)', () => {
   it('sayfalama: limit/offset ve toplam doğru; sıra sabittir', async () => {
     const v = await veriKur();
 
-    const ilk = govdeOku<ListeYaniti>(await request(app).get(`${YOL}?limit=2&offset=0`));
-    const ikinci = govdeOku<ListeYaniti>(await request(app).get(`${YOL}?limit=2&offset=2`));
+    const ilk = govdeOku<ListeYaniti>(await koord.get(`${YOL}?limit=2&offset=0`));
+    const ikinci = govdeOku<ListeYaniti>(await koord.get(`${YOL}?limit=2&offset=2`));
 
     expect(ilk.veri.map((b) => b.basvuru_id)).toEqual([v.b3, v.b2]);
     expect(ikinci.veri.map((b) => b.basvuru_id)).toEqual([v.b1]);
@@ -816,7 +850,7 @@ describe('GET /api/v1/basvurular ve /:id (FR-31)', () => {
     ['pozisyon_id=1.5', 'pozisyon_id'],
     ['limit=101', 'limit'],
   ])('geçersiz sorgu 422 döner: %s', async (sorgu, alan) => {
-    const yanit = await request(app).get(`${YOL}?${sorgu}`);
+    const yanit = await koord.get(`${YOL}?${sorgu}`);
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty(alan);
@@ -825,9 +859,9 @@ describe('GET /api/v1/basvurular ve /:id (FR-31)', () => {
   it('tekil başvuru döner; olmayan 404, geçersiz kimlik 400', async () => {
     const v = await veriKur();
 
-    const var1 = await request(app).get(`${YOL}/${String(v.b3)}`);
-    const yok = await request(app).get(`${YOL}/99999`);
-    const bicim = await request(app).get(`${YOL}/abc`);
+    const var1 = await koord.get(`${YOL}/${String(v.b3)}`);
+    const yok = await koord.get(`${YOL}/99999`);
+    const bicim = await koord.get(`${YOL}/abc`);
 
     expect(var1.status).toBe(200);
     expect(govdeOku<BasvuruYanit>(var1).staj?.staj_id).toBe(v.stajId);
@@ -869,15 +903,15 @@ describe('yönlendirme: 404 ve 405 regresyonu', () => {
       pozisyonId: t.pozisyonId,
     });
 
-    const kabul = await request(app)
+    const kabul = await frm
       .post('/api/v1/stajlar')
       .send({ basvuru_id: basvuruId, baslangic_tarihi: '2027-02-01' });
 
     expect(kabul.status).toBe(201);
     const liste = govdeOku<ListeYaniti>(
-      await request(app).get(`${YOL}?durum=kabul&ogrenci_id=${String(t.ogrenciId)}`),
+      await koord.get(`${YOL}?durum=kabul&ogrenci_id=${String(t.ogrenciId)}`),
     );
     expect(liste.veri[0]?.staj?.durum).toBe('planlandi');
-    expectTemizHataYaniti(await request(app).get(`${YOL}/99999`));
+    expectTemizHataYaniti(await koord.get(`${YOL}/99999`));
   });
 });

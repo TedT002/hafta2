@@ -2,14 +2,15 @@ import { Router, type Request, type RequestHandler, type Response } from 'expres
 import { authorize } from '../../middleware/authorize.js';
 import { yontemDesteklenmez } from '../../middleware/not-found.js';
 import { sorguAl, validateBody, validateQuery } from '../../middleware/validate.js';
+import { aktorZorunlu } from '../oturum/aktor.js';
 import type { OgrenciServisi } from './ogrenci.service.js';
 import type { OgrenciKayitServisi } from './ogrenci-kayit.service.js';
 import { ogrenciKayitSemasi, type OgrenciKayitGovde } from './ogrenci-kayit.schemas.js';
 import { ogrenciFiltreSorgusu, type OgrenciFiltreSorgusu } from './ogrenci.schemas.js';
 
 // /api/v1/ogrenciler altına bağlanır; yalnızca kök yolu tanımlar (sözleşme 4).
-// Yetkilendirme (#22'de ele alınacak): gerçek kuralda koordinator_id oturumdan zorlanır ve
-// istemcinin gönderdiği değer yok sayılır; şimdilik yalnızca kural adı loglanır.
+// Yetkilendirme: yalnızca koordinatör; koordinator_id oturumdan zorlanır, istemcinin gönderdiği değer
+// yok sayılır (docs/api/kimlik-ve-yetki-api.md 6.7).
 // Neden yalnızca '/'? Sonraki görevlerde /ogrenciler/:id/... yolları başka router'dan
 // bağlanabilir; bu router onlara düşen istekleri yutmaz.
 export function createOgrenciRouter(
@@ -27,7 +28,9 @@ export function createOgrenciRouter(
     authorize('KOORDINATOR'),
     validateQuery(ogrenciFiltreSorgusu),
     async (_istek: Request, yanit: Response) => {
-      yanit.status(200).json(await servis.filtrele(sorguAl<OgrenciFiltreSorgusu>(yanit)));
+      yanit
+        .status(200)
+        .json(await servis.filtrele(aktorZorunlu(yanit), sorguAl<OgrenciFiltreSorgusu>(yanit)));
     },
   );
 

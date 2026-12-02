@@ -127,7 +127,8 @@ describe('kayıt kovası', () => {
     await request(app).post('/api/v1/firmalar').send({}).expect(422);
     await request(app).post('/api/v1/firmalar').send({}).expect(429);
 
-    await request(app).get('/api/v1/firmalar').expect(200);
+    const okuyucu = await oturumAc(havuz, (await firmaEkle(havuz)).kullaniciId);
+    await request(app).get('/api/v1/firmalar').set('Cookie', okuyucu.cerez).expect(200);
     await request(app)
       .post('/api/v1/oturum/giris')
       .send({ kullanici_adi: 'x', sifre: 'y' })

@@ -3,6 +3,7 @@
 // doğrulamaktır. Gerçek SQL davranışı entegrasyon testlerinde (firma.api.test.ts) denetlenir.
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Pool, PoolClient } from 'pg';
+import type { Aktor } from '../../../src/modules/oturum/aktor.js';
 import * as repo from '../../../src/modules/firma/firma.repository.js';
 import { createFirmaService } from '../../../src/modules/firma/firma.service.js';
 import { MESAJ } from '../../../src/errors/messages.js';
@@ -58,6 +59,15 @@ function pgHata(kod: string, kisit: string): Error {
   return Object.assign(new Error('ham'), { code: kod, severity: 'ERROR', constraint: kisit });
 }
 
+const KOORDINATOR: Aktor = {
+  kullanici_id: 1,
+  rol: 'koordinator',
+  ogrenci_id: null,
+  firma_id: null,
+  koordinator_id: 1,
+  sifre_degistirilmeli: false,
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -70,7 +80,10 @@ describe('FirmaServisi.pasiflestir (sözleşme 4.1.6, AK-04)', () => {
     vi.mocked(repo.reddetBeklemedeBasvurular).mockResolvedValue(5);
     vi.mocked(repo.findFirmaById).mockResolvedValue(firmaSatiri(false));
 
-    const sonuc = await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(1);
+    const sonuc = await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(
+      KOORDINATOR,
+      1,
+    );
 
     expect(sonuc.etkilenen).toEqual({ pozisyon_pasiflesen: 2, basvuru_reddedilen: 5 });
     expect(sonuc.firma.aktif_mi).toBe(false);
@@ -83,7 +96,7 @@ describe('FirmaServisi.pasiflestir (sözleşme 4.1.6, AK-04)', () => {
     vi.mocked(repo.reddetBeklemedeBasvurular).mockResolvedValue(0);
     vi.mocked(repo.findFirmaById).mockResolvedValue(firmaSatiri(false));
 
-    await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(1);
+    await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(KOORDINATOR, 1);
 
     const kilit = vi.mocked(repo.lockFirma).mock.invocationCallOrder[0] ?? Infinity;
     const hesap = vi.mocked(repo.setKullaniciAktif).mock.invocationCallOrder[0] ?? Infinity;
@@ -102,7 +115,7 @@ describe('FirmaServisi.pasiflestir (sözleşme 4.1.6, AK-04)', () => {
     vi.mocked(repo.reddetBeklemedeBasvurular).mockResolvedValue(0);
     vi.mocked(repo.findFirmaById).mockResolvedValue(firmaSatiri(false));
 
-    await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(1);
+    await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(KOORDINATOR, 1);
 
     expect(repo.setKullaniciAktif).toHaveBeenCalledWith(istemci, 7, false);
   });
@@ -114,7 +127,7 @@ describe('FirmaServisi.pasiflestir (sözleşme 4.1.6, AK-04)', () => {
     vi.mocked(repo.reddetBeklemedeBasvurular).mockResolvedValue(0);
     vi.mocked(repo.findFirmaById).mockResolvedValue(firmaSatiri(false));
 
-    await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(1);
+    await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(KOORDINATOR, 1);
 
     expect(vi.mocked(repo.reddetBeklemedeBasvurular).mock.calls[0]?.[0]).toBe(istemci);
     expect(vi.mocked(repo.lockFirma).mock.calls[0]?.[0]).toBe(istemci);
@@ -125,7 +138,10 @@ describe('FirmaServisi.pasiflestir (sözleşme 4.1.6, AK-04)', () => {
     vi.mocked(repo.lockFirma).mockResolvedValue({ firma_id: 1, kullanici_id: 7, aktif_mi: false });
     vi.mocked(repo.findFirmaById).mockResolvedValue(firmaSatiri(false));
 
-    const sonuc = await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(1);
+    const sonuc = await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(
+      KOORDINATOR,
+      1,
+    );
 
     expect(sonuc.etkilenen).toEqual({ pozisyon_pasiflesen: 0, basvuru_reddedilen: 0 });
     expect(repo.setKullaniciAktif).not.toHaveBeenCalled();
@@ -138,7 +154,7 @@ describe('FirmaServisi.pasiflestir (sözleşme 4.1.6, AK-04)', () => {
     vi.mocked(repo.lockFirma).mockResolvedValue(null);
 
     await expect(
-      createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(99),
+      createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(KOORDINATOR, 99),
     ).rejects.toMatchObject({
       httpDurum: 404,
       kod: 'KAYIT_BULUNAMADI',
@@ -154,7 +170,7 @@ describe('FirmaServisi.pasiflestir (sözleşme 4.1.6, AK-04)', () => {
     vi.mocked(repo.reddetBeklemedeBasvurular).mockRejectedValue(new Error('beklenmeyen'));
 
     await expect(
-      createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(1),
+      createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).pasiflestir(KOORDINATOR, 1),
     ).rejects.toThrow('beklenmeyen');
     const sorgular = sorgu.mock.calls.map((c: unknown[]) => c[0]);
     expect(sorgular).toContain('ROLLBACK');
@@ -168,7 +184,10 @@ describe('FirmaServisi.aktiflestir (sözleşme 4.1.7, AK-05, İK-49)', () => {
     vi.mocked(repo.aktiflestirFirma).mockResolvedValue(true);
     vi.mocked(repo.findFirmaById).mockResolvedValue(firmaSatiri(true));
 
-    const firma = await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).aktiflestir(1);
+    const firma = await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).aktiflestir(
+      KOORDINATOR,
+      1,
+    );
 
     expect(firma.aktif_mi).toBe(true);
     expect(repo.aktiflestirFirma).toHaveBeenCalledExactlyOnceWith(havuz, 1);
@@ -184,7 +203,7 @@ describe('FirmaServisi.aktiflestir (sözleşme 4.1.7, AK-05, İK-49)', () => {
     vi.mocked(repo.aktiflestirFirma).mockResolvedValue(false);
 
     await expect(
-      createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).aktiflestir(1),
+      createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).aktiflestir(KOORDINATOR, 1),
     ).rejects.toMatchObject({ httpDurum: 404, kod: 'KAYIT_BULUNAMADI' });
     expect(repo.findFirmaById).not.toHaveBeenCalled();
   });

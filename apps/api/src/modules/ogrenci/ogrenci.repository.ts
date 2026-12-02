@@ -88,7 +88,8 @@ const OGRENCI_FROM_WHERE = `
            LIMIT 1
          ) AS e ON TRUE
    WHERE k.aktif_mi
-     AND ($1::smallint IS NULL OR o.koordinator_id = $1)
+     -- Kapsam koşulu zorunludur: NULL "hepsi" anlamına gelmez (koordinatör kimliği oturumdan).
+     AND o.koordinator_id = $1::smallint
      AND ($3::smallint IS NULL OR e.yetkinlik_id IS NOT NULL)
      AND ($2::text IS NULL
           OR o.ad         ILIKE '%' || $2 || '%' ESCAPE '\\'
@@ -114,14 +115,16 @@ const COUNT_OGRENCILER_SQL =
   SELECT count(*)::int AS toplam` +
   OGRENCI_FROM_WHERE;
 
-// Rapor/karşılaştırma ucu için öğrenci özeti. Pasif hesap da döner (aktif_mi ile birlikte):
+// Rapor/karşılaştırma ucu için öğrenci özeti. Kapsam aynı sorgudadır (varlık sızdırmama): öğrenci yalnızca
+// kendini ($2), koordinatör yalnızca bağlı öğrencisini ($3) görür; NULL hiçbir satırla eşleşmez. Pasif hesap da döner (aktif_mi ile birlikte):
 // pasif öğrenci için karşılaştırma yapılabilir, kararı servis verir. Kişisel alanlar
 // (e-posta, kullanıcı adı, hakkımda, CV) bilerek seçilmez (NFR-09).
 const FIND_OGRENCI_OZET_SQL = `
   SELECT o.ogrenci_id, o.ogrenci_no, o.ad, o.soyad, o.bolum, o.sinif, k.aktif_mi
     FROM ogrenci   AS o
     JOIN kullanici AS k ON k.kullanici_id = o.kullanici_id
-   WHERE o.ogrenci_id = $1`;
+   WHERE o.ogrenci_id = $1
+     AND (o.ogrenci_id = $2 OR o.koordinator_id = $3)`;
 
 export async function filtreleOgrenciler(
   db: Queryable,
@@ -143,6 +146,19 @@ export async function filtreleOgrenciler(
   return { rows, toplam: sayim?.toplam ?? 0 };
 }
 
-export function findOgrenciOzetById(db: Queryable, id: number): Promise<OgrenciOzetRow | null> {
-  return queryOne<OgrenciOzetRow>(db, FIND_OGRENCI_OZET_SQL, [id]);
+export interface OgrenciOzetKapsami {
+  ogrenci_id: number | null;
+  koordinator_id: number | null;
+}
+
+export function findOgrenciOzetById(
+  db: Queryable,
+  id: number,
+  kapsam: OgrenciOzetKapsami,
+): Promise<OgrenciOzetRow | null> {
+  return queryOne<OgrenciOzetRow>(db, FIND_OGRENCI_OZET_SQL, [
+    id,
+    kapsam.ogrenci_id,
+    kapsam.koordinator_id,
+  ]);
 }

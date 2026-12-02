@@ -61,7 +61,6 @@ describe('yetkiKarari', () => {
 describe('yetkiZorunlu (çalışma anı koruması)', () => {
   function uygulama() {
     const app = express();
-    app.set('yetkiZorlamasi', true);
     app.use(yetkiZorunlu);
     app.get('/kuralsiz', (_i, y) => {
       y.status(200).json({ gizli: 'veri' });
@@ -100,12 +99,16 @@ describe('yetkiZorunlu (çalışma anı koruması)', () => {
     expect(yanit.body).toMatchObject({ hata: { kod: 'KIMLIK_DOGRULANMADI' } });
   });
 
-  it('zorlama kapalıyken karar yalnızca loglanır, istek geçer', async () => {
+  it('authorize() reddi her zaman uygulanır (kapatma anahtarı yoktur): handler hiç çalışmaz', async () => {
     const app = express();
+    const handler = vi.fn();
     app.use(yetkiZorunlu);
     app.get('/x', authorize('KOORDINATOR'), (_i, y) => {
+      handler();
       y.status(200).json({ tamam: true });
     });
-    await request(app).get('/x').expect(200);
+    app.use(errorHandler);
+    await request(app).get('/x').expect(401);
+    expect(handler).not.toHaveBeenCalled();
   });
 });

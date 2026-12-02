@@ -20,6 +20,8 @@ import {
   type StajDetayRow,
   type StajDurum,
 } from './staj.repository.js';
+import type { Aktor } from '../oturum/aktor.js';
+import { firmaKimligi, okumaKapsami } from '../yetki/kapsam.js';
 import type { StajGuncellemeGovde, StajListeSorgusu, StajOlusturGovde } from './staj.schemas.js';
 
 // Sözleşme 4.3.4 durum geçiş tablosu. Tamamlandi ve iptal sonlanmıştır.
@@ -64,15 +66,16 @@ function stajDtoOlustur(satir: StajDetayRow): StajDTO {
 }
 
 export interface StajServisi {
-  listele(sorgu: StajListeSorgusu): Promise<SayfaliYanit<StajDTO>>;
-  getir(id: number): Promise<StajDTO>;
-  kabulEt(girdi: StajOlusturGovde): Promise<StajDTO>;
-  guncelle(id: number, girdi: StajGuncellemeGovde): Promise<StajDTO>;
+  listele(aktor: Aktor, sorgu: StajListeSorgusu): Promise<SayfaliYanit<StajDTO>>;
+  getir(aktor: Aktor, id: number): Promise<StajDTO>;
+  kabulEt(aktor: Aktor, girdi: StajOlusturGovde): Promise<StajDTO>;
+  guncelle(aktor: Aktor, id: number, girdi: StajGuncellemeGovde): Promise<StajDTO>;
 }
 
 export function createStajService(pool: Pool): StajServisi {
-  async function stajGetirZorunlu(id: number): Promise<StajDetayRow> {
-    const satir = await findStajDetay(pool, id);
+  // Kapsam varlık sorgusunun aynı SQL'indedir: yok ve kapsam dışı aynı 404'tür.
+  async function stajGetirZorunlu(aktor: Aktor, id: number): Promise<StajDetayRow> {
+    const satir = await findStajDetay(pool, id, okumaKapsami(aktor));
     if (satir === null) {
       throw kayitBulunamadi(MESAJ.staj.bulunamadi);
     }
@@ -80,8 +83,9 @@ export function createStajService(pool: Pool): StajServisi {
   }
 
   return {
-    async listele(sorgu) {
+    async listele(aktor, sorgu) {
       const { rows, toplam } = await listStajlar(pool, {
+        kapsam: okumaKapsami(aktor),
         limit: sorgu.limit,
         offset: sorgu.offset,
         durum: sorgu.durum,
@@ -91,11 +95,12 @@ export function createStajService(pool: Pool): StajServisi {
       return sayfaliYanitOlustur(rows.map(stajDtoOlustur), sorgu.limit, sorgu.offset, toplam);
     },
 
-    async getir(id) {
-      return stajDtoOlustur(await stajGetirZorunlu(id));
+    async getir(aktor, id) {
+      return stajDtoOlustur(await stajGetirZorunlu(aktor, id));
     },
 
-    async kabulEt(girdi) {
+    async kabulEt(aktor, girdi) {
+      const firmaId = firmaKimligi(aktor);
       // Bilinçli karar (#24): kabulEt pozisyonun/firmanın aktifliğini AYRICA kontrol etmez.
       // Neden güvenli? Başvuru satırı FOR UPDATE ile kilitlenir. Firma pasifleştirmesinin
       // beklemedeki başvuruları reddeden UPDATE'i (firma.repository.ts) aynı satırda bekler.
@@ -109,7 +114,9 @@ export function createStajService(pool: Pool): StajServisi {
       const stajId = await islemde('ekleme', () =>
         withTransaction(pool, async (client) => {
           const basvuru = await lockBasvuru(client, girdi.basvuru_id);
-          if (basvuru === null) {
+          // Başvuru → pozisyon → firma zinciri kilit sonrası karşılaştırılır (İK-20). Başka firmanın başvurusu,
+          // var olmayan başvuruyla AYNI 422 yanıtını alır: gövdedeki kimlik üzerinden varlık sızmaz.
+          if (basvuru?.firma_id !== firmaId) {
             throw dogrulamaHatasi({ basvuru_id: MESAJ.staj.basvuruBulunamadi });
           }
           if (basvuru.durum !== 'beklemede') {
@@ -126,18 +133,20 @@ export function createStajService(pool: Pool): StajServisi {
         }),
       );
 
-      const satir = await findStajDetay(pool, stajId);
+      const satir = await findStajDetay(pool, stajId, okumaKapsami(aktor));
       if (satir === null) {
         throw sunucuHatasi();
       }
       return stajDtoOlustur(satir);
     },
 
-    async guncelle(id, girdi) {
+    async guncelle(aktor, id, girdi) {
+      const firmaId = firmaKimligi(aktor);
       await islemde('guncelleme', () =>
         withTransaction(pool, async (client) => {
           const mevcut = await lockStaj(client, id);
-          if (mevcut === null) {
+          // Sahiplik kilit sonrası ve durum denetiminden ÖNCE: başkasının stajı 409 ile sızmaz.
+          if (mevcut?.firma_id !== firmaId) {
             throw kayitBulunamadi(MESAJ.staj.bulunamadi);
           }
           if (mevcut.durum === 'tamamlandi' || mevcut.durum === 'iptal') {
@@ -167,7 +176,7 @@ export function createStajService(pool: Pool): StajServisi {
           await updateStaj(client, id, girdi);
         }),
       );
-      return stajDtoOlustur(await stajGetirZorunlu(id));
+      return stajDtoOlustur(await stajGetirZorunlu(aktor, id));
     },
   };
 }

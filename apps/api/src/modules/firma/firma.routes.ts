@@ -7,6 +7,7 @@ import {
   validateIdParam,
   validateQuery,
 } from '../../middleware/validate.js';
+import { aktorZorunlu } from '../oturum/aktor.js';
 import { MESAJ } from '../../errors/messages.js';
 import type { FirmaServisi } from './firma.service.js';
 import {
@@ -71,7 +72,7 @@ export function createFirmaRouter(
     validateIdParam('id', 'INTEGER', MESAJ.firma.bulunamadi),
     validateBody(firmaGuncellemeSemasi),
     async (istek: Request<{ id: string }, unknown, FirmaGuncellemeGovde>, yanit: Response) => {
-      const firma = await servis.guncelle(Number(istek.params.id), istek.body);
+      const firma = await servis.guncelle(aktorZorunlu(yanit), Number(istek.params.id), istek.body);
       yanit.status(200).json(firma);
     },
   );
@@ -81,7 +82,7 @@ export function createFirmaRouter(
     authorize('FIRMA_SAHIBI_VEYA_KOORDINATOR'),
     validateIdParam('id', 'INTEGER', MESAJ.firma.bulunamadi),
     async (istek: Request<{ id: string }>, yanit: Response) => {
-      const sonuc = await servis.pasiflestir(Number(istek.params.id));
+      const sonuc = await servis.pasiflestir(aktorZorunlu(yanit), Number(istek.params.id));
       yanit.status(200).json(sonuc);
     },
   );
@@ -93,7 +94,7 @@ export function createFirmaRouter(
     authorize('FIRMA_SAHIBI_VEYA_KOORDINATOR'),
     validateIdParam('id', 'INTEGER', MESAJ.firma.bulunamadi),
     async (istek: Request<{ id: string }>, yanit: Response) => {
-      const firma = await servis.aktiflestir(Number(istek.params.id));
+      const firma = await servis.aktiflestir(aktorZorunlu(yanit), Number(istek.params.id));
       yanit.status(200).json(firma);
     },
   );

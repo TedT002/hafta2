@@ -88,35 +88,55 @@ export function listSeviyeler(db: Queryable): Promise<SeviyeRow[]> {
   return query<SeviyeRow>(db, SEVIYELER_SQL);
 }
 
-const OGRENCI_VAR_SQL = `
+// Öğrenci kapsamı varlık sorgusunun AYNI ifadesindedir (varlık sızdırmama): öğrenci yalnızca kendini ($2),
+// koordinatör yalnızca bağlı öğrencisini ($3) görür. NULL hiçbir satırla eşleşmez (fail-closed);
+// "yok" ile "kapsam dışı" aynı boş sonucu verir.
+export interface OgrenciKapsami {
+  ogrenci_id: number | null;
+  koordinator_id: number | null;
+}
+
+const OGRENCI_KAPSAMDA_SQL = `
   SELECT ogrenci_id
     FROM ogrenci
-   WHERE ogrenci_id = $1`;
+   WHERE ogrenci_id = $1
+     AND (ogrenci_id = $2 OR koordinator_id = $3)`;
 
-export async function ogrenciVarMi(db: Queryable, ogrenciId: number): Promise<boolean> {
-  return (await queryOne<{ ogrenci_id: number }>(db, OGRENCI_VAR_SQL, [ogrenciId])) !== null;
+export async function ogrenciKapsamdaMi(
+  db: Queryable,
+  ogrenciId: number,
+  kapsam: OgrenciKapsami,
+): Promise<boolean> {
+  return (
+    (await queryOne<{ ogrenci_id: number }>(db, OGRENCI_KAPSAMDA_SQL, [
+      ogrenciId,
+      kapsam.ogrenci_id,
+      kapsam.koordinator_id,
+    ])) !== null
+  );
 }
 
 // FOR NO KEY UPDATE: İK-04 trigger'ının aldığı kilidin aynısı. Kilidi baştan almak, kilit
 // sırasını sabitler (önce öğrenci, sonra kayıt) ve aynı öğrenciye eşzamanlı eklemeleri sıraya sokar.
+// Kapsam koşulu kilitle AYNI ifadedir: kapsam dışı öğrenci kilitlenmez ve "yok" gibi görünür.
 const LOCK_OGRENCI_SQL = `
   SELECT ogrenci_id
     FROM ogrenci
    WHERE ogrenci_id = $1
+     AND (ogrenci_id = $2 OR koordinator_id = $3)
      FOR NO KEY UPDATE`;
 
-export async function lockOgrenci(db: Queryable, ogrenciId: number): Promise<boolean> {
-  return (await queryOne<{ ogrenci_id: number }>(db, LOCK_OGRENCI_SQL, [ogrenciId])) !== null;
-}
-
-const KOORDINATOR_VAR_SQL = `
-  SELECT koordinator_id
-    FROM koordinator
-   WHERE koordinator_id = $1`;
-
-export async function koordinatorVarMi(db: Queryable, koordinatorId: number): Promise<boolean> {
+export async function lockOgrenci(
+  db: Queryable,
+  ogrenciId: number,
+  kapsam: OgrenciKapsami,
+): Promise<boolean> {
   return (
-    (await queryOne<{ koordinator_id: number }>(db, KOORDINATOR_VAR_SQL, [koordinatorId])) !== null
+    (await queryOne<{ ogrenci_id: number }>(db, LOCK_OGRENCI_SQL, [
+      ogrenciId,
+      kapsam.ogrenci_id,
+      kapsam.koordinator_id,
+    ])) !== null
   );
 }
 
@@ -276,15 +296,23 @@ export async function onayaGonder(db: Queryable, ogrenciId: number): Promise<num
 
 // ---- Koordinatör kararı ---------------------------------------------------
 
+// Sahiplik (kayıt → öğrenci → koordinatör) kilitle aynı ifadededir: başka koordinatörün öğrencisinin
+// kaydı "yok" gibi görünür (404) ve kilitlenmez. FOR UPDATE OF oy: öğrenci satırı yalnızca okunur.
 const LOCK_KAYIT_SQL = `
-  SELECT ogrenci_yetkinlik_id,
-         koordinator_durum
-    FROM ogrenci_yetkinlik
-   WHERE ogrenci_yetkinlik_id = $1
-     FOR UPDATE`;
+  SELECT oy.ogrenci_yetkinlik_id,
+         oy.koordinator_durum
+    FROM ogrenci_yetkinlik AS oy
+    JOIN ogrenci           AS o ON o.ogrenci_id = oy.ogrenci_id
+   WHERE oy.ogrenci_yetkinlik_id = $1
+     AND o.koordinator_id        = $2
+     FOR UPDATE OF oy`;
 
-export function lockKayit(db: Queryable, id: number): Promise<KilitliKayit | null> {
-  return queryOne<KilitliKayit>(db, LOCK_KAYIT_SQL, [id]);
+export function lockKayit(
+  db: Queryable,
+  id: number,
+  koordinatorId: number,
+): Promise<KilitliKayit | null> {
+  return queryOne<KilitliKayit>(db, LOCK_KAYIT_SQL, [id, koordinatorId]);
 }
 
 // Yalnızca koordinatör karar alanları yazılır; seviye_id ve firma_* sütunlarına dokunulmaz

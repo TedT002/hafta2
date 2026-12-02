@@ -64,9 +64,14 @@ export interface OturumluIstemci {
 }
 
 // Her istek Cookie ve X-CSRF-Token taşır. Zincir Supertest ile aynıdır (.send(), .query(), .expect()).
-export function oturumlu(app: Express, oturum: TestOturumu): OturumluIstemci {
-  const hazirla = (test: request.Test): request.Test =>
-    test.set('Cookie', oturum.cerez).set('X-CSRF-Token', oturum.csrf);
+// Oturum doğrudan değer ya da YÜKLEYİCİ işlev olabilir: test dosyası başında bir kez istemci kurulur,
+// her testin beforeEach'i oturumu (veri tabanı temizlendiği için yeniden) üretir; istemci isteğin
+// atıldığı anda güncel oturumu okur. Böylece testler tek tek yeniden yazılmaz.
+export function oturumlu(app: Express, oturum: TestOturumu | (() => TestOturumu)): OturumluIstemci {
+  const hazirla = (test: request.Test): request.Test => {
+    const guncel = typeof oturum === 'function' ? oturum() : oturum;
+    return test.set('Cookie', guncel.cerez).set('X-CSRF-Token', guncel.csrf);
+  };
   const istek = request(app);
   return {
     get: (yol) => hazirla(istek.get(yol)),
@@ -75,6 +80,17 @@ export function oturumlu(app: Express, oturum: TestOturumu): OturumluIstemci {
     put: (yol) => hazirla(istek.put(yol)),
     delete: (yol) => hazirla(istek.delete(yol)),
   };
+}
+
+// Tek çağrıda profil kimliğinden oturumlu istemci: fixture'ı kuran testte rolün aktörünü seçmek için.
+export async function firmaIstemcisi(app: Express, havuz: Pool, firmaId: number) {
+  return oturumlu(app, await firmaOturumu(havuz, firmaId));
+}
+export async function ogrenciIstemcisi(app: Express, havuz: Pool, ogrenciId: number) {
+  return oturumlu(app, await ogrenciOturumu(havuz, ogrenciId));
+}
+export async function koordinatorIstemcisi(app: Express, havuz: Pool, koordinatorId: number) {
+  return oturumlu(app, await koordinatorOturumu(havuz, koordinatorId));
 }
 
 // Giriş testleri için gerçek bcrypt özeti yazar. Parolayı çağırana döndürür (çalışma anında rastgele).

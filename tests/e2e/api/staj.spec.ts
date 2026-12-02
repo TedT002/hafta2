@@ -26,23 +26,27 @@ const BASLANGIC = '2027-02-01';
 
 /** Arrange: seçilen bekleyen başvuruyu API üzerinden staja dönüştürür (kabul + staj). */
 async function stajOlustur(
-  request: APIRequestContext,
+  firmaBaglami: (firmaId: number) => Promise<APIRequestContext>,
   veri: Veri,
-): Promise<{ staj: StajDto; basvuruId: number }> {
-  const { basvuruId } = await veri.bekleyenBasvuruSec();
+): Promise<{ staj: StajDto; basvuruId: number; firma: APIRequestContext }> {
+  const { basvuruId, firmaId } = await veri.bekleyenBasvuruSec();
+  // Kabul ve staj güncellemeleri pozisyonun firmasının oturumuyla yapılır (İK-20, sahiplik kapsamı).
+  const firma = await firmaBaglami(firmaId);
+  const request = firma;
   const yanit = await request.post('/api/v1/stajlar', {
     data: { basvuru_id: basvuruId, baslangic_tarihi: BASLANGIC },
   });
   expect(yanit.status(), 'arrange: staj oluşturma 201 olmalı').toBe(201);
-  return { staj: (await yanit.json()) as StajDto, basvuruId };
+  return { staj: (await yanit.json()) as StajDto, basvuruId, firma };
 }
 
 test.describe('Başvuru kabulü ve staj oluşturma (FR-21)', () => {
   test('TC-21.50 [P] bekleyen başvuru kabul edilip staj oluşur: 201, Location, planlandi; başvuru kabul olur (DB kontrolü, İK-22, AC-17.1)', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
     const secilen = await veri.bekleyenBasvuruSec();
+    const request = await firmaBaglami(secilen.firmaId);
 
     const yanit = await request.post('/api/v1/stajlar', {
       data: { basvuru_id: secilen.basvuruId, baslangic_tarihi: BASLANGIC },
@@ -69,10 +73,10 @@ test.describe('Başvuru kabulü ve staj oluşturma (FR-21)', () => {
   });
 
   test('TC-21.51 [N] aynı başvuruya ikinci staj 409 DURUM_CAKISMASI (İK-24)', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
-    const { basvuruId } = await stajOlustur(request, veri);
+    const { basvuruId, firma: request } = await stajOlustur(firmaBaglami, veri);
 
     const yanit = await request.post('/api/v1/stajlar', {
       data: { basvuru_id: basvuruId, baslangic_tarihi: BASLANGIC },
@@ -86,8 +90,12 @@ test.describe('Başvuru kabulü ve staj oluşturma (FR-21)', () => {
   });
 
   test('TC-21.52 [N] olmayan başvuru 422 basvuru_id: Seçilen başvuru bulunamadı', async ({
-    request,
+    firmaBaglami,
+    veri,
   }) => {
+    const secilen = await veri.bekleyenBasvuruSec();
+    const request = await firmaBaglami(secilen.firmaId);
+
     const yanit = await request.post('/api/v1/stajlar', {
       // INTEGER aralığında ama seed'de bulunmayan kimlik (404 değil, gövde referansı → 422).
       data: { basvuru_id: 2_000_000_000, baslangic_tarihi: BASLANGIC },
@@ -101,10 +109,11 @@ test.describe('Başvuru kabulü ve staj oluşturma (FR-21)', () => {
   });
 
   test('TC-21.53 [N] bitiş başlangıçtan önce 422 bitis_tarihi; başvuru beklemede kalır (DB kontrolü, AC-18.3)', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
-    const { basvuruId } = await veri.bekleyenBasvuruSec();
+    const { basvuruId, firmaId } = await veri.bekleyenBasvuruSec();
+    const request = await firmaBaglami(firmaId);
 
     const yanit = await request.post('/api/v1/stajlar', {
       data: { basvuru_id: basvuruId, baslangic_tarihi: '2027-03-01', bitis_tarihi: '2027-02-01' },
@@ -122,10 +131,10 @@ test.describe('Başvuru kabulü ve staj oluşturma (FR-21)', () => {
 
 test.describe('Staj yaşam döngüsü (FR-22)', () => {
   test('TC-22.50 [P] planlandi → devam_ediyor → tamamlandi (bitişle) her adım 200 (AC-18.1, AC-18.2)', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
-    const { staj } = await stajOlustur(request, veri);
+    const { staj, firma: request } = await stajOlustur(firmaBaglami, veri);
     const yol = `/api/v1/stajlar/${String(staj.staj_id)}`;
 
     const basla = await request.patch(yol, { data: { durum: 'devam_ediyor' } });
@@ -143,10 +152,10 @@ test.describe('Staj yaşam döngüsü (FR-22)', () => {
   });
 
   test('TC-22.51 [N] tamamlanan staj güncellenemez: 409 Sonlanmış staj güncellenemez (İK-52, AC-18.6)', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
-    const { staj } = await stajOlustur(request, veri);
+    const { staj, firma: request } = await stajOlustur(firmaBaglami, veri);
     const yol = `/api/v1/stajlar/${String(staj.staj_id)}`;
     await request.patch(yol, { data: { durum: 'devam_ediyor' } });
     const bitir = await request.patch(yol, {
@@ -164,10 +173,10 @@ test.describe('Staj yaşam döngüsü (FR-22)', () => {
   });
 
   test('TC-22.52 [N] planlandi → tamamlandi geçişi yasak: 409 Geçersiz durum geçişi', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
-    const { staj } = await stajOlustur(request, veri);
+    const { staj, firma: request } = await stajOlustur(firmaBaglami, veri);
 
     const yanit = await request.patch(`/api/v1/stajlar/${String(staj.staj_id)}`, {
       data: { durum: 'tamamlandi' },
@@ -181,10 +190,10 @@ test.describe('Staj yaşam döngüsü (FR-22)', () => {
   });
 
   test('TC-22.53 [N] devam_ediyor → tamamlandi bitişsiz 422: bitiş tarihi zorunlu (AC-18.2)', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
-    const { staj } = await stajOlustur(request, veri);
+    const { staj, firma: request } = await stajOlustur(firmaBaglami, veri);
     const yol = `/api/v1/stajlar/${String(staj.staj_id)}`;
     expect((await request.patch(yol, { data: { durum: 'devam_ediyor' } })).status()).toBe(200);
 
@@ -198,10 +207,10 @@ test.describe('Staj yaşam döngüsü (FR-22)', () => {
   });
 
   test('TC-22.54 [N] staj silinemez: DELETE 405 ve Allow başlığı; kayıt durur (NFR-06)', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
-    const { staj } = await stajOlustur(request, veri);
+    const { staj, firma: request } = await stajOlustur(firmaBaglami, veri);
     const yol = `/api/v1/stajlar/${String(staj.staj_id)}`;
 
     const tekil = await request.delete(yol);
@@ -217,10 +226,10 @@ test.describe('Staj yaşam döngüsü (FR-22)', () => {
   });
 
   test('TC-22.55 [P] planlandi → iptal 200; başvuru kapandi olur (DB kontrolü, İK-51, AC-18.5)', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
-    const { staj, basvuruId } = await stajOlustur(request, veri);
+    const { staj, basvuruId, firma: request } = await stajOlustur(firmaBaglami, veri);
 
     const yanit = await request.patch(`/api/v1/stajlar/${String(staj.staj_id)}`, {
       data: { durum: 'iptal' },
@@ -233,10 +242,11 @@ test.describe('Staj yaşam döngüsü (FR-22)', () => {
   });
 
   test('TC-22.56 [P] liste filtreleri (durum, firma_id, ogrenci_id) yalnızca eşleşenleri döner; staj_id azalan, JOIN alanları dolu', async ({
-    request,
+    firmaBaglami,
     veri,
   }) => {
     const ornek = await veri.stajOrnegiSec();
+    const request = await firmaBaglami(ornek.firmaId);
 
     const yanit = await request.get('/api/v1/stajlar', {
       params: {

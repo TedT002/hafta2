@@ -29,8 +29,8 @@ test.describe('TC-N08.52 tanımsız yöntem: 405 YONTEM_DESTEKLENMIYOR + Allow (
   ] as const;
 
   for (const { yontem, yol, allow } of durumlar) {
-    test(`TC-N08.52 [N] ${yontem} ${yol} → 405, Allow: ${allow}`, async ({ request }) => {
-      const yanit = await request.fetch(yol, { method: yontem });
+    test(`TC-N08.52 [N] ${yontem} ${yol} → 405, Allow: ${allow}`, async ({ koordinator }) => {
+      const yanit = await koordinator.fetch(yol, { method: yontem });
 
       await expectTemizHata(yanit, { durum: 405, kod: 'YONTEM_DESTEKLENMIYOR' });
       expect(yanit.headers().allow).toBe(allow);
@@ -38,16 +38,16 @@ test.describe('TC-N08.52 tanımsız yöntem: 405 YONTEM_DESTEKLENMIYOR + Allow (
   }
 });
 
-test('TC-N08.53 [N] tanımsız yol 404 YOL_BULUNAMADI', async ({ request }) => {
-  const yanit = await request.get('/api/v1/olmayan');
+test('TC-N08.53 [N] tanımsız yol 404 YOL_BULUNAMADI', async ({ koordinator }) => {
+  const yanit = await koordinator.get('/api/v1/olmayan');
 
   await expectTemizHata(yanit, { durum: 404, kod: 'YOL_BULUNAMADI' });
 });
 
 test('TC-N08.54 [N] bilinmeyen gövde alanı 422, alan adıyla: Bu alan kabul edilmez', async ({
-  request,
+  koordinator,
 }) => {
-  const yanit = await request.post('/api/v1/yetkinlikler', {
+  const yanit = await koordinator.post('/api/v1/yetkinlikler', {
     data: { ad: 'Bilinmeyen Alan Denemesi', kategori_id: 1, bilinmeyen_alan: 'x' },
   });
 
@@ -60,8 +60,8 @@ test('TC-N08.54 [N] bilinmeyen gövde alanı 422, alan adıyla: Bu alan kabul ed
 
 test.describe('TC-N08.55 geçersiz :id biçimi 400 GECERSIZ_ISTEK (sözleşme 4.0.1)', () => {
   for (const id of ['abc', '0', '-1', '1.5']) {
-    test(`TC-N08.55 [N] GET /firmalar/${id} → 400`, async ({ request }) => {
-      const yanit = await request.get(`/api/v1/firmalar/${encodeURIComponent(id)}`);
+    test(`TC-N08.55 [N] GET /firmalar/${id} → 400`, async ({ koordinator }) => {
+      const yanit = await koordinator.get(`/api/v1/firmalar/${encodeURIComponent(id)}`);
 
       await expectTemizHata(yanit, { durum: 400, kod: 'GECERSIZ_ISTEK' });
     });
@@ -69,9 +69,9 @@ test.describe('TC-N08.55 geçersiz :id biçimi 400 GECERSIZ_ISTEK (sözleşme 4.
 });
 
 test('TC-N08.56 [N] biçimi geçerli ama SMALLINT aralığı dışında id 404 KAYIT_BULUNAMADI (sözleşme 4.0.1)', async ({
-  request,
+  koordinator,
 }) => {
-  const yanit = await request.get('/api/v1/yetkinlikler/40000');
+  const yanit = await koordinator.get('/api/v1/yetkinlikler/40000');
 
   await expectTemizHata(yanit, { durum: 404, kod: 'KAYIT_BULUNAMADI' });
 });
@@ -84,15 +84,15 @@ test.describe('TC-N08.57 sayfalama sınırları 422 (AK-16)', () => {
   ] as const;
 
   for (const { sorgu, alan } of durumlar) {
-    test(`TC-N08.57 [N] GET /firmalar?${sorgu} → 422 ${alan}`, async ({ request }) => {
-      const yanit = await request.get(`/api/v1/firmalar?${sorgu}`);
+    test(`TC-N08.57 [N] GET /firmalar?${sorgu} → 422 ${alan}`, async ({ koordinator }) => {
+      const yanit = await koordinator.get(`/api/v1/firmalar?${sorgu}`);
 
       await expectTemizHata(yanit, { durum: 422, kod: 'DOGRULAMA_HATASI', alan: { ad: alan } });
     });
   }
 
-  test('TC-N08.57 [P] sınır değeri limit=100 kabul edilir (200)', async ({ request }) => {
-    const yanit = await request.get('/api/v1/firmalar?limit=100');
+  test('TC-N08.57 [P] sınır değeri limit=100 kabul edilir (200)', async ({ koordinator }) => {
+    const yanit = await koordinator.get('/api/v1/firmalar?limit=100');
     expect(yanit.status()).toBe(200);
   });
 });

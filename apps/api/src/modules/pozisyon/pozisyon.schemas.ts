@@ -63,8 +63,7 @@ function kimlikAlani(maksimum: number) {
 }
 
 export const pozisyonOlusturSemasi = z.strictObject({
-  // #22'de oturumdaki firmadan gelecek; o zaman gövdeden kaldırılır.
-  firma_id: kimlikAlani(2147483647),
+  // firma_id bilerek yok: firma oturumdan gelir; strict olduğu için gönderilirse 422 (sözleşme 6.7).
   baslik: zorunluMetin(150),
   pozisyon_turu: enumAlani(POZISYON_TURLERI),
   calisma_sekli: enumAlani(CALISMA_SEKILLERI),

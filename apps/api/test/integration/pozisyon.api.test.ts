@@ -2,14 +2,20 @@
 // Gerçek PostgreSQL ve Supertest. Veri seed'e değil fixture'lara bağlıdır; F-1..F-4 senaryolarının
 // fixture karşılıkları burada kurulur.
 import type { Express } from 'express';
-import request from 'supertest';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import {
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku, hataGovdesi } from '../helpers/http.js';
 import {
   firmaEkle,
+  koordinatorEkle,
   kategoriEkle,
   pozisyonEkle,
   pozisyonYetkinlikEkle,
@@ -57,14 +63,18 @@ interface DetayYaniti {
 
 let havuz: pg.Pool;
 let app: Express;
+let koordinatorOturum: TestOturumu;
+let koordinator: OturumluIstemci;
 
 beforeAll(() => {
   havuz = createTestPool();
   app = createTestApp(havuz);
+  koordinator = oturumlu(app, () => koordinatorOturum);
 });
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  koordinatorOturum = await koordinatorOturumu(havuz, await koordinatorEkle(havuz));
 });
 
 afterAll(async () => {
@@ -72,7 +82,7 @@ afterAll(async () => {
 });
 
 async function listele(sorgu: string): Promise<ListeYaniti> {
-  const yanit = await request(app).get(`${YOL}${sorgu}`).expect(200);
+  const yanit = await koordinator.get(`${YOL}${sorgu}`).expect(200);
   return govdeOku<ListeYaniti>(yanit);
 }
 
@@ -431,7 +441,7 @@ describe('GET /pozisyonlar — doğrulama hataları', () => {
   async function hataAl(
     sorgu: string,
   ): Promise<{ durum: number; kod: string; alanlar: Record<string, string> }> {
-    const yanit = await request(app).get(`${YOL}${sorgu}`);
+    const yanit = await koordinator.get(`${YOL}${sorgu}`);
     const govde = hataGovdesi(yanit).hata;
     return { durum: yanit.status, kod: govde.kod, alanlar: govde.alanlar };
   }
@@ -498,18 +508,18 @@ describe('GET /pozisyonlar/sehirler', () => {
     });
     await pozisyonEkle(havuz, { firmaId: pasifFirma.firmaId, baslik: 'A6', sehir: 'İzmir' });
 
-    const yanit = await request(app).get(`${YOL}/sehirler`).expect(200);
+    const yanit = await koordinator.get(`${YOL}/sehirler`).expect(200);
 
     expect(govdeOku<{ veri: string[] }>(yanit)).toEqual({ veri: ['Ankara', 'Konya'] });
   });
 
   it('pozisyon yoksa boş liste; /:id ile çakışmaz (400 değil 200)', async () => {
-    const yanit = await request(app).get(`${YOL}/sehirler`).expect(200);
+    const yanit = await koordinator.get(`${YOL}/sehirler`).expect(200);
     expect(govdeOku<{ veri: string[] }>(yanit).veri).toEqual([]);
   });
 
   it('POST → 405 ve Allow: GET', async () => {
-    const yanit = await request(app).post(`${YOL}/sehirler`).expect(405);
+    const yanit = await koordinator.post(`${YOL}/sehirler`).expect(405);
     expect(yanit.headers.allow).toBe('GET');
   });
 });
@@ -543,9 +553,7 @@ describe('GET /pozisyonlar/:id', () => {
       onem: 'zorunlu',
     });
 
-    const yanit = await request(app)
-      .get(`${YOL}/${String(poz)}`)
-      .expect(200);
+    const yanit = await koordinator.get(`${YOL}/${String(poz)}`).expect(200);
     const detay = govdeOku<DetayYaniti>(yanit);
 
     expect(detay).toMatchObject({
@@ -576,18 +584,14 @@ describe('GET /pozisyonlar/:id', () => {
   it('beklentisiz aktif pozisyon boş beklentiler dizisiyle 200 döner', async () => {
     const firma = await firmaEkle(havuz);
     const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
-    const yanit = await request(app)
-      .get(`${YOL}/${String(poz)}`)
-      .expect(200);
+    const yanit = await koordinator.get(`${YOL}/${String(poz)}`).expect(200);
     expect(govdeOku<DetayYaniti>(yanit).beklentiler).toEqual([]);
   });
 
   it('pasif pozisyon → 404 "Pozisyon bulunamadı"', async () => {
     const firma = await firmaEkle(havuz);
     const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId, aktif: false });
-    const yanit = await request(app)
-      .get(`${YOL}/${String(poz)}`)
-      .expect(404);
+    const yanit = await koordinator.get(`${YOL}/${String(poz)}`).expect(404);
     expect(hataGovdesi(yanit).hata).toMatchObject({
       kod: 'KAYIT_BULUNAMADI',
       mesaj: MESAJ.pozisyon.bulunamadi,
@@ -597,25 +601,23 @@ describe('GET /pozisyonlar/:id', () => {
   it('pasif firmanın aktif pozisyonu → 404', async () => {
     const firma = await firmaEkle(havuz, { aktif: false });
     const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
-    await request(app)
-      .get(`${YOL}/${String(poz)}`)
-      .expect(404);
+    await koordinator.get(`${YOL}/${String(poz)}`).expect(404);
   });
 
   it('olmayan kimlik → 404; INTEGER üstü → 404; biçim hatası (abc, 0, 1.5) → 400', async () => {
-    await request(app).get(`${YOL}/999999`).expect(404);
-    await request(app).get(`${YOL}/2147483648`).expect(404);
+    await koordinator.get(`${YOL}/999999`).expect(404);
+    await koordinator.get(`${YOL}/2147483648`).expect(404);
     for (const gecersiz of ['abc', '0', '1.5', '-1']) {
-      const yanit = await request(app).get(`${YOL}/${gecersiz}`).expect(400);
+      const yanit = await koordinator.get(`${YOL}/${gecersiz}`).expect(400);
       expect(hataGovdesi(yanit).hata.kod).toBe('GECERSIZ_ISTEK');
     }
   });
 
   it('PUT /pozisyonlar → 405 ve Allow: GET, POST; POST /pozisyonlar/:id → 405 (yazma uçları EKS-03)', async () => {
-    const ilk = await request(app).put(YOL).send({}).expect(405);
+    const ilk = await koordinator.put(YOL).send({}).expect(405);
     expect(ilk.headers.allow).toBe('GET, POST');
     expect(hataGovdesi(ilk).hata.kod).toBe('YONTEM_DESTEKLENMIYOR');
-    const ikinci = await request(app).post(`${YOL}/1`).send({}).expect(405);
+    const ikinci = await koordinator.post(`${YOL}/1`).send({}).expect(405);
     expect(ikinci.headers.allow).toBe('GET, PATCH, DELETE');
   });
 });

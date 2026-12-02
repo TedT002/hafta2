@@ -2,13 +2,15 @@
 
 | Alan | Değer |
 |---|---|
-| Belge sürümü | v1.0 |
+| Belge sürümü | v1.1 |
 | Hazırlayan | Geliştirici — Tarık Kılıç |
 | Tarih | 02.12.2026 |
 | Kapsam | Başvuru oluşturma, geri çekme, firma reddi, başvuru listeleme; öğrenci kaydı ve koordinatör ataması |
 | Gereksinimler | FR-20 (ana), FR-21 (ret), FR-31, FR-04 · AC-16.1–16.4, AC-17.2, AC-25.1, AC-25.3, AC-25.4 |
 | İş kuralları | İK-18, İK-19, İK-20, İK-21, İK-33, İK-51 |
 | Bağlayıcı kaynaklar | `db/schema.sql`, `docs/06-veri-sozlugu.md`, `docs/05-gereksinimler.md`, `docs/03-kullanici-hikayeleri.md`, `docs/api/crud-api.md` |
+
+**v1.1 değişiklik notu (#22 PR-3).** KIRICI DEĞİŞİKLİK: `POST /basvurular` gövdesinden `ogrenci_id` kaldırıldı; başvuran oturumdaki öğrencidir ve alan gönderilirse 422 "Bu alan kabul edilmez" döner. `GET /basvurular` ve `GET /basvurular/:id` rol kapsamlıdır (koordinatör yalnızca bağlı öğrencilerinin başvurularını görür, İK-27; önceki "koordinatör hepsi" ifadesi veri sözlüğüyle çeliştiği için kaldırıldı). `geri-cek` ve `reddet` sahiplik denetimi kilit sonrası yapılır; başkasının başvurusu 404 "Başvuru bulunamadı" döner (durumu sızmaz). Ayrıntı: `docs/api/kimlik-ve-yetki-api.md` 6.
 
 Bu belge `docs/api/crud-api.md` sözleşmesinin tamamlayıcısıdır. Zarf, sayfalama, hata biçimi (4.0, 5.x), güvenlik (6.x) ve dinamik SQL kuralları (3.3) aynen geçerlidir; burada yalnızca farklar ve yeni uçlar yazılır. Yeni hata kodu eklenmemiştir; mevcut kodlar (crud-api 5.2) kullanılır. crud-api 1.2'de "kapsam dışı" bırakılan başvuru uçları bu belgeyle tanımlanır. Başvurunun KABULÜ ve staj oluşturma `POST /api/v1/stajlar` (crud-api 4.3.3) ucunda kalır; bu belge onu değiştirmez.
 
@@ -25,7 +27,7 @@ Bu belge `docs/api/crud-api.md` sözleşmesinin tamamlayıcısıdır. Zarf, sayf
 | `POST /api/v1/basvurular/:id/reddet` | Firma gerekçeli ret | `FIRMA_SAHIBI` | 200 |
 | `POST /api/v1/ogrenciler` | Öğrenci kaydı (hesap + profil + koordinatör ataması) | `HERKESE_ACIK` | 201 |
 
-Kimlik doğrulama henüz yoktur (#22). Rol ve sahiplik denetimleri yapılmaz; her rotada `authorize('<KURAL>')` yer tutucusu vardır. Aktörü belirten alanlar (`ogrenci_id`) gövdeden alınır ve #22'de oturumdan gelecektir.
+Kimlik doğrulama ve yetkilendirme uygulanmıştır (`docs/api/kimlik-ve-yetki-api.md`): her rotada `authorize('<KURAL>')` zorunludur; aktör (öğrenci, firma, koordinatör) yalnızca oturumdan gelir, gövdeden alınmaz. Kayıt ucu (`POST /ogrenciler`) kimliksizdir ve hız sınırlıdır.
 
 ### 1.1 Yol kararları
 
@@ -66,18 +68,17 @@ Ortak hata durumları: geçersiz `:id` biçimi 400 `GECERSIZ_ISTEK`; INTEGER ara
 
 Gereksinim: FR-20, AC-16.1, AC-16.2, AC-16.3 · İK-18, İK-19.
 
-Gövde (zod, `.strict()`):
+Gövde (zod, `.strict()`). `ogrenci_id` gövdede YOKTUR: başvuran oturumdaki öğrencidir (`OGRENCI_KENDISI`); gönderilirse 422 `ogrenci_id`: "Bu alan kabul edilmez".
 
 | Alan | Tip | Zorunlu | Kural | Veri tabanı karşılığı |
 |---|---|---|---|---|
-| `ogrenci_id` | integer | evet | 1..2147483647. #22'de oturumdan gelecek | `basvuru.ogrenci_id`, FK `fk_basvuru_ogrenci` |
 | `pozisyon_id` | integer | evet | 1..2147483647 | `basvuru.pozisyon_id`, FK `fk_basvuru_pozisyon` |
 
 Servis akışı (tek transaction):
 
 1. Pozisyon satırı `FOR SHARE` ile kilitlenir ve pozisyonun ve firma hesabının aktifliği okunur. Pozisyon yoksa 422 `pozisyon_id`: "Seçilen pozisyon bulunamadı".
 2. Pozisyon pasifse 422 `IS_KURALI_IHLALI`, `pozisyon_id`: "Pasif pozisyona başvuru yapılamaz." (İK-18). Firma hesabı pasifse 422 `IS_KURALI_IHLALI`, `pozisyon_id`: "Pasif firmanın pozisyonuna başvuru yapılamaz."
-3. `INSERT INTO basvuru (ogrenci_id, pozisyon_id)`: `durum` varsayılanı `beklemede`. Öğrenci yoksa FK ihlali 422 `ogrenci_id`: "Seçilen öğrenci bulunamadı".
+3. `INSERT INTO basvuru (ogrenci_id, pozisyon_id)`: `ogrenci_id` oturumdan, `durum` varsayılanı `beklemede`.
 4. Etkin (beklemede/kabul) başvuru varsa `uq_basvuru_etkin` kısmi benzersiz indeksi 409 `BENZERSIZ_CAKISMA` üretir, `pozisyon_id`: "Bu pozisyona etkin bir başvurunuz var" (AC-16.2).
 5. Yanıt, aynı bağlantıda JOIN ile okunur.
 
@@ -97,7 +98,7 @@ Hatalar:
 |---|---|---|
 | 422 | `DOGRULAMA_HATASI` | Alan doğrulaması; bilinmeyen alan (ör. `durum`, `karar_tarihi`) "Bu alan kabul edilmez" |
 | 422 | `DOGRULAMA_HATASI` | `pozisyon_id`: "Seçilen pozisyon bulunamadı" |
-| 422 | `DOGRULAMA_HATASI` | `ogrenci_id`: "Seçilen öğrenci bulunamadı" |
+| 422 | `DOGRULAMA_HATASI` | `ogrenci_id` gönderildi: "Bu alan kabul edilmez" |
 | 422 | `IS_KURALI_IHLALI` | `pozisyon_id`: "Pasif pozisyona başvuru yapılamaz." (İK-18) |
 | 422 | `IS_KURALI_IHLALI` | `pozisyon_id`: "Pasif firmanın pozisyonuna başvuru yapılamaz." |
 | 409 | `BENZERSIZ_CAKISMA` | `pozisyon_id`: "Bu pozisyona etkin bir başvurunuz var" (AC-16.2) |
@@ -275,17 +276,17 @@ Güvenlik notları: parola yalnızca hash olarak yazılır, log'a girmez; `rol` 
 
 ---
 
-## 9. Yetkilendirme kancası (crud-api 6.4 tamamlayıcısı)
+## 9. Yetkilendirme (crud-api 6.4 tamamlayıcısı)
 
-| Uç nokta | Kural adı | Gerçek kural (#22) |
+| Uç nokta | Kural adı | Uygulanan kural |
 |---|---|---|
 | `POST /basvurular` | `OGRENCI_KENDISI` | Öğrenci yalnızca kendi adına başvurur; `ogrenci_id` oturumdan |
-| `POST /basvurular/:id/geri-cek` | `OGRENCI_KENDISI` | İK-21; yalnızca başvurunun sahibi |
-| `POST /basvurular/:id/reddet` | `FIRMA_SAHIBI` | İK-20; yalnızca kendi pozisyonuna gelen başvuru |
-| `GET /basvurular`, `GET /basvurular/:id` | `OTURUM_GEREKLI` | Kapsam filtresi rol bazlı (öğrenci kendi, firma kendi pozisyonları, koordinatör hepsi) |
-| `POST /ogrenciler` | `HERKESE_ACIK` | Kayıt formu; hız sınırlaması |
+| `POST /basvurular/:id/geri-cek` | `OGRENCI_KENDISI` | İK-21; `basvuru.ogrenci_id` kilit sonrası karşılaştırılır; başkasının başvurusu 404 |
+| `POST /basvurular/:id/reddet` | `FIRMA_SAHIBI` | İK-20; başvuru → pozisyon → `firma_id` kilit sonrası karşılaştırılır; başka firma 404 |
+| `GET /basvurular`, `GET /basvurular/:id` | `KAPSAMLI_OKUMA` | Öğrenci kendi başvuruları; firma kendi pozisyonlarına gelenler (AC-17.3); koordinatör yalnızca bağlı öğrencilerinin başvuruları (İK-27) |
+| `POST /ogrenciler` | `HERKESE_ACIK` | Kayıt formu; `kayit` hız sınırı |
 
-IDOR notu: başvuru kimliği ardışık tamsayıdır. #22'ye kadar sahiplik denetimi yoktur; üretime alınmadan önce `geri-cek` ve `reddet` uçlarında başvurunun sahibi/pozisyonun firması oturumla karşılaştırılmalıdır.
+Kapsam koşulu varlık sorgusunun aynı SQL ifadesindedir; kapsam dışı kimlikle filtrelenen liste boş döner, tekil getirme 404 "Başvuru bulunamadı" verir ve gövde var olmayan kimlikle aynıdır (IDOR'a karşı varlık sızdırılmaz).
 
 ---
 
@@ -303,4 +304,4 @@ IDOR notu: başvuru kimliği ardışık tamsayıdır. #22'ye kadar sahiplik dene
 | AC-25.3 | 409 ve alan belirtimi (bölüm 7) |
 | AC-25.4 | "Şu anda öğrenci kaydı alınamıyor", kullanıcı satırı kalmaz (bölüm 7) |
 
-Kapsam dışı (ilgili işlerde): giriş ve oturum, sahiplik/rol denetimi (#22); boşluk analizi (AC-16.5); öğrenci aktarma ve koordinatör pasifleştirme (İK-34, İK-35).
+Kapsam dışı (ilgili işlerde): boşluk analizi (AC-16.5); öğrenci aktarma ve koordinatör pasifleştirme (İK-34, İK-35).

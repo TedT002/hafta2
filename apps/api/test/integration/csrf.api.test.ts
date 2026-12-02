@@ -83,7 +83,8 @@ describe('CSRF token denetimi', () => {
     const { oturum } = await firmaVeOturum();
 
     await request(app).get('/api/v1/oturum/ben').set('Cookie', oturum.cerez).expect(200);
-    await request(app).get('/api/v1/sektorler').expect(200);
+    // Çerezli ama token'sız GET: güvenli yöntem CSRF token'ı istemez.
+    await request(app).get('/api/v1/sektorler').set('Cookie', oturum.cerez).expect(200);
     await request(app).post('/api/v1/firmalar').send({}).expect(422);
   });
 
@@ -133,7 +134,12 @@ describe('Origin denetimi', () => {
   });
 
   it('TC-22.48 [P] güvenli yöntemler (GET) yabancı Origin ile engellenmez; Origin yoksa denetim atlanır', async () => {
-    await request(app).get('/api/v1/sektorler').set('Origin', 'http://kotu.example').expect(200);
+    const { oturum } = await firmaVeOturum();
+    await request(app)
+      .get('/api/v1/sektorler')
+      .set('Cookie', oturum.cerez)
+      .set('Origin', 'http://kotu.example')
+      .expect(200);
     await request(app).post('/api/v1/firmalar').send({}).expect(422);
   });
 });

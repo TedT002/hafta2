@@ -1,6 +1,7 @@
 // Başvuru veri erişimi: yalnızca sabit SQL + parametre (sözleşme 3.3). İş kuralı ve
 // transaction sınırı servis katmanındadır; buradaki fonksiyonlar verilen `db` ile çalışır.
 import { query, queryOne, type Queryable } from '../../db/query.js';
+import type { OkumaKapsami } from '../yetki/kapsam.js';
 
 export type BasvuruDurum = 'beklemede' | 'kabul' | 'ret' | 'geri_cekildi' | 'kapandi';
 export type StajDurum = 'planlandi' | 'devam_ediyor' | 'tamamlandi' | 'iptal';
@@ -8,7 +9,13 @@ export type StajDurum = 'planlandi' | 'devam_ediyor' | 'tamamlandi' | 'iptal';
 export interface BasvuruKilitRow {
   basvuru_id: number;
   durum: BasvuruDurum;
+  // Sahiplik karşılaştırması için (kilit sonrası): başvuran öğrenci ve pozisyonun firması.
+  ogrenci_id: number;
+  firma_id: number;
 }
+
+// Rol bazlı okuma kapsamı: yetki/kapsam.ts (docs/api/kimlik-ve-yetki-api.md 6.5).
+export type BasvuruKapsami = OkumaKapsami;
 
 export interface PozisyonKilitRow {
   pozisyon_id: number;
@@ -36,6 +43,7 @@ export interface BasvuruRow {
 }
 
 export interface ListBasvurularParams {
+  kapsam: BasvuruKapsami;
   limit: number;
   offset: number;
   ogrenci_id?: number;
@@ -69,31 +77,36 @@ const BASVURU_SELECT = `
     JOIN firma    AS f ON f.firma_id    = p.firma_id
     LEFT JOIN staj AS s ON s.basvuru_id = b.basvuru_id`;
 
+// Kapsam koşulu varlık sorgusunun AYNI ifadesindedir: "yok" ile "kapsam dışı" aynı boş sonucu verir
+// (tek tip 404, varlık sızdırmama). $2 öğrenci, $3 firma, $4 koordinatör.
 const FIND_BASVURU_SQL =
   BASVURU_SELECT +
   `
-   WHERE b.basvuru_id = $1`;
+   WHERE b.basvuru_id = $1
+     AND (o.ogrenci_id = $2 OR p.firma_id = $3 OR o.koordinator_id = $4)`;
 
-// Filtreler $1..$4; liste sorgusunda limit/offset sondadır ($5/$6). Metin sabittir:
-// verilmeyen filtre NULL gönderilir ve "IS NULL OR" dalı ile devre dışı kalır.
+// Filtreler $1..$4, kapsam $5..$7; liste sorgusunda limit/offset sondadır ($8/$9). Metin sabittir:
+// verilmeyen filtre NULL gönderilir ve "IS NULL OR" dalı ile devre dışı kalır. Kapsam AND ile
+// kesiştirilir: kapsam dışı kimlikle filtrelenen liste boş döner.
 const BASVURU_FILTRE = `
    WHERE ($1::int     IS NULL OR b.ogrenci_id  = $1)
      AND ($2::int     IS NULL OR b.pozisyon_id = $2)
      AND ($3::int     IS NULL OR p.firma_id    = $3)
-     AND ($4::varchar IS NULL OR b.durum       = $4)`;
-
+     AND ($4::varchar IS NULL OR b.durum       = $4)
+     AND (o.ogrenci_id = $5 OR p.firma_id = $6 OR o.koordinator_id = $7)`;
 // basvuru_id DESC: en yeni önce; birincil anahtar olduğu için sıralama belirlenimcidir.
 const LIST_BASVURULAR_SQL =
   BASVURU_SELECT +
   BASVURU_FILTRE +
   `
    ORDER BY b.basvuru_id DESC
-   LIMIT $5 OFFSET $6`;
+   LIMIT $8 OFFSET $9`;
 
 const COUNT_BASVURULAR_SQL =
   `
   SELECT count(*)::int AS toplam
     FROM basvuru  AS b
+    JOIN ogrenci  AS o ON o.ogrenci_id  = b.ogrenci_id
     JOIN pozisyon AS p ON p.pozisyon_id = b.pozisyon_id` + BASVURU_FILTRE;
 
 // FOR SHARE OF p: başvuru commit edilene kadar pozisyon pasifleştirilemez; firma/pozisyon
@@ -117,12 +130,16 @@ const INSERT_BASVURU_SQL = `
 
 // FOR UPDATE: firma kabulü (POST /stajlar) aynı satırı kilitler; geri çekme/ret ile kabul
 // eşzamanlı gelirse ikincisi birincinin sonucunu görür.
+// FOR UPDATE OF b: yalnızca başvuru satırı kilitlenir; pozisyon (firma_id için) yalnızca okunur.
 const LOCK_BASVURU_SQL = `
-  SELECT basvuru_id,
-         durum
-    FROM basvuru
-   WHERE basvuru_id = $1
-     FOR UPDATE`;
+  SELECT b.basvuru_id,
+         b.durum,
+         b.ogrenci_id,
+         p.firma_id
+    FROM basvuru  AS b
+    JOIN pozisyon AS p ON p.pozisyon_id = b.pozisyon_id
+   WHERE b.basvuru_id = $1
+     FOR UPDATE OF b`;
 
 // karar_tarihi/karar_aciklama dokunulmaz: ck_basvuru_karar_tarihi geri_cekildi iken karar_tarihi NULL ister.
 const GERI_CEK_SQL = `
@@ -137,8 +154,17 @@ const REDDET_SQL = `
          karar_aciklama = $2
    WHERE basvuru_id = $1`;
 
-export function findBasvuru(db: Queryable, id: number): Promise<BasvuruRow | null> {
-  return queryOne<BasvuruRow>(db, FIND_BASVURU_SQL, [id]);
+export function findBasvuru(
+  db: Queryable,
+  id: number,
+  kapsam: BasvuruKapsami,
+): Promise<BasvuruRow | null> {
+  return queryOne<BasvuruRow>(db, FIND_BASVURU_SQL, [
+    id,
+    kapsam.ogrenci_id,
+    kapsam.firma_id,
+    kapsam.koordinator_id,
+  ]);
 }
 
 export async function listBasvurular(
@@ -150,6 +176,9 @@ export async function listBasvurular(
     params.pozisyon_id ?? null,
     params.firma_id ?? null,
     params.durum ?? null,
+    params.kapsam.ogrenci_id,
+    params.kapsam.firma_id,
+    params.kapsam.koordinator_id,
   ];
   const rows = await query<BasvuruRow>(db, LIST_BASVURULAR_SQL, [
     ...filtre,

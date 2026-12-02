@@ -13,6 +13,12 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { query } from '../../src/db/query.js';
 import { createTestApp } from '../helpers/app.js';
+import {
+  firmaOturumu,
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+} from '../helpers/oturum.js';
 import { dunyaKur } from '../helpers/butunluk-fixtures.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku, hataGovdesi } from '../helpers/http.js';
@@ -54,6 +60,9 @@ interface ListeYaniti {
 
 let havuz: Pool;
 let app: Express;
+// Saldırgan yükler oturumlu isteklerle denenir: koord → öğrencinin koordinatörü, frm → pozisyonun firması.
+let koord: OturumluIstemci;
+let frm: OturumluIstemci;
 let baslangic: {
   kategoriId: number;
   firmaId: number;
@@ -82,6 +91,8 @@ beforeEach(async () => {
     yetkinlikId: d.yetkinlikId,
     ogrenciId: d.ogrenciId,
   };
+  koord = oturumlu(app, await koordinatorOturumu(havuz, d.koordinatorId));
+  frm = oturumlu(app, await firmaOturumu(havuz, d.firma.firmaId));
 });
 
 afterAll(async () => {
@@ -125,7 +136,7 @@ describe('TC-N02.10: arama parametresindeki yük düz metin olarak aranır', () 
   it('TC-N02.10 [P] kontrol: zararsız arama, yetkinliği bulur (sorgu çalışıyor, test boş geçmiyor)', async () => {
     await yetkinlikEkle(havuz, { kategoriId: baslangic.kategoriId, ad: 'Python' });
 
-    const yanit = await request(app).get(`${API}/yetkinlikler`).query({ ara: 'pyth' });
+    const yanit = await koord.get(`${API}/yetkinlikler`).query({ ara: 'pyth' });
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<ListeYaniti>(yanit).veri.map((y) => y.ad)).toEqual(['Python']);
@@ -135,9 +146,7 @@ describe('TC-N02.10: arama parametresindeki yük düz metin olarak aranır', () 
     it(`TC-N02.10 [N] GET /yetkinlikler?ara=${yuk} → 200 boş sonuç (düz metin) veya 422; tablolar sağlam`, async () => {
       const once = await sayilariAl();
 
-      const { yanit } = await dene(() =>
-        request(app).get(`${API}/yetkinlikler`).query({ ara: yuk }),
-      );
+      const { yanit } = await dene(() => koord.get(`${API}/yetkinlikler`).query({ ara: yuk }));
 
       expect([200, 422]).toContain(yanit.status);
       if (yanit.status === 200) expect(govdeOku<ListeYaniti>(yanit).veri).toEqual([]);
@@ -148,7 +157,7 @@ describe('TC-N02.10: arama parametresindeki yük düz metin olarak aranır', () 
 
 describe('TC-N02.11 – TC-N02.14: sayısal/sabit değerli sorgu parametreleri biçim denetiminden geçer', () => {
   it('TC-N02.11 [P] kontrol: geçerli kategori_id 200 döner', async () => {
-    const yanit = await request(app)
+    const yanit = await koord
       .get(`${API}/yetkinlikler`)
       .query({ kategori_id: baslangic.kategoriId });
     expect(yanit.status).toBe(200);
@@ -158,7 +167,7 @@ describe('TC-N02.11 – TC-N02.14: sayısal/sabit değerli sorgu parametreleri b
     it(`TC-N02.11 [N] GET /yetkinlikler?kategori_id=${yuk} → 422 alanlar.kategori_id`, async () => {
       const once = await sayilariAl();
       const { yanit } = await dene(() =>
-        request(app).get(`${API}/yetkinlikler`).query({ kategori_id: yuk }),
+        koord.get(`${API}/yetkinlikler`).query({ kategori_id: yuk }),
       );
       expect(yanit.status).toBe(422);
       expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty('kategori_id');
@@ -167,14 +176,14 @@ describe('TC-N02.11 – TC-N02.14: sayısal/sabit değerli sorgu parametreleri b
   }
 
   it('TC-N02.12 [P] kontrol: aktif=true 200 döner', async () => {
-    const yanit = await request(app).get(`${API}/firmalar`).query({ aktif: 'true' });
+    const yanit = await koord.get(`${API}/firmalar`).query({ aktif: 'true' });
     expect(yanit.status).toBe(200);
   });
 
   for (const yuk of YUKLER) {
     it(`TC-N02.12 [N] GET /firmalar?aktif=${yuk} → 422 alanlar.aktif`, async () => {
       const once = await sayilariAl();
-      const { yanit } = await dene(() => request(app).get(`${API}/firmalar`).query({ aktif: yuk }));
+      const { yanit } = await dene(() => koord.get(`${API}/firmalar`).query({ aktif: yuk }));
       expect(yanit.status).toBe(422);
       expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty('aktif');
       expect(await sayilariAl()).toEqual(once);
@@ -182,7 +191,7 @@ describe('TC-N02.11 – TC-N02.14: sayısal/sabit değerli sorgu parametreleri b
   }
 
   it('TC-N02.13 [P] kontrol: geçerli durum, firma_id ve ogrenci_id ile liste 200 döner', async () => {
-    const yanit = await request(app)
+    const yanit = await koord
       .get(`${API}/stajlar`)
       .query({ durum: 'planlandi', firma_id: baslangic.firmaId });
     expect(yanit.status).toBe(200);
@@ -192,11 +201,7 @@ describe('TC-N02.11 – TC-N02.14: sayısal/sabit değerli sorgu parametreleri b
     it(`TC-N02.13 [N] GET /stajlar?durum|firma_id|ogrenci_id=${yuk} → 422 ilgili alan`, async () => {
       const once = await sayilariAl();
       for (const alan of ['durum', 'firma_id', 'ogrenci_id']) {
-        const { yanit } = await dene(() =>
-          request(app)
-            .get(`${API}/stajlar`)
-            .query({ [alan]: yuk }),
-        );
+        const { yanit } = await dene(() => koord.get(`${API}/stajlar`).query({ [alan]: yuk }));
         expect(yanit.status).toBe(422);
         expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty(alan);
       }
@@ -206,7 +211,7 @@ describe('TC-N02.11 – TC-N02.14: sayısal/sabit değerli sorgu parametreleri b
 
   it('TC-N02.14 [P] kontrol: limit=5 ve offset=0 ile üç liste ucu da 200 döner', async () => {
     for (const uc of ['firmalar', 'yetkinlikler', 'stajlar']) {
-      const yanit = await request(app).get(`${API}/${uc}`).query({ limit: 5, offset: 0 });
+      const yanit = await koord.get(`${API}/${uc}`).query({ limit: 5, offset: 0 });
       expect(yanit.status, uc).toBe(200);
     }
   });
@@ -216,11 +221,7 @@ describe('TC-N02.11 – TC-N02.14: sayısal/sabit değerli sorgu parametreleri b
       const once = await sayilariAl();
       for (const uc of ['firmalar', 'yetkinlikler', 'stajlar']) {
         for (const alan of ['limit', 'offset']) {
-          const { yanit } = await dene(() =>
-            request(app)
-              .get(`${API}/${uc}`)
-              .query({ [alan]: yuk }),
-          );
+          const { yanit } = await dene(() => koord.get(`${API}/${uc}`).query({ [alan]: yuk }));
           expect(yanit.status, `${uc} ${alan}`).toBe(422);
           expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty(alan);
         }
@@ -232,13 +233,11 @@ describe('TC-N02.11 – TC-N02.14: sayısal/sabit değerli sorgu parametreleri b
 
 describe('TC-N02.15: yoldaki :id parametresi', () => {
   it('TC-N02.15 [P] kontrol: geçerli kimlikle üç kaynak da 200 döner', async () => {
-    expect((await request(app).get(`${API}/firmalar/${String(baslangic.firmaId)}`)).status).toBe(
+    expect((await koord.get(`${API}/firmalar/${String(baslangic.firmaId)}`)).status).toBe(200);
+    expect((await koord.get(`${API}/yetkinlikler/${String(baslangic.yetkinlikId)}`)).status).toBe(
       200,
     );
-    expect(
-      (await request(app).get(`${API}/yetkinlikler/${String(baslangic.yetkinlikId)}`)).status,
-    ).toBe(200);
-    expect((await request(app).get(`${API}/stajlar/${String(baslangic.stajId)}`)).status).toBe(200);
+    expect((await koord.get(`${API}/stajlar/${String(baslangic.stajId)}`)).status).toBe(200);
   });
 
   for (const yuk of YUKLER) {
@@ -246,7 +245,7 @@ describe('TC-N02.15: yoldaki :id parametresi', () => {
       const once = await sayilariAl();
       for (const kaynak of ['firmalar', 'yetkinlikler', 'stajlar']) {
         const { yanit } = await dene(() =>
-          request(app).get(`${API}/${kaynak}/${encodeURIComponent(yuk)}`),
+          koord.get(`${API}/${kaynak}/${encodeURIComponent(yuk)}`),
         );
         expect(yanit.status, kaynak).toBe(400);
         expect(hataGovdesi(yanit).hata.kod).toBe('GECERSIZ_ISTEK');
@@ -259,13 +258,11 @@ describe('TC-N02.15: yoldaki :id parametresi', () => {
 describe('TC-N02.16: bilinmeyen sıralama parametresi yok sayılır (sıralama sabittir)', () => {
   it('TC-N02.16 [P] ?siralama, ?sort ve ?order enjeksiyonu yanıtı değiştirmez; sıra sabit kalır', async () => {
     for (const kaynak of ['firmalar', 'yetkinlikler']) {
-      const temel = await request(app).get(`${API}/${kaynak}`);
+      const temel = await koord.get(`${API}/${kaynak}`);
       expect(temel.status).toBe(200);
       for (const parametre of ['siralama', 'sort', 'order']) {
         const { yanit } = await dene(() =>
-          request(app)
-            .get(`${API}/${kaynak}`)
-            .query({ [parametre]: 'ad; DROP TABLE firma' }),
+          koord.get(`${API}/${kaynak}`).query({ [parametre]: 'ad; DROP TABLE firma' }),
         );
         expect(yanit.status, `${kaynak} ${parametre}`).toBe(200);
         expect(yanit.body).toEqual(temel.body);
@@ -283,7 +280,7 @@ describe('TC-N02.17 / 18: yazma uçlarında yük veri olarak saklanır, SQL olar
     const once = await sayilariAl();
     const tabloOnce = await tabloSayisi();
 
-    const olustur = await request(app)
+    const olustur = await koord
       .post(`${API}/yetkinlikler`)
       .send({ ad: yuk, kategori_id: baslangic.kategoriId });
 
@@ -297,14 +294,14 @@ describe('TC-N02.17 / 18: yazma uçlarında yük veri olarak saklanır, SQL olar
   it('TC-N02.17 [P] aynı yük düz veri olarak saklanır: GET ile birebir okunur', async () => {
     const yuk = "'); DROP TABLE yetkinlik;--";
 
-    const olustur = await request(app)
+    const olustur = await koord
       .post(`${API}/yetkinlikler`)
       .send({ ad: yuk, kategori_id: baslangic.kategoriId });
     expect(olustur.status).toBe(201);
 
     const konum = olustur.headers.location;
     expect(konum).toBeTruthy();
-    const oku = await request(app).get(String(konum));
+    const oku = await koord.get(String(konum));
     expect(oku.status).toBe(200);
     expect(govdeOku<{ ad: string }>(oku).ad).toBe(yuk);
   });
@@ -323,7 +320,7 @@ describe('TC-N02.17 / 18: yazma uçlarında yük veri olarak saklanır, SQL olar
           aciklama: yuk,
         });
       expect(yanit.status, yuk).toBe(201);
-      const okunan = await request(app).get(String(yanit.headers.location));
+      const okunan = await koord.get(String(yanit.headers.location));
       expect(govdeOku<{ ad: string; aciklama: string }>(okunan)).toMatchObject({
         ad: yuk,
         aciklama: yuk,
@@ -384,14 +381,12 @@ describe('TC-N02.19 / 20: PATCH gövdesinde sütun adı enjeksiyonu ve geçersiz
         WHERE f.firma_id = $1`,
       [baslangic.firmaId],
     );
-    const firmaOnce = await request(app).get(`${API}/firmalar/${String(baslangic.firmaId)}`);
+    const firmaOnce = await koord.get(`${API}/firmalar/${String(baslangic.firmaId)}`);
 
     for (const govde of sutunYukleri) {
       const [anahtar] = Object.keys(govde);
       const { yanit } = await dene(() =>
-        request(app)
-          .patch(`${API}/firmalar/${String(baslangic.firmaId)}`)
-          .send(govde),
+        koord.patch(`${API}/firmalar/${String(baslangic.firmaId)}`).send(govde),
       );
       expect(yanit.status, JSON.stringify(govde)).toBe(422);
       expect(yanit.body, JSON.stringify(govde)).toEqual({
@@ -416,12 +411,12 @@ describe('TC-N02.19 / 20: PATCH gövdesinde sütun adı enjeksiyonu ve geçersiz
       [baslangic.firmaId],
     );
     expect(hashSonra).toEqual(hashOnce);
-    const firmaSonra = await request(app).get(`${API}/firmalar/${String(baslangic.firmaId)}`);
+    const firmaSonra = await koord.get(`${API}/firmalar/${String(baslangic.firmaId)}`);
     expect(firmaSonra.body).toEqual(firmaOnce.body);
   });
 
   it('TC-N02.19 [P] kontrol: izinli alan (şehir) PATCH ile güncellenir', async () => {
-    const yanit = await request(app)
+    const yanit = await koord
       .patch(`${API}/firmalar/${String(baslangic.firmaId)}`)
       .send({ sehir: "Eskişehir'; --" });
     expect(yanit.status).toBe(200);
@@ -429,22 +424,20 @@ describe('TC-N02.19 / 20: PATCH gövdesinde sütun adı enjeksiyonu ve geçersiz
   });
 
   it('TC-N02.20 [N] PATCH /stajlar/:id {"durum":"iptal\' --"} → 422 alanlar.durum; staj değişmez', async () => {
-    const once = await request(app).get(`${API}/stajlar/${String(baslangic.stajId)}`);
+    const once = await koord.get(`${API}/stajlar/${String(baslangic.stajId)}`);
 
     const { yanit } = await dene(() =>
-      request(app)
-        .patch(`${API}/stajlar/${String(baslangic.stajId)}`)
-        .send({ durum: "iptal' --" }),
+      frm.patch(`${API}/stajlar/${String(baslangic.stajId)}`).send({ durum: "iptal' --" }),
     );
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty('durum');
-    const sonra = await request(app).get(`${API}/stajlar/${String(baslangic.stajId)}`);
+    const sonra = await koord.get(`${API}/stajlar/${String(baslangic.stajId)}`);
     expect(sonra.body).toEqual(once.body);
   });
 
   it('TC-N02.20 [P] kontrol: geçerli durum geçişi (planlandi → devam_ediyor) 200 döner', async () => {
-    const yanit = await request(app)
+    const yanit = await frm
       .patch(`${API}/stajlar/${String(baslangic.stajId)}`)
       .send({ durum: 'devam_ediyor' });
     expect(yanit.status).toBe(200);
@@ -459,19 +452,19 @@ describe('TC-N02.21: LIKE joker karakterleri düz karakterdir (AK-07 güvenlik r
   });
 
   it('TC-N02.21 [N] ara=% yalnızca adında gerçek % olanı bulur; tüm kayıtları döndürmez', async () => {
-    const yanit = await request(app).get(`${API}/yetkinlikler`).query({ ara: '%' });
+    const yanit = await koord.get(`${API}/yetkinlikler`).query({ ara: '%' });
     expect(yanit.status).toBe(200);
     expect(govdeOku<ListeYaniti>(yanit).veri.map((y) => y.ad)).toEqual(['Yüzde%Test']);
   });
 
   it('TC-N02.21 [N] ara=_ yalnızca adında gerçek _ olanı bulur; tek karakter jokeri değildir', async () => {
-    const yanit = await request(app).get(`${API}/yetkinlikler`).query({ ara: '_' });
+    const yanit = await koord.get(`${API}/yetkinlikler`).query({ ara: '_' });
     expect(yanit.status).toBe(200);
     expect(govdeOku<ListeYaniti>(yanit).veri.map((y) => y.ad)).toEqual(['Alt_Çizgi']);
   });
 
   it('TC-N02.21 [P] kontrol: joker olmayan arama ("alt") iki Alt* kaydını da bulur', async () => {
-    const yanit = await request(app).get(`${API}/yetkinlikler`).query({ ara: 'alt' });
+    const yanit = await koord.get(`${API}/yetkinlikler`).query({ ara: 'alt' });
     expect(
       govdeOku<ListeYaniti>(yanit)
         .veri.map((y) => y.ad)
@@ -487,12 +480,12 @@ describe('TC-N02.21: LIKE joker karakterleri düz karakterdir (AK-07 güvenlik r
 
 // Ham (supertest.query'nin kodlamadığı) sorgu dizgisiyle GET atar: dizi ve tekrarlı parametre için.
 function hamSorgu(yol: string, sorgu: string): request.Test {
-  return request(app).get(`${API}${yol}?${sorgu}`);
+  return koord.get(`${API}${yol}?${sorgu}`);
 }
 
 // Ham JSON gövdesi gönderir (JSON.stringify'ın üretemeyeceği 1e999 gibi değerler için).
 function hamJson(yontem: 'post' | 'patch', yol: string, govde: string): request.Test {
-  return request(app)[yontem](`${API}${yol}`).set('Content-Type', 'application/json').send(govde);
+  return koord[yontem](`${API}${yol}`).set('Content-Type', 'application/json').send(govde);
 }
 
 async function saglamMi(once: Sayilar, tabloOnce: number): Promise<void> {
@@ -505,9 +498,7 @@ describe('TC-N02.22: NUL bayt (\\u0000) yükleri', () => {
     const once = await sayilariAl();
     const tabloOnce = await tabloSayisi();
 
-    const { yanit } = await dene(() =>
-      request(app).get(`${API}/yetkinlikler`).query({ ara: 'a\u0000b' }),
-    );
+    const { yanit } = await dene(() => koord.get(`${API}/yetkinlikler`).query({ ara: 'a\u0000b' }));
 
     expect([200, 422]).toContain(yanit.status);
     if (yanit.status === 200) expect(govdeOku<ListeYaniti>(yanit).veri).toEqual([]);
@@ -520,7 +511,7 @@ describe('TC-N02.22: NUL bayt (\\u0000) yükleri', () => {
     const adimlar: { yap: () => request.Test; alan: string }[] = [
       {
         yap: () =>
-          request(app)
+          koord
             .post(`${API}/yetkinlikler`)
             .send({ ad: 'a\u0000b', kategori_id: baslangic.kategoriId }),
         alan: 'ad',
@@ -558,7 +549,7 @@ describe('TC-N02.22: NUL bayt (\\u0000) yükleri', () => {
       },
       {
         yap: () =>
-          request(app)
+          koord
             .patch(`${API}/firmalar/${String(baslangic.firmaId)}`)
             .send({ sehir: 'Es\u0000kisehir' }),
         alan: 'sehir',
@@ -583,7 +574,7 @@ describe('TC-N02.22: NUL bayt (\\u0000) yükleri', () => {
     expect(anahtar.yanit.status).toBe(422);
 
     for (const kaynak of ['firmalar', 'yetkinlikler', 'stajlar']) {
-      const yol = await dene(() => request(app).get(`${API}/${kaynak}/1%00`));
+      const yol = await dene(() => koord.get(`${API}/${kaynak}/1%00`));
       expect(yol.yanit.status, kaynak).toBe(400);
     }
     await saglamMi(once, tabloOnce);
@@ -653,9 +644,7 @@ describe('TC-N02.24: JSON tip karmaşası (metin alanına nesne/dizi, sayısal a
 
     for (const yuk of metinAlaniYukleri) {
       const { yanit } = await dene(() =>
-        request(app)
-          .post(`${API}/yetkinlikler`)
-          .send({ ad: yuk, kategori_id: baslangic.kategoriId }),
+        koord.post(`${API}/yetkinlikler`).send({ ad: yuk, kategori_id: baslangic.kategoriId }),
       );
       expect(yanit.status, JSON.stringify(yuk)).toBe(422);
       expect(hataGovdesi(yanit).hata.alanlar, JSON.stringify(yuk)).toHaveProperty('ad');
@@ -683,15 +672,13 @@ describe('TC-N02.24: JSON tip karmaşası (metin alanına nesne/dizi, sayısal a
 
     for (const yuk of sayisalYukler) {
       const kategori = await dene(() =>
-        request(app).post(`${API}/yetkinlikler`).send({ ad: 'Tip Karmasasi', kategori_id: yuk }),
+        koord.post(`${API}/yetkinlikler`).send({ ad: 'Tip Karmasasi', kategori_id: yuk }),
       );
       expect(kategori.yanit.status, `kategori_id ${JSON.stringify(yuk)}`).toBe(422);
       expect(hataGovdesi(kategori.yanit).hata.alanlar).toHaveProperty('kategori_id');
 
       const staj = await dene(() =>
-        request(app)
-          .post(`${API}/stajlar`)
-          .send({ basvuru_id: yuk, baslangic_tarihi: '2027-03-01' }),
+        frm.post(`${API}/stajlar`).send({ basvuru_id: yuk, baslangic_tarihi: '2027-03-01' }),
       );
       expect(staj.yanit.status, `basvuru_id ${JSON.stringify(yuk)}`).toBe(422);
       expect(hataGovdesi(staj.yanit).hata.alanlar).toHaveProperty('basvuru_id');
@@ -716,7 +703,7 @@ describe('TC-N02.24: JSON tip karmaşası (metin alanına nesne/dizi, sayısal a
   });
 
   it('TC-N02.24 [N] PATCH gövdesinde tip karmaşası: /firmalar sehir nesne, /yetkinlikler kategori_id dize, /stajlar durum dizi → 422; veri değişmez', async () => {
-    const firmaOnce = await request(app).get(`${API}/firmalar/${String(baslangic.firmaId)}`);
+    const firmaOnce = await koord.get(`${API}/firmalar/${String(baslangic.firmaId)}`);
     const once = await sayilariAl();
     const tabloOnce = await tabloSayisi();
     const yetkinlikYolu = `${API}/yetkinlikler/${String(baslangic.yetkinlikId)}`;
@@ -725,34 +712,25 @@ describe('TC-N02.24: JSON tip karmaşası (metin alanına nesne/dizi, sayısal a
     const adimlar: { yap: () => request.Test; alan: string }[] = [
       {
         yap: () =>
-          request(app)
+          koord
             .patch(`${API}/firmalar/${String(baslangic.firmaId)}`)
             .send({ sehir: { $ne: null } }),
         alan: 'sehir',
       },
       {
-        yap: () => request(app).patch(yetkinlikYolu).send({ kategori_id: '1 OR 1=1' }),
+        yap: () => koord.patch(yetkinlikYolu).send({ kategori_id: '1 OR 1=1' }),
         alan: 'kategori_id',
       },
       {
-        yap: () =>
-          request(app)
-            .patch(yetkinlikYolu)
-            .send({ ad: ['x'] }),
+        yap: () => koord.patch(yetkinlikYolu).send({ ad: ['x'] }),
         alan: 'ad',
       },
       {
-        yap: () =>
-          request(app)
-            .patch(stajYolu)
-            .send({ durum: ['iptal'] }),
+        yap: () => frm.patch(stajYolu).send({ durum: ['iptal'] }),
         alan: 'durum',
       },
       {
-        yap: () =>
-          request(app)
-            .patch(stajYolu)
-            .send({ baslangic_tarihi: { a: 1 } }),
+        yap: () => frm.patch(stajYolu).send({ baslangic_tarihi: { a: 1 } }),
         alan: 'baslangic_tarihi',
       },
     ];
@@ -763,7 +741,7 @@ describe('TC-N02.24: JSON tip karmaşası (metin alanına nesne/dizi, sayısal a
     }
 
     await saglamMi(once, tabloOnce);
-    const firmaSonra = await request(app).get(`${API}/firmalar/${String(baslangic.firmaId)}`);
+    const firmaSonra = await koord.get(`${API}/firmalar/${String(baslangic.firmaId)}`);
     expect(firmaSonra.body).toEqual(firmaOnce.body);
   });
 });
@@ -775,9 +753,7 @@ describe('TC-N02.25: çok uzun girdi (10.000 karakter)', () => {
     const once = await sayilariAl();
     const tabloOnce = await tabloSayisi();
 
-    const { yanit } = await dene(() =>
-      request(app).get(`${API}/yetkinlikler`).query({ ara: UZUN }),
-    );
+    const { yanit } = await dene(() => koord.get(`${API}/yetkinlikler`).query({ ara: UZUN }));
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty('ara');
@@ -796,14 +772,12 @@ describe('TC-N02.25: çok uzun girdi (10.000 karakter)', () => {
     const adimlar: { yap: () => request.Test; alan: string }[] = [
       {
         yap: () =>
-          request(app)
-            .post(`${API}/yetkinlikler`)
-            .send({ ad: UZUN, kategori_id: baslangic.kategoriId }),
+          koord.post(`${API}/yetkinlikler`).send({ ad: UZUN, kategori_id: baslangic.kategoriId }),
         alan: 'ad',
       },
       {
         yap: () =>
-          request(app)
+          koord
             .post(`${API}/yetkinlikler`)
             .send({ ad: 'Uzun Aciklama', kategori_id: baslangic.kategoriId, aciklama: UZUN }),
         alan: 'aciklama',
@@ -838,7 +812,7 @@ describe('TC-N02.25: çok uzun girdi (10.000 karakter)', () => {
       },
       {
         yap: () =>
-          request(app)
+          frm
             .post(`${API}/stajlar`)
             .send({ basvuru_id: 1, baslangic_tarihi: '2027-03-01', karar_aciklama: UZUN }),
         alan: 'karar_aciklama',
@@ -859,14 +833,14 @@ describe('TC-N02.25: çok uzun girdi (10.000 karakter)', () => {
 
     for (const kaynak of ['firmalar', 'yetkinlikler', 'stajlar']) {
       // Sayı biçiminde ama INTEGER aralığı dışında: sözleşmeye göre "kayıt bulunamadı" (404).
-      const harf = await dene(() => request(app).get(`${API}/${kaynak}/${UZUN}`));
+      const harf = await dene(() => koord.get(`${API}/${kaynak}/${UZUN}`));
       expect(harf.yanit.status, `${kaynak} harf`).toBe(400);
-      const rakam = await dene(() => request(app).get(`${API}/${kaynak}/${'9'.repeat(10_000)}`));
+      const rakam = await dene(() => koord.get(`${API}/${kaynak}/${'9'.repeat(10_000)}`));
       expect(rakam.yanit.status, `${kaynak} rakam`).toBe(404);
     }
 
     const buyuk = await dene(() =>
-      request(app)
+      koord
         .post(`${API}/yetkinlikler`)
         .send({ ad: 'a'.repeat(200_000), kategori_id: baslangic.kategoriId }),
     );
@@ -885,7 +859,7 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
   it('TC-N02.26 [P] POST /stajlar karar_aciklama yükleri 201 ile aynen saklanır, SQL olarak çalışmaz', async () => {
     for (const yuk of YUKLER) {
       const basvuruId = await bekleyenBasvuru();
-      const yanit = await request(app)
+      const yanit = await frm
         .post(`${API}/stajlar`)
         .send({ basvuru_id: basvuruId, baslangic_tarihi: '2027-03-01', karar_aciklama: yuk });
       expect(yanit.status, yuk).toBe(201);
@@ -904,21 +878,19 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
   it('TC-N02.26 [N] POST /stajlar tarih ve basvuru_id yükleri → 422; PATCH /stajlar tarih yükleri → 422; staj değişmez', async () => {
     const once = await sayilariAl();
     const tabloOnce = await tabloSayisi();
-    const stajOnce = await request(app).get(`${API}/stajlar/${String(baslangic.stajId)}`);
+    const stajOnce = await koord.get(`${API}/stajlar/${String(baslangic.stajId)}`);
     const basvuruId = await bekleyenBasvuru();
 
     for (const yuk of YUKLER) {
       const olustur = await dene(() =>
-        request(app).post(`${API}/stajlar`).send({ basvuru_id: basvuruId, baslangic_tarihi: yuk }),
+        frm.post(`${API}/stajlar`).send({ basvuru_id: basvuruId, baslangic_tarihi: yuk }),
       );
       expect(olustur.yanit.status, `POST baslangic_tarihi ${yuk}`).toBe(422);
       expect(hataGovdesi(olustur.yanit).hata.alanlar).toHaveProperty('baslangic_tarihi');
 
       for (const alan of ['baslangic_tarihi', 'bitis_tarihi']) {
         const guncelle = await dene(() =>
-          request(app)
-            .patch(`${API}/stajlar/${String(baslangic.stajId)}`)
-            .send({ [alan]: yuk }),
+          frm.patch(`${API}/stajlar/${String(baslangic.stajId)}`).send({ [alan]: yuk }),
         );
         expect(guncelle.yanit.status, `PATCH ${alan} ${yuk}`).toBe(422);
         expect(hataGovdesi(guncelle.yanit).hata.alanlar).toHaveProperty(alan);
@@ -926,7 +898,7 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
     }
 
     await saglamMi(once, tabloOnce);
-    const stajSonra = await request(app).get(`${API}/stajlar/${String(baslangic.stajId)}`);
+    const stajSonra = await koord.get(`${API}/stajlar/${String(baslangic.stajId)}`);
     expect(stajSonra.body).toEqual(stajOnce.body);
   });
 
@@ -936,9 +908,7 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
 
     for (const govde of [{ basvuru_id: 1 }, { "durum = 'iptal', durum": 'iptal' }]) {
       const { yanit } = await dene(() =>
-        request(app)
-          .patch(`${API}/stajlar/${String(baslangic.stajId)}`)
-          .send(govde),
+        frm.patch(`${API}/stajlar/${String(baslangic.stajId)}`).send(govde),
       );
       expect(yanit.status, JSON.stringify(govde)).toBe(422);
       const [anahtar] = Object.keys(govde);
@@ -952,9 +922,7 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
     let n = 0;
     for (const yuk of YUKLER) {
       n += 1;
-      const yanit = await request(app)
-        .patch(yol)
-        .send({ ad: `${yuk} ${String(n)}`, aciklama: yuk });
+      const yanit = await koord.patch(yol).send({ ad: `${yuk} ${String(n)}`, aciklama: yuk });
       expect(yanit.status, yuk).toBe(200);
       expect(govdeOku<{ ad: string; aciklama: string }>(yanit)).toMatchObject({
         ad: `${yuk} ${String(n)}`,
@@ -969,22 +937,22 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
     const yol = `${API}/yetkinlikler/${String(baslangic.yetkinlikId)}`;
     const once = await sayilariAl();
     const tabloOnce = await tabloSayisi();
-    const oku = await request(app).get(yol);
+    const oku = await koord.get(yol);
 
     for (const yuk of YUKLER) {
-      const { yanit } = await dene(() => request(app).patch(yol).send({ kategori_id: yuk }));
+      const { yanit } = await dene(() => koord.patch(yol).send({ kategori_id: yuk }));
       expect(yanit.status, yuk).toBe(422);
       expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty('kategori_id');
     }
     for (const govde of [{ yetkinlik_id: 99 }, { "ad = 'x', aciklama": 'y' }]) {
-      const { yanit } = await dene(() => request(app).patch(yol).send(govde));
+      const { yanit } = await dene(() => koord.patch(yol).send(govde));
       expect(yanit.status, JSON.stringify(govde)).toBe(422);
       const [anahtar] = Object.keys(govde);
       expect(hataGovdesi(yanit).hata.alanlar[String(anahtar)]).toBe('Bu alan kabul edilmez');
     }
 
     await saglamMi(once, tabloOnce);
-    expect((await request(app).get(yol)).body).toEqual(oku.body);
+    expect((await koord.get(yol)).body).toEqual(oku.body);
   });
 
   it('TC-N02.26 [N] DELETE /yetkinlikler/:id ve POST /firmalar/:id/aktiflestir, DELETE /firmalar/:id yük kimlikleri → 400; hiçbir satır silinmez', async () => {
@@ -993,24 +961,24 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
 
     for (const yuk of YUKLER) {
       const kimlik = encodeURIComponent(yuk);
-      const silYetkinlik = await dene(() => request(app).delete(`${API}/yetkinlikler/${kimlik}`));
+      const silYetkinlik = await dene(() => koord.delete(`${API}/yetkinlikler/${kimlik}`));
       expect(silYetkinlik.yanit.status, `DELETE yetkinlik ${yuk}`).toBe(400);
-      const aktif = await dene(() => request(app).post(`${API}/firmalar/${kimlik}/aktiflestir`));
+      const aktif = await dene(() => koord.post(`${API}/firmalar/${kimlik}/aktiflestir`));
       expect(aktif.yanit.status, `aktiflestir ${yuk}`).toBe(400);
-      const silFirma = await dene(() => request(app).delete(`${API}/firmalar/${kimlik}`));
+      const silFirma = await dene(() => koord.delete(`${API}/firmalar/${kimlik}`));
       expect(silFirma.yanit.status, `DELETE firma ${yuk}`).toBe(400);
     }
     await saglamMi(once, tabloOnce);
   });
 
   it('TC-N02.26 [P] kontrol: geçerli kimlikle DELETE /yetkinlikler/:id kullanılmayan kaydı siler (204); tek satır azalır', async () => {
-    const kayit = await request(app)
+    const kayit = await koord
       .post(`${API}/yetkinlikler`)
       .send({ ad: 'Silinecek', kategori_id: baslangic.kategoriId });
     expect(kayit.status).toBe(201);
     const once = await sayilariAl();
 
-    const yanit = await request(app).delete(String(kayit.headers.location));
+    const yanit = await koord.delete(String(kayit.headers.location));
 
     expect(yanit.status).toBe(204);
     expect((await sayilariAl()).yetkinlik).toBe(once.yetkinlik - 1);

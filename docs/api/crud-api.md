@@ -2,12 +2,14 @@
 
 | Alan | Değer |
 |---|---|
-| Belge sürümü | v1.3 |
+| Belge sürümü | v1.4 |
 | Hazırlayan | Geliştirici — Tarık Kılıç |
 | Tarih | 28.11.2026 |
 | İlgili görev | P2-09 (#9) — Veritabanı erişimi ve temel CRUD geliştir |
 | Bağlayıcı kaynaklar | `db/schema.sql` (doğruluk kaynağı), `docs/06-veri-sozlugu.md`, `docs/05-gereksinimler.md`, `docs/03-kullanici-hikayeleri.md` |
 | Kapsam dizini | `apps/api/` |
+
+**v1.4 değişiklik notu (#22 PR-3).** KIRICI DEĞİŞİKLİK: korumalı uçlar oturumsuz 401 `KIMLIK_DOGRULANMADI`, rol dışı 403 `YETKISIZ`, kapsam dışı kaynak 404 döner; yetkilendirme kuralları, oturum ve CSRF `docs/api/kimlik-ve-yetki-api.md` ile tanımlıdır. Yalnızca `GET /health`, `POST /oturum/giris`, `POST /oturum/cikis`, `POST /firmalar` ve `POST /ogrenciler` kimliksiz çalışır. Firma uçları: `PATCH`/`DELETE /firmalar/:id` ve `POST /firmalar/:id/aktiflestir` firmaya yalnızca kendi kaydında açıktır (başka firma 404 "Firma bulunamadı"); koordinatör tüm firmalarda yetkilidir. `POST /stajlar` ve `PATCH /stajlar/:id` yalnızca pozisyonun sahibi firmaya, `GET /stajlar` rol kapsamına göre açıktır. Kayıt uçları için hız sınırı vardır (429 `COK_FAZLA_ISTEK`, `Retry-After`).
 
 **v1.3 değişiklik notu.** KIRICI DEĞİŞİKLİK: `kullanici_adi` kuralı daraldı (4.1.3); önceden kabul edilen büyük harfli, özel karakterli, noktayla başlayan/biten veya 3 karakterden kısa adlar artık 422 döner. Mevcut kayıtlar etkilenmez, yalnızca yeni kayıt doğrulanır. Diğer eklemeler geriye dönük uyumludur: görünen metinlerde Cc/Cf/Cs/Zl/Zp/Co reddi, `web_sitesi` userinfo reddi, 55P03 → 409, `lock_timeout` / `LOCK_TIMEOUT_MS`, loopback HOST kuralı, 22021 eşlemesi.
 
@@ -32,8 +34,9 @@
 
 | Konu | Not |
 |---|---|
-| Kimlik doğrulama, oturum, giriş/çıkış, şifre değiştirme (FR-01, FR-03) | Ayrı görev. Bu görevde `kullanici` yalnızca firma kaydında yazılır. |
-| Rol bazlı yetkilendirme | Bu görevde yalnızca takılma noktası tanımlanır (bkz. 6.4). İK-20, İK-25, İK-27 gibi aktör kuralları bu görevde uygulanmaz. |
+| Kimlik doğrulama, oturum, giriş/çıkış, şifre değiştirme (FR-01, FR-03) | Sonradan `docs/api/kimlik-ve-yetki-api.md` ile tanımlandı ve uygulandı. Bu belgedeki uçların hepsi (kayıt hariç) oturum ister. |
+| Rol bazlı yetkilendirme | Sonradan uygulandı (bkz. 6.4 ve `docs/api/kimlik-ve-yetki-api.md` 6). İK-20, İK-25, İK-27 aktör kuralları servis SQL'inde zorlanır. |
+| Hız sınırı | Kayıt (`POST /firmalar`, `POST /ogrenciler`, ortak kova), giriş ve şifre değiştirme uçlarında bellek içi sınır uygulanır (`kimlik-ve-yetki-api.md` 4.8); diğer uçlarda sınır yoktur. |
 | Başvuru uç noktaları (oluşturma, geri çekme, firma ret) | Bu görevde başvuru yalnızca staj oluşturma içinde kabul edilir. Sonradan `docs/api/basvuru-ve-kayit-api.md` ile tanımlandı (öğrenci kaydı da orada). |
 | Pozisyon CRUD, pozisyon–yetkinlik beklentileri | Ayrı görev. Firma pasifleştirmesinin pozisyonlara etkisi bu görevde uygulanır (bkz. 4.1.6). |
 | Öğrenci, koordinatör CRUD | Ayrı görev. |
@@ -282,12 +285,12 @@ Sayfalanan listeler:
 | 500 | Beklenmeyen hata (`SUNUCU_HATASI`) |
 | 503 | Veri tabanına erişilemiyor (`VERITABANI_ERISILEMIYOR`) |
 
-Bu görevde 401 ve 403 kullanılmaz; kodları yetkilendirme görevi için ayrılmıştır (`KIMLIK_DOGRULANMADI`, `YETKISIZ`).
+401 `KIMLIK_DOGRULANMADI` (oturumsuz), 403 `YETKISIZ` (rol dışı), 403 `SIFRE_DEGISTIRILMELI` ve 403 `CSRF_GECERSIZ` kullanılır; ayrıntılar `docs/api/kimlik-ve-yetki-api.md` 7. Kapsam dışı kaynak 404'tür (varlık sızdırılmaz).
 
 #### 4.0.4 Yanıt gizliliği (zorunlu)
 
 - Hiçbir yanıtta `sifre`, `sifre_hash` alanı bulunmaz.
-- Firma yanıtlarında `kullanici_adi` ve `eposta` bulunmaz (kişisel veri minimizasyonu, NFR-09). Firma yanıtı `kullanici_id` içerir; bu, ileride yetkilendirme için gereklidir.
+- Firma yanıtlarında `kullanici_adi` ve `eposta` bulunmaz (kişisel veri minimizasyonu, NFR-09). Firma yanıtı `kullanici_id` içerir (bu turda korunur; kaldırılması kırıcı değişikliktir).
 - Yanıt yalnızca bu sözleşmede listelenen alanları içerir. Ham satır (`SELECT *`) döndürülmez.
 
 #### 4.0.5 Ortak yanıt nesneleri
@@ -566,7 +569,7 @@ Silme yoktur. Geçmiş korunur (FR-22, `staj.durum` açıklaması). Sonlandırma
 
 #### 4.3.3 `POST /api/v1/stajlar` — başvuru kabulü ve staj oluşturma
 
-Bu uç nokta FR-21'in "kabul" işlemidir: başvuruyu `kabul` yapar ve staj kaydını aynı transaction'da oluşturur (İK-22, İK-23). Öğrenci veya koordinatör doğrudan staj oluşturamaz (aktör kuralı yetkilendirme görevinde uygulanır, bkz. 6.4).
+Bu uç nokta FR-21'in "kabul" işlemidir: başvuruyu `kabul` yapar ve staj kaydını aynı transaction'da oluşturur (İK-22, İK-23). Öğrenci veya koordinatör doğrudan staj oluşturamaz (`FIRMA_SAHIBI`); başka firmanın başvurusu var olmayan başvuruyla aynı 422 yanıtını alır (varlık sızdırılmaz), bkz. 6.4.
 
 Gövde (zod, `.strict()`):
 
@@ -633,7 +636,7 @@ Yan etki (İK-51, İK-52): `durum` `tamamlandi` veya `iptal` olduğunda ilgili b
 
 Yanıt 200: `StajDTO`. Hatalar: 400, 404, 409 (`DURUM_CAKISMASI`), 422.
 
-Kapsam notu: Stajı güncelleyen kişinin firma olduğunun doğrulanması (İK-25, AC-18.4) yetkilendirme görevindedir.
+Yetki: yalnızca pozisyonun sahibi firma stajı güncelleyebilir (İK-25, AC-18.4); başka firma 404 "Staj bulunamadı" alır ve durum (409) sızmaz.
 
 #### 4.3.5 `DELETE /api/v1/stajlar/:id` — tanımlı değil
 
@@ -676,8 +679,12 @@ Tüm hata yanıtları 4.0.5'teki `HataDTO` biçimindedir. Ham SQL hatası, `stac
 | `IS_KURALI_IHLALI` | 422 | Veri tabanı trigger'ı (İK-xx) veya uygulama iş kuralı |
 | `SUNUCU_HATASI` | 500 | Beklenmeyen hata. Mesaj: "Beklenmeyen bir hata oluştu. Lütfen daha sonra tekrar deneyin." |
 | `VERITABANI_ERISILEMIYOR` | 503 | Bağlantı hatası, havuz tükenmesi |
-| `KIMLIK_DOGRULANMADI` | 401 | Ayrılmış (yetkilendirme görevi) |
-| `YETKISIZ` | 403 | Ayrılmış (yetkilendirme görevi) |
+| `KIMLIK_DOGRULANMADI` | 401 | Oturum yok veya geçersiz |
+| `YETKISIZ` | 403 | Rol bu uca yetkili değil |
+| `GIRIS_BASARISIZ` | 401 | Kullanıcı adı veya şifre hatalı (`kimlik-ve-yetki-api.md` 7) |
+| `SIFRE_DEGISTIRILMELI` | 403 | İK-32: şifre değişimi zorunlu hesap |
+| `CSRF_GECERSIZ` | 403 | CSRF token veya Origin doğrulanamadı |
+| `COK_FAZLA_ISTEK` | 429 | Hız sınırı aşıldı; `Retry-After` başlığı |
 
 ### 5.3 zod hatalarının eşlenmesi
 
@@ -778,28 +785,25 @@ Trigger'lar `RAISE EXCEPTION` ile `check_violation` (23514) üretir ancak `const
 - JSON dışı gövde (ör. `text/plain`) için `req.body` tanımsızdır ve 400 `GECERSIZ_ISTEK` döner.
 - Bilinmeyen gövde alanları 422 ile reddedilir (mass assignment koruması).
 
-### 6.4 Yetkilendirme kancası (yalnızca takılma noktası)
+### 6.4 Yetkilendirme
 
-- `src/middleware/authorize.ts` `authorize(kural: string)` fabrikasını dışa verir. Bu görevde gövdesi **yalnızca geçirir** ve yalnızca kural adını loglar.
-- Her uç noktanın route tanımında middleware zinciri şu sırayla kurulur: `authorize(...)` → `validate(...)` → handler. Böylece yetkilendirme görevi yalnızca `authorize` gövdesini ve kural eşlemesini değiştirerek yürütülür.
-- Uygulanacak kural adları (bu görevde yalnızca isimlendirilir):
+Yetkilendirme `docs/api/kimlik-ve-yetki-api.md` ile tanımlıdır ve uygulanmıştır: `authorize(kural)` kimlik, İK-32 ve rol denetimini yapar (varsayılan red; kimlik istemeyen uçlar `HERKESE_ACIK` ile açıkça işaretlenir); sahiplik ve kapsam servis SQL'indedir ve kapsam dışı kaynak 404 döner. Zincir sırası: hız sınırı → `authorize(...)` → doğrulama → handler. Uç → kural eşlemesi için bkz. `kimlik-ve-yetki-api.md` 6.6. Bu belgedeki uçlara uygulanan kurallar:
 
-| Uç nokta | Kural adı | Gerçek kural (yetkilendirme görevi) |
+| Uç nokta | Kural adı | Kapsam |
 |---|---|---|
-| firma profil PATCH, aktiflestir, DELETE | `FIRMA_SAHIBI_VEYA_KOORDINATOR` | Firma kendi kaydı; koordinatör her firmayı |
-| firma kaydı (POST /firmalar) | `HERKESE_ACIK` | Kayıt formu (İK-30) |
-| firma okuma, sektör okuma, yetkinlik ve kategori okuma | `OTURUM_GEREKLI` | Giriş yapmış kullanıcı |
+| firma profil PATCH, aktiflestir, DELETE | `FIRMA_SAHIBI_VEYA_KOORDINATOR` | Firma kendi kaydı; koordinatör her firma |
+| firma kaydı (POST /firmalar) | `HERKESE_ACIK` | Kayıt formu (İK-30); `kayit` hız sınırı |
+| firma okuma, sektör okuma, yetkinlik ve kategori okuma | `OTURUM_GEREKLI` | Giriş yapmış her rol |
 | yetkinlik yazma | `KOORDINATOR` | İK-15 |
-| staj POST (kabul) | `FIRMA_SAHIBI` | İK-20, FR-21 |
-| staj PATCH | `FIRMA_SAHIBI` | İK-25, AC-18.4 |
-| staj GET | `OTURUM_GEREKLI` (kapsam filtresi rol bazlı) | FR-02, FR-23 |
+| staj POST (kabul), staj PATCH | `FIRMA_SAHIBI` | Başvuru → pozisyon → `firma_id` zinciri, kilit sonrası (İK-20, İK-25, AC-18.4) |
+| staj GET | `KAPSAMLI_OKUMA` | Öğrenci kendi, firma kendi pozisyonları, koordinatör bağlı öğrencileri (İK-27) |
 
-- **Açık risk:** Yetkilendirme görevi tamamlanmadan bu API üretime alınmaz. Geliştirme ve test ortamında uç noktalar kimliksiz erişilebilirdir. Bu risk 10. bölümde kayıtlıdır.
+- **Açık risk:** Üretim önkoşulları (en az yetkili veri tabanı rolü, TLS, paylaşılan hız sınırı deposu) tamamlanmadan API üretime alınmaz; başlatma koruması bunu zorlar (10. bölüm).
 
 ### 6.5 Başlıklar ve ağ
 
 - `helmet` varsayılanları etkin. `X-Powered-By` kapalı.
-- CORS: yalnızca `CORS_ORIGIN` içindeki tam origin'ler. Eşleşmeyen origin için CORS başlığı üretilmez. Kimlik bilgisi (`credentials`) bu görevde kapalıdır.
+- CORS: yalnızca `CORS_ORIGIN` içindeki tam origin'ler. Eşleşmeyen origin için CORS başlığı üretilmez. Oturum çerezi aynı kaynak (same-origin) istekleriyle taşınır; CORS `credentials` kapalıdır, bu yüzden farklı origin'li tarayıcı istemcisi çerezle çağıramaz. Yazma isteklerinde Origin denetimi uygulanır (`kimlik-ve-yetki-api.md` 4.7).
 - İzin verilen CORS metotları: `GET, POST, PATCH, DELETE, OPTIONS`.
 - `trust proxy` kapalıdır.
 - Host başlığı izin listesi (DNS rebinding savunması): yalnızca `localhost`, `127.0.0.1`, `[::1]` (her port) kabul edilir; diğerleri 400 `GECERSIZ_ISTEK`. İsteğe bağlı `IZINLI_HOSTLAR` (virgülle ayrılmış, port'suz host adları) listeyi değiştirir; varsayılan loopback'tir.

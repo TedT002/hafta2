@@ -5,6 +5,13 @@ import bcrypt from 'bcrypt';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import {
+  firmaOturumu,
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { expectTemizHataYaniti, govdeOku, hataGovdesi } from '../helpers/http.js';
 import {
@@ -59,14 +66,18 @@ interface ListeYaniti {
 
 let havuz: pg.Pool;
 let app: Express;
+let koordinatorOturum: TestOturumu;
+let koordinator: OturumluIstemci;
 
 beforeAll(() => {
   havuz = createTestPool();
   app = createTestApp(havuz);
+  koordinator = oturumlu(app, () => koordinatorOturum);
 });
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  koordinatorOturum = await koordinatorOturumu(havuz, await koordinatorEkle(havuz));
 });
 
 afterAll(async () => {
@@ -226,7 +237,10 @@ describe('POST /api/v1/firmalar (firma kaydı, AK-02, AK-03)', () => {
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ sektor_id: MESAJ.alan.kabulEdilmez });
-    const sayi = await tekSatir<{ n: number }>('SELECT count(*)::int AS n FROM kullanici', []);
+    const sayi = await tekSatir<{ n: number }>(
+      "SELECT count(*)::int AS n FROM kullanici WHERE rol = 'firma'",
+      [],
+    );
     expect(sayi.n).toBe(0);
   });
 
@@ -267,9 +281,14 @@ describe('POST /api/v1/firmalar (firma kaydı, AK-02, AK-03)', () => {
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({
       kullanici_adi: MESAJ.alan.kullaniciAdiKarakter,
     });
-    expect((await tekSatir<{ n: number }>('SELECT count(*)::int AS n FROM kullanici', [])).n).toBe(
-      0,
-    );
+    expect(
+      (
+        await tekSatir<{ n: number }>(
+          "SELECT count(*)::int AS n FROM kullanici WHERE rol = 'firma'",
+          [],
+        )
+      ).n,
+    ).toBe(0);
   });
 
   it('web_sitesi içinde kullanıcı adı/parola varsa 422 web_sitesi alanını işaretler', async () => {
@@ -337,7 +356,7 @@ describe('GET /api/v1/firmalar (liste, AK-16)', () => {
     await firmaEkle(havuz, { ad: 'alfa Teknoloji' });
     await firmaEkle(havuz, { ad: 'Beta Bilişim' });
 
-    const yanit = await request(app).get(YOL);
+    const yanit = await koordinator.get(YOL);
 
     expect(govdeOku<ListeYaniti>(yanit).veri.map((f) => f.ad)).toEqual([
       'alfa Teknoloji',
@@ -351,7 +370,7 @@ describe('GET /api/v1/firmalar (liste, AK-16)', () => {
       await firmaEkle(havuz, { ad: `Sayfa Firma ${String(i)}` });
     }
 
-    const yanit = await request(app).get(`${YOL}?limit=2&offset=2`);
+    const yanit = await koordinator.get(`${YOL}?limit=2&offset=2`);
 
     expect(govdeOku<ListeYaniti>(yanit).veri).toHaveLength(2);
     expect(govdeOku<ListeYaniti>(yanit).sayfalama).toEqual({ limit: 2, offset: 2, toplam: 5 });
@@ -362,7 +381,7 @@ describe('GET /api/v1/firmalar (liste, AK-16)', () => {
     await firmaEkle(havuz, { ad: 'Aktif Iki', aktif: true });
     await firmaEkle(havuz, { ad: 'Pasif Bir', aktif: false });
 
-    const yanit = await request(app).get(`${YOL}?aktif=false`);
+    const yanit = await koordinator.get(`${YOL}?aktif=false`);
 
     expect(govdeOku<ListeYaniti>(yanit).veri.map((f) => f.ad)).toEqual(['Pasif Bir']);
     expect(govdeOku<ListeYaniti>(yanit).sayfalama.toplam).toBe(1);
@@ -372,15 +391,15 @@ describe('GET /api/v1/firmalar (liste, AK-16)', () => {
     await firmaEkle(havuz, { ad: 'Aktif Bir', aktif: true });
     await firmaEkle(havuz, { ad: 'Pasif Bir', aktif: false });
 
-    const aktifler = await request(app).get(`${YOL}?aktif=true`);
-    const hepsi = await request(app).get(YOL);
+    const aktifler = await koordinator.get(`${YOL}?aktif=true`);
+    const hepsi = await koordinator.get(YOL);
 
     expect(govdeOku<ListeYaniti>(aktifler).veri.map((f) => f.aktif_mi)).toEqual([true]);
     expect(govdeOku<ListeYaniti>(hepsi).sayfalama.toplam).toBe(2);
   });
 
   it('aktif değeri true/false dışındaysa 422 alanlar.aktif döner', async () => {
-    const yanit = await request(app).get(`${YOL}?aktif=evet`);
+    const yanit = await koordinator.get(`${YOL}?aktif=evet`);
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ aktif: MESAJ.alan.boolean });
@@ -389,7 +408,7 @@ describe('GET /api/v1/firmalar (liste, AK-16)', () => {
   it('liste yanıtında kullanıcı adı, e-posta veya parola bulunmaz (4.0.4)', async () => {
     await firmaOlustur();
 
-    const yanit = await request(app).get(YOL);
+    const yanit = await koordinator.get(YOL);
 
     expect(Object.keys(govdeOku<ListeYaniti>(yanit).veri[0] ?? {}).sort()).toEqual(
       FIRMA_DTO_ANAHTARLARI,
@@ -403,7 +422,7 @@ describe('GET /api/v1/firmalar/:id', () => {
     const sektor = await sektorEkle(havuz, 'Yazılım Test');
     const firma = await firmaEkle(havuz, { ad: 'Getir Firma', sektorId: sektor });
 
-    const yanit = await request(app).get(`${YOL}/${String(firma.firmaId)}`);
+    const yanit = await koordinator.get(`${YOL}/${String(firma.firmaId)}`);
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<FirmaYanit>(yanit)).toMatchObject({
@@ -418,7 +437,7 @@ describe('GET /api/v1/firmalar/:id', () => {
   it('pasif firma da döner ve aktif_mi false olarak işaretlenir', async () => {
     const firma = await firmaEkle(havuz, { aktif: false });
 
-    const yanit = await request(app).get(`${YOL}/${String(firma.firmaId)}`);
+    const yanit = await koordinator.get(`${YOL}/${String(firma.firmaId)}`);
 
     expect(govdeOku<FirmaYanit>(yanit).aktif_mi).toBe(false);
   });
@@ -426,13 +445,13 @@ describe('GET /api/v1/firmalar/:id', () => {
   it('sektörü seçilmemiş firmada sektor_id ve sektor_ad null döner', async () => {
     const firma = await firmaEkle(havuz, { sektorId: null });
 
-    const yanit = await request(app).get(`${YOL}/${String(firma.firmaId)}`);
+    const yanit = await koordinator.get(`${YOL}/${String(firma.firmaId)}`);
 
     expect(govdeOku<FirmaYanit>(yanit)).toMatchObject({ sektor_id: null, sektor_ad: null });
   });
 
   it('var olmayan firma için 404 KAYIT_BULUNAMADI ve "Firma bulunamadı" döner', async () => {
-    const yanit = await request(app).get(`${YOL}/99999`);
+    const yanit = await koordinator.get(`${YOL}/99999`);
 
     expect(yanit.status).toBe(404);
     expect(hataGovdesi(yanit).hata.kod).toBe('KAYIT_BULUNAMADI');
@@ -443,7 +462,7 @@ describe('GET /api/v1/firmalar/:id', () => {
   it.each(['abc', '0', '-1', '1.5'])(
     'geçersiz kimlik "%s" için 400 GECERSIZ_ISTEK döner',
     async (kimlik) => {
-      const yanit = await request(app).get(`${YOL}/${kimlik}`);
+      const yanit = await koordinator.get(`${YOL}/${kimlik}`);
 
       expect(yanit.status).toBe(400);
       expect(hataGovdesi(yanit).hata.kod).toBe('GECERSIZ_ISTEK');
@@ -451,7 +470,7 @@ describe('GET /api/v1/firmalar/:id', () => {
   );
 
   it('INTEGER aralığı dışındaki biçimce geçerli kimlik için 404 döner', async () => {
-    const yanit = await request(app).get(`${YOL}/2147483648`);
+    const yanit = await koordinator.get(`${YOL}/2147483648`);
 
     expect(yanit.status).toBe(404);
   });
@@ -462,7 +481,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
     const sektor = await sektorEkle(havuz, 'Bankacılık Test');
     const firma = await firmaEkle(havuz, { sektorId: null });
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .patch(`${YOL}/${String(firma.firmaId)}`)
       .send({ sektor_id: sektor });
 
@@ -476,7 +495,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   it('sektor_id null gönderilirse 422 sektor_id "Sektör kaldırılamaz" mesajıyla döner', async () => {
     const firma = await firmaEkle(havuz);
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .patch(`${YOL}/${String(firma.firmaId)}`)
       .send({ sektor_id: null });
 
@@ -487,7 +506,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   it('var olmayan (ama aralık içindeki) sektör için 422 sektor_id "Seçilen sektör bulunamadı" döner', async () => {
     const firma = await firmaEkle(havuz);
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .patch(`${YOL}/${String(firma.firmaId)}`)
       .send({ sektor_id: 32000 });
 
@@ -499,7 +518,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   it('bilinmeyen alan (rol) 422 ile reddedilir', async () => {
     const firma = await firmaEkle(havuz);
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .patch(`${YOL}/${String(firma.firmaId)}`)
       .send({ rol: 'koordinator' });
 
@@ -510,7 +529,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   it('kullanici_adi ve eposta bu uçtan değiştirilemez (422, bilinmeyen alan)', async () => {
     const firma = await firmaEkle(havuz);
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .patch(`${YOL}/${String(firma.firmaId)}`)
       .send({ kullanici_adi: 'yeni.ad', eposta: 'yeni@ornek.example' });
 
@@ -524,9 +543,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   it('boş gövde 422 döner; _genel alanında "En az bir alan gönderilmelidir"', async () => {
     const firma = await firmaEkle(havuz);
 
-    const yanit = await request(app)
-      .patch(`${YOL}/${String(firma.firmaId)}`)
-      .send({});
+    const yanit = await koordinator.patch(`${YOL}/${String(firma.firmaId)}`).send({});
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ _genel: MESAJ.alan.enAzBirAlan });
@@ -535,9 +552,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   it('gönderilmeyen alan değişmez (PATCH semantiği)', async () => {
     const firma = await firmaEkle(havuz, { ad: 'Kalıcı Ad' });
     await firmaOlustur({ ad: 'Kalıcı Ad 2' }); // yalnızca çakışma kontrolü için başka firma; ilk firma değişmemeli
-    await request(app)
-      .patch(`${YOL}/${String(firma.firmaId)}`)
-      .send({ sehir: 'İzmir' });
+    await koordinator.patch(`${YOL}/${String(firma.firmaId)}`).send({ sehir: 'İzmir' });
 
     const satir = await tekSatir<{ ad: string; sehir: string }>(
       'SELECT ad, sehir FROM firma WHERE firma_id = $1',
@@ -549,19 +564,13 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   it('sehir null gönderilirse temizlenir; boş metin de null olarak kaydedilir', async () => {
     const firma = await firmaEkle(havuz);
 
-    await request(app)
-      .patch(`${YOL}/${String(firma.firmaId)}`)
-      .send({ sehir: null });
+    await koordinator.patch(`${YOL}/${String(firma.firmaId)}`).send({ sehir: null });
     const temiz = await tekSatir<{ sehir: string | null }>(
       'SELECT sehir FROM firma WHERE firma_id = $1',
       [firma.firmaId],
     );
-    await request(app)
-      .patch(`${YOL}/${String(firma.firmaId)}`)
-      .send({ sehir: 'Bursa' });
-    await request(app)
-      .patch(`${YOL}/${String(firma.firmaId)}`)
-      .send({ sehir: '   ' });
+    await koordinator.patch(`${YOL}/${String(firma.firmaId)}`).send({ sehir: 'Bursa' });
+    await koordinator.patch(`${YOL}/${String(firma.firmaId)}`).send({ sehir: '   ' });
     const bosMetin = await tekSatir<{ sehir: string | null }>(
       'SELECT sehir FROM firma WHERE firma_id = $1',
       [firma.firmaId],
@@ -574,9 +583,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   it('ad null gönderilirse 422 ad alanını işaretler', async () => {
     const firma = await firmaEkle(havuz);
 
-    const yanit = await request(app)
-      .patch(`${YOL}/${String(firma.firmaId)}`)
-      .send({ ad: null });
+    const yanit = await koordinator.patch(`${YOL}/${String(firma.firmaId)}`).send({ ad: null });
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ ad: MESAJ.alan.bosOlamaz });
@@ -586,7 +593,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
     await firmaEkle(havuz, { ad: 'Mevcut Firma' });
     const firma = await firmaEkle(havuz, { ad: 'Diğer Firma' });
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .patch(`${YOL}/${String(firma.firmaId)}`)
       .send({ ad: 'Mevcut Firma' });
 
@@ -597,7 +604,7 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   it('pasif firmanın profili güncellenebilir (4.1.4)', async () => {
     const firma = await firmaEkle(havuz, { aktif: false });
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .patch(`${YOL}/${String(firma.firmaId)}`)
       .send({ sehir: 'Konya' });
 
@@ -606,14 +613,14 @@ describe('PATCH /api/v1/firmalar/:id (profil güncelleme, AK-06)', () => {
   });
 
   it('var olmayan firma için 404 KAYIT_BULUNAMADI döner', async () => {
-    const yanit = await request(app).patch(`${YOL}/99999`).send({ sehir: 'Konya' });
+    const yanit = await koordinator.patch(`${YOL}/99999`).send({ sehir: 'Konya' });
 
     expect(yanit.status).toBe(404);
     expect(hataGovdesi(yanit).hata.mesaj).toBe(MESAJ.firma.bulunamadi);
   });
 
   it('geçersiz kimlik için 400 döner', async () => {
-    const yanit = await request(app).patch(`${YOL}/abc`).send({ sehir: 'Konya' });
+    const yanit = await koordinator.patch(`${YOL}/abc`).send({ sehir: 'Konya' });
 
     expect(yanit.status).toBe(400);
   });
@@ -625,7 +632,7 @@ describe('GET /api/v1/sektorler (sözleşme 4.1.5)', () => {
     await sektorEkle(havuz, 'Bankacılık Sek');
     await sektorEkle(havuz, 'Eğitim Sek');
 
-    const yanit = await request(app).get('/api/v1/sektorler');
+    const yanit = await koordinator.get('/api/v1/sektorler');
 
     expect(yanit.status).toBe(200);
     expect(Object.keys(govdeOku<object>(yanit))).toEqual(['veri']);
@@ -637,7 +644,7 @@ describe('GET /api/v1/sektorler (sözleşme 4.1.5)', () => {
   });
 
   it('sektör yokken boş veri listesi döner', async () => {
-    const yanit = await request(app).get('/api/v1/sektorler');
+    const yanit = await koordinator.get('/api/v1/sektorler');
 
     expect(yanit.body).toEqual({ veri: [] });
   });
@@ -647,7 +654,7 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
   it('firma kaydını fiziksel olarak silmez; hesabı pasifleştirir (NFR-06)', async () => {
     const firma = await firmaEkle(havuz);
 
-    const yanit = await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<{ firma: FirmaYanit }>(yanit).firma.aktif_mi).toBe(false);
@@ -664,7 +671,7 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
     await pozisyonEkle(havuz, { firmaId: firma.firmaId, baslik: 'Aktif B' });
     await pozisyonEkle(havuz, { firmaId: firma.firmaId, baslik: 'Zaten Pasif', aktif: false });
 
-    const yanit = await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
 
     expect(govdeOku<{ etkilenen: object }>(yanit).etkilenen).toEqual({
       pozisyon_pasiflesen: 2,
@@ -686,7 +693,7 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
     const b1 = await basvuruEkle(havuz, { ogrenciId: ogrenci1, pozisyonId: poz });
     const b2 = await basvuruEkle(havuz, { ogrenciId: ogrenci2, pozisyonId: poz });
 
-    const yanit = await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
 
     expect(govdeOku<{ etkilenen: object }>(yanit).etkilenen).toEqual({
       pozisyon_pasiflesen: 1,
@@ -723,7 +730,7 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
       durum: 'geri_cekildi',
     });
 
-    const yanit = await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
 
     expect(govdeOku<{ etkilenen: object }>(yanit).etkilenen).toEqual({
       pozisyon_pasiflesen: 1,
@@ -744,7 +751,7 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
     const basvuru = await basvuruEkle(havuz, { ogrenciId: ogrenci, pozisyonId: poz });
     await havuz.query('UPDATE pozisyon SET aktif_mi = FALSE WHERE pozisyon_id = $1', [poz]);
 
-    const yanit = await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
 
     expect(govdeOku<{ etkilenen: object }>(yanit).etkilenen).toEqual({
       pozisyon_pasiflesen: 0,
@@ -763,9 +770,9 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
     const firma = await firmaEkle(havuz);
     const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
     await basvuruEkle(havuz, { ogrenciId: ogrenci, pozisyonId: poz });
-    await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+    await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
 
-    const ikinci = await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+    const ikinci = await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
 
     expect(ikinci.status).toBe(200);
     expect(govdeOku<{ etkilenen: object }>(ikinci).etkilenen).toEqual({
@@ -783,7 +790,7 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
     const digerPoz = await pozisyonEkle(havuz, { firmaId: diger.firmaId });
     const digerBasvuru = await basvuruEkle(havuz, { ogrenciId: ogrenci, pozisyonId: digerPoz });
 
-    await request(app).delete(`${YOL}/${String(hedef.firmaId)}`);
+    await koordinator.delete(`${YOL}/${String(hedef.firmaId)}`);
 
     const poz = await tekSatir<{ aktif_mi: boolean }>(
       'SELECT aktif_mi FROM pozisyon WHERE pozisyon_id = $1',
@@ -798,14 +805,14 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
   });
 
   it('var olmayan firma için 404 döner ve yan etki oluşmaz', async () => {
-    const yanit = await request(app).delete(`${YOL}/99999`);
+    const yanit = await koordinator.delete(`${YOL}/99999`);
 
     expect(yanit.status).toBe(404);
     expect(hataGovdesi(yanit).hata.mesaj).toBe(MESAJ.firma.bulunamadi);
   });
 
   it('geçersiz kimlik için 400 döner', async () => {
-    const yanit = await request(app).delete(`${YOL}/0`);
+    const yanit = await koordinator.delete(`${YOL}/0`);
 
     expect(yanit.status).toBe(400);
   });
@@ -831,7 +838,7 @@ describe('DELETE /api/v1/firmalar/:id (pasifleştirme, AK-04)', () => {
          FOR EACH ROW EXECUTE FUNCTION test_basvuru_hata_enjeksiyonu()`,
     );
     try {
-      const yanit = await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+      const yanit = await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
 
       expect(yanit.status).toBe(500);
       expect(hataGovdesi(yanit).hata.kod).toBe('SUNUCU_HATASI');
@@ -887,9 +894,7 @@ describe('DELETE /api/v1/firmalar/:id ile eşzamanlı staj kabulü (bilinçli ka
         [basvuru],
       );
 
-      const istek = request(app)
-        .delete(`${YOL}/${String(firma.firmaId)}`)
-        .then((y) => y);
+      const istek = koordinator.delete(`${YOL}/${String(firma.firmaId)}`).then((y) => y);
 
       // Pasifleştirmenin başvuru UPDATE'inde kilit beklediği kanıtlanır.
       const bitis = Date.now() + 4_000;
@@ -936,21 +941,28 @@ describe('DELETE /api/v1/firmalar/:id ile eşzamanlı staj kabulü (bilinçli ka
     expect(hesap.aktif_mi).toBe(false);
   });
 
-  it('pasifleştirme önce commit olursa başvuru ret olur ve sonraki kabul 409 alır (seri sıra: pasifleştirme → kabul)', async () => {
+  it('pasifleştirme önce commit olursa başvuru ret olur; pasifleşen firmanın oturumu düşer ve sonraki kabul 401 alır (İK-45)', async () => {
     const koordinatorId = await koordinatorEkle(havuz);
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId });
     const firma = await firmaEkle(havuz);
     const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
     const basvuru = await basvuruEkle(havuz, { ogrenciId: ogrenci, pozisyonId: poz });
+    // Firma oturumu pasifleştirmeden ÖNCE açılır: İK-45 trigger'ı onu pasifleştirmeyle birlikte siler.
+    const firmaIstemcisi = oturumlu(app, await firmaOturumu(havuz, firma.firmaId));
 
-    const silme = await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
-    const kabul = await request(app)
+    const silme = await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
+    const kabul = await firmaIstemcisi
       .post('/api/v1/stajlar')
       .send({ basvuru_id: basvuru, baslangic_tarihi: '2027-02-01' });
 
     expect(silme.status).toBe(200);
-    expect(kabul.status).toBe(409);
-    expect(hataGovdesi(kabul).hata.kod).toBe('DURUM_CAKISMASI');
+    expect(kabul.status).toBe(401);
+    expect(hataGovdesi(kabul).hata.kod).toBe('KIMLIK_DOGRULANMADI');
+    const durum = await tekSatir<{ durum: string }>(
+      'SELECT durum FROM basvuru WHERE basvuru_id = $1',
+      [basvuru],
+    );
+    expect(durum.durum).toBe('ret');
   });
 });
 
@@ -958,7 +970,7 @@ describe('POST /api/v1/firmalar/:id/aktiflestir (AK-05)', () => {
   it('pasif firma hesabını aktif yapar', async () => {
     const firma = await firmaEkle(havuz, { aktif: false });
 
-    const yanit = await request(app).post(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
+    const yanit = await koordinator.post(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<FirmaYanit>(yanit).aktif_mi).toBe(true);
@@ -967,9 +979,9 @@ describe('POST /api/v1/firmalar/:id/aktiflestir (AK-05)', () => {
   it('pozisyonlar otomatik açılmaz (İK-49, AK-05)', async () => {
     const firma = await firmaEkle(havuz);
     const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
-    await request(app).delete(`${YOL}/${String(firma.firmaId)}`);
+    await koordinator.delete(`${YOL}/${String(firma.firmaId)}`);
 
-    await request(app).post(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
+    await koordinator.post(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
 
     const pozisyon = await tekSatir<{ aktif_mi: boolean }>(
       'SELECT aktif_mi FROM pozisyon WHERE pozisyon_id = $1',
@@ -981,8 +993,8 @@ describe('POST /api/v1/firmalar/:id/aktiflestir (AK-05)', () => {
   it('zaten aktif firma için idempotenttir', async () => {
     const firma = await firmaEkle(havuz);
 
-    const ilk = await request(app).post(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
-    const ikinci = await request(app).post(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
+    const ilk = await koordinator.post(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
+    const ikinci = await koordinator.post(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
 
     expect(ilk.status).toBe(200);
     expect(ikinci.status).toBe(200);
@@ -990,13 +1002,13 @@ describe('POST /api/v1/firmalar/:id/aktiflestir (AK-05)', () => {
   });
 
   it('var olmayan firma için 404 döner', async () => {
-    const yanit = await request(app).post(`${YOL}/99999/aktiflestir`);
+    const yanit = await koordinator.post(`${YOL}/99999/aktiflestir`);
 
     expect(yanit.status).toBe(404);
   });
 
   it('geçersiz kimlik için 400 döner', async () => {
-    const yanit = await request(app).post(`${YOL}/abc/aktiflestir`);
+    const yanit = await koordinator.post(`${YOL}/abc/aktiflestir`);
 
     expect(yanit.status).toBe(400);
   });
@@ -1004,7 +1016,7 @@ describe('POST /api/v1/firmalar/:id/aktiflestir (AK-05)', () => {
   it('GET ile aktiflestir uç noktası 405 ve Allow: POST döner', async () => {
     const firma = await firmaEkle(havuz);
 
-    const yanit = await request(app).get(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
+    const yanit = await koordinator.get(`${YOL}/${String(firma.firmaId)}/aktiflestir`);
 
     expect(yanit.status).toBe(405);
     expect(yanit.headers.allow).toBe('POST');
@@ -1017,7 +1029,12 @@ describe('NUL karakter ile gelen girdi (422, veri tabanına ulaşmaz)', () => {
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ kullanici_adi: MESAJ.alan.gecersizKarakter });
-    expect(await tekSatir<{ n: number }>('SELECT count(*)::int AS n FROM kullanici', [])).toEqual({
+    expect(
+      await tekSatir<{ n: number }>(
+        "SELECT count(*)::int AS n FROM kullanici WHERE rol = 'firma'",
+        [],
+      ),
+    ).toEqual({
       n: 0,
     });
   });

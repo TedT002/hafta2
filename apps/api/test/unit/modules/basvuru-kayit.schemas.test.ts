@@ -31,24 +31,30 @@ const GECERLI_KAYIT = {
 
 describe('basvuruOlusturSemasi', () => {
   it('geçerli gövdeyi kabul eder; sınır değerleri 1 ve 2147483647', () => {
-    expect(hatalar(basvuruOlusturSemasi, { ogrenci_id: 1, pozisyon_id: 2147483647 })).toEqual({});
+    expect(hatalar(basvuruOlusturSemasi, { pozisyon_id: 1 })).toEqual({});
+    expect(hatalar(basvuruOlusturSemasi, { pozisyon_id: 2147483647 })).toEqual({});
   });
 
   it.each([
-    [{ ogrenci_id: 0, pozisyon_id: 1 }, 'ogrenci_id'],
-    [{ ogrenci_id: 1, pozisyon_id: 2147483648 }, 'pozisyon_id'],
-    [{ ogrenci_id: 1.5, pozisyon_id: 1 }, 'ogrenci_id'],
-    [{ ogrenci_id: '1', pozisyon_id: 1 }, 'ogrenci_id'],
-    [{ ogrenci_id: 1 }, 'pozisyon_id'],
-    [{ ogrenci_id: 1, pozisyon_id: 1, durum: 'kabul' }, 'durum'],
+    [{ pozisyon_id: 0 }, 'pozisyon_id'],
+    [{ pozisyon_id: 2147483648 }, 'pozisyon_id'],
+    [{ pozisyon_id: 1.5 }, 'pozisyon_id'],
+    [{ pozisyon_id: '1' }, 'pozisyon_id'],
+    [{}, 'pozisyon_id'],
+    [{ pozisyon_id: 1, durum: 'kabul' }, 'durum'],
+    // Aktör alanı (sözleşme 6.7): başvuran oturumdan gelir; gövdede gönderilirse reddedilir.
+    [{ ogrenci_id: 1, pozisyon_id: 1 }, 'ogrenci_id'],
   ])('%j geçersizdir (%s)', (girdi, alan) => {
     expect(Object.keys(hatalar(basvuruOlusturSemasi, girdi))).toEqual([alan]);
   });
 
-  it('eksik alan "zorunlu", null "boş olamaz" mesajı alır', () => {
-    expect(hatalar(basvuruOlusturSemasi, { ogrenci_id: 1 }).pozisyon_id).toBe(MESAJ.alan.zorunlu);
-    expect(hatalar(basvuruOlusturSemasi, { ogrenci_id: null, pozisyon_id: 1 }).ogrenci_id).toBe(
+  it('eksik alan "zorunlu", null "boş olamaz"; ogrenci_id "kabul edilmez" mesajı alır', () => {
+    expect(hatalar(basvuruOlusturSemasi, {}).pozisyon_id).toBe(MESAJ.alan.zorunlu);
+    expect(hatalar(basvuruOlusturSemasi, { pozisyon_id: null }).pozisyon_id).toBe(
       MESAJ.alan.bosOlamaz,
+    );
+    expect(hatalar(basvuruOlusturSemasi, { ogrenci_id: 1, pozisyon_id: 1 }).ogrenci_id).toBe(
+      MESAJ.alan.kabulEdilmez,
     );
   });
 });

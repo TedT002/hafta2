@@ -107,7 +107,7 @@ const izinliHostSemasi = z
 const uygulamaSemasi = z.object({
   DATABASE_URL: postgresUrlSemasi,
   PORT: tamSayiDizgisi(1, 65535).optional(),
-  // Varsayılan yalnızca yerel makine. Loopback dışı değerler yetkilendirme uygulanana kadar
+  // Varsayılan yalnızca yerel makine. Loopback dışı değerler üretim önkoşulları tamamlanana kadar
   // başlatmada reddedilir (bkz. config/baslatma-korumasi.ts).
   HOST: z.string().trim().min(1).max(255).optional(),
   NODE_ENV: z.enum(['development', 'test', 'production']).optional(),
