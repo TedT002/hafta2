@@ -35,3 +35,18 @@ export function baslatmaEngeli(
   if (!loopbackMu(ayarlar.host)) return loopbackDisiHostMesaji(ayarlar.host);
   return null;
 }
+
+export const DEMO_HESAP_ENGEL_MESAJI =
+  'Production modunda demo hesapları (ortak parola özeti) bulundu; başlatma reddedildi. ' +
+  'db/seed.sql yalnızca geliştirme içindir: demo hesapları silin veya parolalarını değiştirin.';
+
+// Demo hesap koruması (docs/api/kimlik-ve-yetki-api.md 4.9). db/seed.sql tüm demo hesaplarda TEK bir
+// bcrypt özeti kullanır. bcrypt her özet için ayrı tuz ürettiğinden gerçek hesaplarda iki kullanıcının
+// aynı sifre_hash değerini taşıması pratikte imkânsızdır; kaynakta demo parolası bulunmadan
+// seed hesapları bu imzayla tanınır. Saf fonksiyon: veri tabanı sorgusunu server.ts yapar.
+export function demoHesapEngeli(
+  nodeEnv: UygulamaAyarlari['nodeEnv'],
+  ortakOzetVar: boolean,
+): string | null {
+  return nodeEnv === 'production' && ortakOzetVar ? DEMO_HESAP_ENGEL_MESAJI : null;
+}

@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { authorize } from '../../middleware/authorize.js';
 import { yontemDesteklenmez } from '../../middleware/not-found.js';
 import { sorguAl, validateBody, validateQuery } from '../../middleware/validate.js';
@@ -15,6 +15,10 @@ import { ogrenciFiltreSorgusu, type OgrenciFiltreSorgusu } from './ogrenci.schem
 export function createOgrenciRouter(
   servis: OgrenciServisi,
   kayitServisi: OgrenciKayitServisi,
+  // POST /firmalar ile ORTAK kayıt kovası (verilmezse sınır yok).
+  kayitHizSiniri: RequestHandler = (_istek, _yanit, sonraki) => {
+    sonraki();
+  },
 ): Router {
   const router = Router();
 
@@ -31,6 +35,7 @@ export function createOgrenciRouter(
   // yoktur: tekil öğrenci okuma ucu tanımlı olmadığından var olmayan yola işaret edilmez (sözleşme 1.1).
   router.post(
     '/',
+    kayitHizSiniri,
     authorize('HERKESE_ACIK'),
     validateBody(ogrenciKayitSemasi),
     async (istek: Request<unknown, unknown, OgrenciKayitGovde>, yanit: Response) => {

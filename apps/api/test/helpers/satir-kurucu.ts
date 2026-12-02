@@ -6,6 +6,7 @@
 //
 // Tüm kurucular açık işlem içinde (geriAlinanIslem) çalışır: staj satırı için kabul başvurusu
 // gerekir ve İK-22 kontrolü COMMIT'te yapıldığından yalnızca ROLLBACK'li işlemde sorunsuzdur.
+import { randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { query } from '../../src/db/query.js';
 import { SAHTE_HASH, kullaniciEkle, siradaki, type Dunya } from './butunluk-fixtures.js';
@@ -30,6 +31,7 @@ export const TABLOLAR = [
   'ogrenci_yetkinlik',
   'basvuru',
   'staj',
+  'oturum',
 ] as const;
 export type TabloAdi = (typeof TABLOLAR)[number];
 
@@ -141,6 +143,13 @@ export async function gecerliSatir(c: PoolClient, tablo: TabloAdi, d: Dunya): Pr
         ogrenci_id: d.ogrenciId,
         pozisyon_id: await pozisyonEkle(c, { firmaId: d.firma.firmaId }),
         durum: 'beklemede',
+      };
+    case 'oturum':
+      // Token özeti 32 bayt rastgele (ck_oturum_token_hash); son_kullanma olusturma_tarihi'nden sonra.
+      return {
+        token_hash: randomBytes(32),
+        kullanici_id: await kullaniciEkle(c, 'ogrenci'),
+        son_kullanma: new Date(Date.now() + 8 * 60 * 60 * 1000),
       };
     case 'staj': {
       const pozisyonId = await pozisyonEkle(c, { firmaId: d.firma.firmaId });

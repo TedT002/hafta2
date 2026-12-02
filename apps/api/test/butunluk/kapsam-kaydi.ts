@@ -10,7 +10,7 @@
 // Katalog düzeltmesi: uq_basvuru_etkin ve fk_ogrenci_yetkinlik_ogrenci için ayrı TC-N04.318 / TC-N06.13
 // yazılmaz; sırasıyla TC-20.1/20.2 ve TC-08.5 ile eşlenir.
 export const KAPSAM: Readonly<Record<string, readonly string[]>> = {
-  // --- Yabancı anahtarlar (25) ---
+  // --- Yabancı anahtarlar (26) ---
   fk_koordinator_kullanici: ['TC-N04.101', 'TC-N06.1'],
   fk_ogrenci_kullanici: ['TC-N04.102', 'TC-N06.1'],
   fk_ogrenci_koordinator: ['TC-N04.103', 'TC-N06.2'],
@@ -36,8 +36,9 @@ export const KAPSAM: Readonly<Record<string, readonly string[]>> = {
   fk_basvuru_ogrenci: ['TC-N04.123', 'TC-N06.6'],
   fk_basvuru_pozisyon: ['TC-N04.124', 'TC-N06.7'],
   fk_staj_basvuru: ['TC-N04.125', 'TC-N06.8'],
+  fk_oturum_kullanici: ['TC-N04.126'],
 
-  // --- Birincil anahtarlar (16) ---
+  // --- Birincil anahtarlar (17) ---
   pk_kullanici: ['TC-N04.331'],
   pk_koordinator: ['TC-N04.332'],
   pk_ogrenci: ['TC-N04.333'],
@@ -54,6 +55,7 @@ export const KAPSAM: Readonly<Record<string, readonly string[]>> = {
   pk_ogrenci_yetkinlik: ['TC-N04.344'],
   pk_basvuru: ['TC-N04.345'],
   pk_staj: ['TC-N04.346'],
+  pk_oturum: ['TC-N04.347'],
 
   // --- UNIQUE kısıtları (15) ---
   uq_koordinator_kullanici: ['TC-N04.303'],
@@ -77,7 +79,7 @@ export const KAPSAM: Readonly<Record<string, readonly string[]>> = {
   uq_kullanici_eposta: ['TC-N04.302'],
   uq_basvuru_etkin: ['TC-20.1', 'TC-20.2'],
 
-  // --- CHECK kısıtları (26) ---
+  // --- CHECK kısıtları (28) ---
   ck_kullanici_rol: ['TC-N04.401'],
   ck_ogrenci_sinif: ['TC-N04.402'],
   ck_ogrenci_hakkimda: ['TC-N04.403', 'TC-05.1'],
@@ -104,8 +106,10 @@ export const KAPSAM: Readonly<Record<string, readonly string[]>> = {
   ck_basvuru_karar_tarihi: ['TC-N04.424'],
   ck_staj_bitis_tarihi: ['TC-N04.425', 'TC-22.1'],
   ck_staj_durum: ['TC-N04.426'],
+  ck_oturum_token_hash: ['TC-N04.427'],
+  ck_oturum_son_kullanma: ['TC-N04.428'],
 
-  // --- Trigger'lar (16; İK iş kuralları) ---
+  // --- Trigger'lar (17; İK iş kuralları) ---
   trg_koordinator_ik28_rol: ['TC-02.2'],
   trg_ogrenci_ik28_rol: ['TC-02.1'],
   trg_firma_ik28_rol: ['TC-02.3'],
@@ -122,4 +126,5 @@ export const KAPSAM: Readonly<Record<string, readonly string[]>> = {
   trg_basvuru_ik51_kapanma: ['TC-22.4'],
   trg_staj_ik52_sonlanmis: ['TC-22.3'],
   trg_basvuru_ik22_kabul_staj: ['TC-21.2'],
+  trg_kullanici_ik45_oturum_iptal: ['TC-45.1'],
 };

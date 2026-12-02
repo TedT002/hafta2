@@ -467,9 +467,10 @@ const PK_SATIRLARI: PkSatiri[] = [
   },
   { baslik: 'TC-N04.345 [N] pk_basvuru', tablo: 'basvuru', pk: 'basvuru_id' },
   { baslik: 'TC-N04.346 [N] pk_staj', tablo: 'staj', pk: 'staj_id' },
+  { baslik: 'TC-N04.347 [N] pk_oturum', tablo: 'oturum', pk: 'token_hash' },
 ];
 
-// Tabloda olması beklenen 16 PK'nın tamamı kapsanmış mı (satır silinirse fark edilsin).
+// Tabloda olması beklenen 17 PK'nın tamamı kapsanmış mı (satır silinirse fark edilsin).
 // K7: tablo listesi sabit bir diziden değil, canlı katalogdan (pg_tables) okunur; şemaya eklenen tablo
 // PK satırı olmadan eklenirse bu test kırılır.
 it('TC-N04.331 [P] PK tablo listesi şemadaki (pg_tables) tablolarının tamamını kapsar', async () => {
@@ -478,7 +479,7 @@ it('TC-N04.331 [P] PK tablo listesi şemadaki (pg_tables) tablolarının tamamı
     "SELECT tablename AS ad FROM pg_tables WHERE schemaname = 'public' ORDER BY 1",
   );
 
-  expect(tablolar).toHaveLength(16);
+  expect(tablolar).toHaveLength(17);
   expect(PK_SATIRLARI.map((s) => s.tablo).sort()).toEqual(tablolar.map((t) => t.ad));
 });
 

@@ -47,14 +47,14 @@ async function sayi(havuz: Pool, sql: string): Promise<number> {
 }
 
 describe('TC-N10.1 / N10.2: kurulum sonucu', () => {
-  it('TC-N10.1 [P] boş veri tabanına schema + seed hatasız kurulur: 16 tablo, 14 fn_ fonksiyonu, 16 trigger', async () => {
+  it('TC-N10.1 [P] boş veri tabanına schema + seed hatasız kurulur: 17 tablo, 15 fn_ fonksiyonu, 17 trigger', async () => {
     // Kurulum beforeAll'da hatasız tamamlandı (hata olsaydı hook ve bu test başarısız olurdu).
     expect(
       await sayi(
         kurulumAl().havuz,
         "SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'",
       ),
-    ).toBe(16);
+    ).toBe(17);
     // Düzeltme eki: şemada 14 fn_ fonksiyonu vardır (SPEC v1.0'daki 13 hatalıydı).
     expect(
       await sayi(
@@ -62,13 +62,13 @@ describe('TC-N10.1 / N10.2: kurulum sonucu', () => {
         `SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
           WHERE s.nspname = 'public' AND p.proname LIKE 'fn\\_%'`,
       ),
-    ).toBe(14);
+    ).toBe(15);
     expect(
       await sayi(
         kurulumAl().havuz,
         'SELECT count(*)::int AS n FROM pg_trigger WHERE NOT tgisinternal',
       ),
-    ).toBe(16);
+    ).toBe(17);
   });
 
   it('TC-N10.2 [P] seed hacmi başlık iddialarını karşılar: ≥200 öğrenci, ≥50 pozisyon, ≥2000 öğrenci yetkinliği, 5 koordinatör, 7 sektör', async () => {

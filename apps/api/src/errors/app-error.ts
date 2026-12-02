@@ -16,7 +16,11 @@ export type HataKodu =
   | 'SUNUCU_HATASI'
   | 'VERITABANI_ERISILEMIYOR'
   | 'KIMLIK_DOGRULANMADI'
-  | 'YETKISIZ';
+  | 'YETKISIZ'
+  | 'GIRIS_BASARISIZ'
+  | 'SIFRE_DEGISTIRILMELI'
+  | 'CSRF_GECERSIZ'
+  | 'COK_FAZLA_ISTEK';
 
 // Alan anahtarı → Türkçe mesaj. Alan dışı hatalarda boş nesne.
 export type Alanlar = Record<string, string>;
@@ -123,5 +127,49 @@ export function sunucuHatasi(): AppError {
     httpDurum: 500,
     kod: 'SUNUCU_HATASI',
     mesaj: MESAJ.genel.sunucuHatasi,
+  });
+}
+
+// --- Kimlik doğrulama ve yetkilendirme hataları (docs/api/kimlik-ve-yetki-api.md 7) ---
+// 401 yanıtlarında `alanlar` her zaman boştur: hangi alanın hatalı olduğu ima edilmez.
+
+export function kimlikDogrulanmadi(): AppError {
+  return new AppError({
+    httpDurum: 401,
+    kod: 'KIMLIK_DOGRULANMADI',
+    mesaj: MESAJ.oturum.kimlikDogrulanmadi,
+  });
+}
+
+// Kullanıcı yok, şifre yanlış, hesap pasif ve demo koruması AYNI yanıtı verir (hesap varlığı sızmaz).
+export function girisBasarisiz(): AppError {
+  return new AppError({
+    httpDurum: 401,
+    kod: 'GIRIS_BASARISIZ',
+    mesaj: MESAJ.oturum.girisBasarisiz,
+  });
+}
+
+export function yetkisiz(): AppError {
+  return new AppError({ httpDurum: 403, kod: 'YETKISIZ', mesaj: MESAJ.oturum.yetkisiz });
+}
+
+export function sifreDegistirilmeli(): AppError {
+  return new AppError({
+    httpDurum: 403,
+    kod: 'SIFRE_DEGISTIRILMELI',
+    mesaj: MESAJ.oturum.sifreDegistirilmeli,
+  });
+}
+
+export function csrfGecersiz(): AppError {
+  return new AppError({ httpDurum: 403, kod: 'CSRF_GECERSIZ', mesaj: MESAJ.oturum.csrfGecersiz });
+}
+
+export function cokFazlaIstek(): AppError {
+  return new AppError({
+    httpDurum: 429,
+    kod: 'COK_FAZLA_ISTEK',
+    mesaj: MESAJ.oturum.cokFazlaIstek,
   });
 }

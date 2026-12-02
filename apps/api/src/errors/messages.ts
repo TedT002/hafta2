@@ -128,6 +128,18 @@ export const MESAJ = {
     sonlanmis: 'Sonlanmış staj güncellenemez.',
     silinemez: 'Staj kayıtları silinemez; sonlandırmak için durumu iptal olarak güncelleyin.',
   },
+  // Kimlik doğrulama ve oturum (docs/api/kimlik-ve-yetki-api.md 7).
+  oturum: {
+    kimlikDogrulanmadi: 'Bu işlem için giriş yapmalısınız',
+    girisBasarisiz: 'Kullanıcı adı veya şifre hatalı',
+    yetkisiz: 'Bu işlem için yetkiniz yok',
+    sifreDegistirilmeli: 'Devam etmek için şifrenizi değiştirmelisiniz',
+    csrfGecersiz: 'İstek doğrulanamadı. Sayfayı yenileyip tekrar deneyin',
+    cokFazlaIstek: 'Çok fazla deneme yapıldı. Lütfen daha sonra tekrar deneyin',
+    mevcutSifreHatali: 'Mevcut şifre hatalı',
+    sifrelerEslesmiyor: 'Şifreler eşleşmiyor',
+    yeniSifreAyni: 'Yeni şifre mevcut şifreden farklı olmalıdır',
+  },
   ik: {
     IK04: 'Yeni seviye, mevcut en yüksek seviyeden yüksek olmalıdır.',
     IK06: 'Onaylanmış yetkinlik kaydı silinemez.',

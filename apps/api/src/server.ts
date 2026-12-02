@@ -1,10 +1,12 @@
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
 import { logger } from './config/logger.js';
-import { baslatmaEngeli } from './config/baslatma-korumasi.js';
+import { baslatmaEngeli, demoHesapEngeli } from './config/baslatma-korumasi.js';
 import { KonfigurasyonHatasi, loadConfig, type UygulamaAyarlari } from './config/env.js';
 import { createPool } from './db/pool.js';
 import { query } from './db/query.js';
+import { ortakOzetVarMi } from './modules/oturum/oturum.repository.js';
+import { VARSAYILAN_HIZ_SINIRLARI } from './middleware/hiz-siniri.js';
 
 // Graceful shutdown: devam eden istekler en fazla 10 saniye beklenir (sözleşme 3.4).
 const KAPANIS_ZAMAN_ASIMI_MS = 10_000;
@@ -49,8 +51,32 @@ async function baslat(): Promise<void> {
     process.exit(1);
   }
 
+  // Demo hesap denetimi: production'da seed'in ortak parola özeti varsa başlatılmaz (sözleşme 4.9).
+  try {
+    const demoEngeli = demoHesapEngeli(ayarlar.nodeEnv, await ortakOzetVarMi(pool));
+    if (demoEngeli !== null) {
+      process.stderr.write(`${demoEngeli}\n`);
+      logger.fatal(demoEngeli);
+      await pool.end().catch(() => undefined);
+      process.exit(1);
+    }
+  } catch (hata) {
+    logger.fatal({ hataAdi: hataAdi(hata) }, 'Demo hesap denetimi yapılamadı');
+    await pool.end().catch(() => undefined);
+    process.exit(1);
+  }
+
+  // Demo koruması production'da AÇIK. Secure çerez + __Host- öneki ayarlardan gelir (COOKIE_SECURE).
+  const uretim = ayarlar.nodeEnv === 'production';
   const app = createApp({
     pool,
+    guvenliCerez: ayarlar.guvenliCerez,
+    demoHesapKorumasi: uretim,
+    hizSinirlari: {
+      ...VARSAYILAN_HIZ_SINIRLARI,
+      giris: { ...VARSAYILAN_HIZ_SINIRLARI.giris, adet: ayarlar.girisHizSiniri },
+      kayit: { ...VARSAYILAN_HIZ_SINIRLARI.kayit, adet: ayarlar.kayitHizSiniri },
+    },
     corsOrigins: ayarlar.corsOrigins,
     bcryptRounds: ayarlar.bcryptRounds,
     izinliHostlar: ayarlar.izinliHostlar,

@@ -116,6 +116,33 @@ COMMENT ON COLUMN ogrenci.ogrenci_no     IS 'Sentetik öğrenci numarası.';
 COMMENT ON COLUMN ogrenci.hakkimda       IS 'En fazla 2000 karakter.';
 COMMENT ON COLUMN ogrenci.cv_dosya_yolu  IS 'PDF dosyasının sunucudaki yolu; dosyanın kendisi veri tabanında tutulmaz.';
 
+-- Sunucu taraflı oturum (teknik tablo; veri sözlüğü varlığı değildir).
+-- İptal = satırın silinmesi; ayrı bir "iptal" sütunu yoktur. Pasifleşen hesabın oturumlarını
+-- silen trigger bölüm 7'dedir (trg_kullanici_ik45_oturum_iptal).
+CREATE TABLE oturum (
+    token_hash        BYTEA         NOT NULL,
+    kullanici_id      INTEGER       NOT NULL,
+    olusturma_tarihi  TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    son_erisim        TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    son_kullanma      TIMESTAMPTZ   NOT NULL,
+
+    CONSTRAINT pk_oturum               PRIMARY KEY (token_hash),
+    -- SHA-256 özeti her zaman 32 bayttır; başka uzunluk, düz token'ın yazıldığı bir hatayı gösterir.
+    CONSTRAINT ck_oturum_token_hash    CHECK (octet_length(token_hash) = 32),
+    CONSTRAINT ck_oturum_son_kullanma  CHECK (son_kullanma > olusturma_tarihi),
+    -- CASCADE: oturum hesaba bağlı geçici veridir; hesap silinirse oturumu da gider.
+    CONSTRAINT fk_oturum_kullanici     FOREIGN KEY (kullanici_id)
+        REFERENCES kullanici (kullanici_id) ON DELETE CASCADE
+);
+
+-- Kullanıcının tüm oturumlarını silme ve sayma (şifre değişimi, 10 oturum sınırı).
+CREATE INDEX ix_oturum_kullanici ON oturum (kullanici_id);
+
+COMMENT ON TABLE  oturum              IS 'Sunucu taraflı oturumlar. Düz token saklanmaz; yalnızca SHA-256 özeti tutulur.';
+COMMENT ON COLUMN oturum.token_hash   IS 'Oturum token''ının SHA-256 özeti (32 bayt).';
+COMMENT ON COLUMN oturum.son_erisim   IS 'Boşta kalma süresinin (30 dk) hesaplandığı an.';
+COMMENT ON COLUMN oturum.son_kullanma IS 'Mutlak bitiş anı (girişten 8 saat); uzatılmaz.';
+
 -- -----------------------------------------------------------------------------
 -- 2. Sektör ve firma
 -- -----------------------------------------------------------------------------
@@ -1048,5 +1075,30 @@ CREATE CONSTRAINT TRIGGER trg_basvuru_ik22_kabul_staj
     FOR EACH ROW
     WHEN (NEW.durum = 'kabul')
     EXECUTE FUNCTION fn_ik22_kabul_staj_kontrol();
+
+-- -----------------------------------------------------------------------------
+-- İK-45: Pasifleşen hesabın açık oturumları düşer.
+-- Pasifleştirmenin birden fazla yolu vardır (firma pasifleştirme, ileride öğrenci/koordinatör
+-- pasifleştirme, doğrudan SQL); trigger hepsini tek noktada kapsar. Yeniden aktifleştirilen hesap
+-- eski oturumlarıyla geri dönmez, çünkü satırlar silinmiştir.
+-- -----------------------------------------------------------------------------
+CREATE FUNCTION fn_ik45_oturum_iptal()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    DELETE FROM oturum WHERE kullanici_id = NEW.kullanici_id;
+    RETURN NULL;   -- AFTER trigger: dönüş değeri kullanılmaz
+END;
+$$;
+
+COMMENT ON FUNCTION fn_ik45_oturum_iptal() IS 'İK-45: hesap pasifleşince (TRUE→FALSE) kullanıcının tüm oturumlarını siler.';
+
+CREATE TRIGGER trg_kullanici_ik45_oturum_iptal
+    AFTER UPDATE OF aktif_mi ON kullanici
+    FOR EACH ROW
+    WHEN (OLD.aktif_mi AND NOT NEW.aktif_mi)
+    EXECUTE FUNCTION fn_ik45_oturum_iptal();
 
 COMMIT;

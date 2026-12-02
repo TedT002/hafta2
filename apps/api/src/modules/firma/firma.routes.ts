@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { authorize } from '../../middleware/authorize.js';
 import { yontemDesteklenmez } from '../../middleware/not-found.js';
 import {
@@ -20,7 +20,13 @@ import {
 
 // Bu router /api/v1/firmalar altına bağlanır. Sıra: yetkilendirme → doğrulama → handler.
 // Yanıtlarda Location başlığı req.baseUrl ile kurulur; böylece yol burada sabitlenmez.
-export function createFirmaRouter(servis: FirmaServisi): Router {
+// kayitHizSiniri: POST /firmalar ile POST /ogrenciler ORTAK kovayı paylaşır (verilmezse sınır yok).
+export function createFirmaRouter(
+  servis: FirmaServisi,
+  kayitHizSiniri: RequestHandler = (_istek, _yanit, sonraki) => {
+    sonraki();
+  },
+): Router {
   const router = Router();
 
   router.get(
@@ -35,6 +41,7 @@ export function createFirmaRouter(servis: FirmaServisi): Router {
 
   router.post(
     '/',
+    kayitHizSiniri,
     authorize('HERKESE_ACIK'),
     validateBody(firmaKayitSemasi),
     async (istek: Request<unknown, unknown, FirmaKayitGovde>, yanit: Response) => {

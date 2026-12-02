@@ -2,7 +2,7 @@
 //
 // Neden önemli? search_path sabitlenmemiş bir fonksiyon, çağıranın oturumundaki şemaya bağlı çalışır;
 // saldırgan pg_temp'te aynı adlı bir tablo açıp fonksiyonun yanlış tabloya bakmasını sağlayabilir.
-// Düzeltme eki: şemada 14 fn_ fonksiyonu vardır (13 değil).
+// Düzeltme eki: şemada 15 fn_ fonksiyonu vardır (#22 ile fn_ik45_oturum_iptal eklendi).
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { query } from '../../src/db/query.js';
@@ -46,9 +46,9 @@ describe('TC-N02.30: trigger fonksiyonları search_path = public, pg_temp ile sa
     const triggerAdlari = new Set(
       satirlar.filter((s) => s.kaynak === 'trigger').map((s) => s.proname),
     );
-    // Düzeltme eki: 14 fn_ fonksiyonu vardır ve hepsi bir trigger'a bağlıdır (16 trigger, 14 fonksiyon).
-    expect(triggerAdlari.size).toBe(14);
-    expect([...adlar].filter((ad) => ad.startsWith('fn_'))).toHaveLength(14);
+    // Düzeltme eki: 15 fn_ fonksiyonu vardır ve hepsi bir trigger'a bağlıdır (17 trigger, 15 fonksiyon).
+    expect(triggerAdlari.size).toBe(15);
+    expect([...adlar].filter((ad) => ad.startsWith('fn_'))).toHaveLength(15);
     for (const satir of satirlar) {
       expect(satir.proconfig, `${satir.proname} (${satir.kaynak})`).toEqual([
         'search_path=public, pg_temp',

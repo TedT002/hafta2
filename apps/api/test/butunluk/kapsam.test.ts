@@ -115,13 +115,13 @@ describe('TC-N04.70x: şema kapsam meta-testi (NFR-04)', () => {
       benzersizIndeks: katalog.indeksler.length,
       trigger: katalog.triggerlar.length,
     }).toEqual({
-      fk: 25,
-      check: 26,
-      pk: 16,
+      fk: 26,
+      check: 28,
+      pk: 17,
       uniqueKisit: 15,
       exclude: 0,
       benzersizIndeks: 3,
-      trigger: 16,
+      trigger: 17,
     });
   });
 

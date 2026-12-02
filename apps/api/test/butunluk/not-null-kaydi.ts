@@ -54,10 +54,21 @@ export const NOT_NULL_SATIRLARI = [
   'TC-N04.248 [N] staj.baslangic_tarihi',
   // Kapsam meta-testi (TC-N04.704) tarafından bulunan boşluk: katalogda yoktu.
   'TC-N04.249 [N] sektor_talebi.durum',
+  // Oturum tablosu (#22): token_hash PK olduğundan 704'te otomatik muaftır, yine de açıkça sınanır.
+  'TC-N04.250 [N] oturum.token_hash',
+  'TC-N04.251 [N] oturum.kullanici_id',
+  'TC-N04.252 [N] oturum.son_kullanma',
 ] as const;
 
 // TC-N04.224: sözlük tablolarındaki iki sütun not-null.test.ts içinde ayrıca (iki adım) sınanır.
-export const NOT_NULL_EK_SUTUNLAR: readonly string[] = ['seviye.tanim', 'onay_duzeyi.ad'];
+// oturum.* (TC-N04.250 – 252): oturum tablosu satir-kurucu.ts'e eklenmeden sınanır; testler butunluk/oturum.test.ts'dedir.
+export const NOT_NULL_EK_SUTUNLAR: readonly string[] = [
+  'seviye.tanim',
+  'onay_duzeyi.ad',
+  'oturum.token_hash',
+  'oturum.kullanici_id',
+  'oturum.son_kullanma',
+];
 
 // Sınanmayan NOT NULL sütunlar ve GEREKÇELERİ. Kural: bu sütunlarda NULL'ı reddeden şey kullanıcı verisi
 // değil, varsayılan değer mekanizmasıdır; sütun hiç yazılmazsa DEFAULT devreye girer ve hata oluşmaz.
@@ -67,6 +78,8 @@ export const NOT_NULL_EK_SUTUNLAR: readonly string[] = ['seviye.tanim', 'onay_du
 export const NOT_NULL_ISTISNALARI: Readonly<Record<string, string>> = {
   'kullanici.sifre_degistirilmeli': 'DEFAULT FALSE: sistem varsayılanı, kullanıcı girdisi değil',
   'kullanici.olusturma_tarihi': 'DEFAULT now(): sistem zaman damgası',
+  'oturum.olusturma_tarihi': 'DEFAULT now(): sistem zaman damgası',
+  'oturum.son_erisim': 'DEFAULT now(): sistem zaman damgası',
   'yetkinlik_talebi.talep_tarihi': 'DEFAULT now(): sistem zaman damgası',
   'sektor_talebi.talep_tarihi': 'DEFAULT now(): sistem zaman damgası',
   'pozisyon.olusturma_tarihi': 'DEFAULT now(): sistem zaman damgası',
