@@ -10,6 +10,7 @@ export type YetkiKurali =
   | 'KOORDINATOR'
   | 'OGRENCI_KENDISI_VEYA_KOORDINATORU'
   | 'FIRMA_SAHIBI'
+  | 'OGRENCI_KENDISI'
   | 'HERKESE_ACIK';
 
 // Yer tutucu: bu görevde kimlik doğrulama yoktur (açık risk, sözleşme 10.3).

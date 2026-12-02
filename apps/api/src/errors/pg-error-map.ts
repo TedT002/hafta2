@@ -84,6 +84,8 @@ const BENZERSIZ_ALANLARI: Readonly<Record<string, { alan: string; mesaj: string 
   uq_pozisyon_firma_baslik: { alan: 'baslik', mesaj: MESAJ.pozisyon.baslikVar },
   pk_pozisyon_yetkinlik: { alan: 'yetkinlik_id', mesaj: MESAJ.pozisyon.beklentiVar },
   uq_staj_basvuru: { alan: 'basvuru_id', mesaj: MESAJ.staj.basvuruZatenStajVar },
+  uq_basvuru_etkin: { alan: 'pozisyon_id', mesaj: MESAJ.basvuru.etkinVar },
+  uq_ogrenci_ogrenci_no: { alan: 'ogrenci_no', mesaj: MESAJ.ogrenci.ogrenciNoVar },
 };
 
 // Yetkinliğe bağlı tabloların RESTRICT kısıtları. Silmede bunlardan biri
@@ -109,6 +111,8 @@ const YABANCI_ANAHTAR_ALANLARI: Readonly<Record<string, { alan: string; mesaj: s
     mesaj: MESAJ.pozisyon.onayDuzeyiBulunamadi,
   },
   fk_staj_basvuru: { alan: 'basvuru_id', mesaj: MESAJ.staj.basvuruBulunamadi },
+  fk_basvuru_ogrenci: { alan: 'ogrenci_id', mesaj: MESAJ.basvuru.ogrenciBulunamadi },
+  fk_basvuru_pozisyon: { alan: 'pozisyon_id', mesaj: MESAJ.basvuru.pozisyonBulunamadi },
 };
 
 interface IkKurali {

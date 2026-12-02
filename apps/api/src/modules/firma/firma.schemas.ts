@@ -15,7 +15,7 @@ import {
 
 // Parola: düz metin olarak alınır, trim EDİLMEZ (baştaki/sondaki boşluk parolanın parçasıdır).
 // Uzunluk kod noktası (karakter) sayısıyla, sınır ise bcrypt'in 72 bayt sınırıyla denetlenir.
-const sifreAlani = z
+export const sifreAlani = z
   .string({ error: metinHatasi })
   .refine(nulIcermez, { error: MESAJ.alan.gecersizKarakter })
   .refine((deger) => Array.from(deger).length >= 8, { error: MESAJ.alan.sifreKisa })
@@ -61,7 +61,7 @@ const webSitesiAlani = z
   .nullable()
   .optional();
 
-const epostaAlani = z
+export const epostaAlani = z
   .string({ error: metinHatasi })
   .trim()
   .refine(nulIcermez, { error: MESAJ.alan.gecersizKarakter })
