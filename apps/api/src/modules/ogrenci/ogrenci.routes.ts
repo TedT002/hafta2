@@ -1,8 +1,10 @@
 import { Router, type Request, type Response } from 'express';
 import { authorize } from '../../middleware/authorize.js';
 import { yontemDesteklenmez } from '../../middleware/not-found.js';
-import { sorguAl, validateQuery } from '../../middleware/validate.js';
+import { sorguAl, validateBody, validateQuery } from '../../middleware/validate.js';
 import type { OgrenciServisi } from './ogrenci.service.js';
+import type { OgrenciKayitServisi } from './ogrenci-kayit.service.js';
+import { ogrenciKayitSemasi, type OgrenciKayitGovde } from './ogrenci-kayit.schemas.js';
 import { ogrenciFiltreSorgusu, type OgrenciFiltreSorgusu } from './ogrenci.schemas.js';
 
 // /api/v1/ogrenciler altına bağlanır; yalnızca kök yolu tanımlar (sözleşme 4).
@@ -10,7 +12,10 @@ import { ogrenciFiltreSorgusu, type OgrenciFiltreSorgusu } from './ogrenci.schem
 // istemcinin gönderdiği değer yok sayılır; şimdilik yalnızca kural adı loglanır.
 // Neden yalnızca '/'? Sonraki görevlerde /ogrenciler/:id/... yolları başka router'dan
 // bağlanabilir; bu router onlara düşen istekleri yutmaz.
-export function createOgrenciRouter(servis: OgrenciServisi): Router {
+export function createOgrenciRouter(
+  servis: OgrenciServisi,
+  kayitServisi: OgrenciKayitServisi,
+): Router {
   const router = Router();
 
   router.get(
@@ -22,7 +27,18 @@ export function createOgrenciRouter(servis: OgrenciServisi): Router {
     },
   );
 
-  router.all('/', yontemDesteklenmez(['GET']));
+  // Öğrenci kaydı (FR-04): kimlik gerektirmez; rol sunucuda 'ogrenci' sabitlenir. Location başlığı
+  // yoktur: tekil öğrenci okuma ucu tanımlı olmadığından var olmayan yola işaret edilmez (sözleşme 1.1).
+  router.post(
+    '/',
+    authorize('HERKESE_ACIK'),
+    validateBody(ogrenciKayitSemasi),
+    async (istek: Request<unknown, unknown, OgrenciKayitGovde>, yanit: Response) => {
+      yanit.status(201).json(await kayitServisi.kaydet(istek.body));
+    },
+  );
+
+  router.all('/', yontemDesteklenmez(['GET', 'POST']));
 
   return router;
 }

@@ -34,7 +34,7 @@
 |---|---|
 | Kimlik doğrulama, oturum, giriş/çıkış, şifre değiştirme (FR-01, FR-03) | Ayrı görev. Bu görevde `kullanici` yalnızca firma kaydında yazılır. |
 | Rol bazlı yetkilendirme | Bu görevde yalnızca takılma noktası tanımlanır (bkz. 6.4). İK-20, İK-25, İK-27 gibi aktör kuralları bu görevde uygulanmaz. |
-| Başvuru uç noktaları (oluşturma, geri çekme, firma ret) | Bu görevde başvuru yalnızca staj oluşturma içinde kabul edilir. |
+| Başvuru uç noktaları (oluşturma, geri çekme, firma ret) | Bu görevde başvuru yalnızca staj oluşturma içinde kabul edilir. Sonradan `docs/api/basvuru-ve-kayit-api.md` ile tanımlandı (öğrenci kaydı da orada). |
 | Pozisyon CRUD, pozisyon–yetkinlik beklentileri | Ayrı görev. Firma pasifleştirmesinin pozisyonlara etkisi bu görevde uygulanır (bkz. 4.1.6). |
 | Öğrenci, koordinatör CRUD | Ayrı görev. |
 | JOIN tabanlı rapor ve çok filtreli sorgular | P2-11 / P2-12. Staj listesindeki filtre ve JOIN bu görevin CRUD gereğidir; rapor uç noktası değildir. |

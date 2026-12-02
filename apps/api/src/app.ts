@@ -18,6 +18,9 @@ import {
 import { createYetkinlikService } from './modules/yetkinlik/yetkinlik.service.js';
 import { createOgrenciRouter } from './modules/ogrenci/ogrenci.routes.js';
 import { createOgrenciService } from './modules/ogrenci/ogrenci.service.js';
+import { createOgrenciKayitService } from './modules/ogrenci/ogrenci-kayit.service.js';
+import { createBasvuruRouter } from './modules/basvuru/basvuru.routes.js';
+import { createBasvuruService } from './modules/basvuru/basvuru.service.js';
 import { createPozisyonRouter } from './modules/pozisyon/pozisyon.routes.js';
 import { createPozisyonService } from './modules/pozisyon/pozisyon.service.js';
 import { createRaporRouter } from './modules/rapor/rapor.routes.js';
@@ -97,6 +100,8 @@ export function createApp({
   const stajServisi = createStajService(pool);
   const pozisyonServisi = createPozisyonService(pool);
   const ogrenciServisi = createOgrenciService(pool);
+  const ogrenciKayitServisi = createOgrenciKayitService({ pool, bcryptTurSayisi: bcryptRounds });
+  const basvuruServisi = createBasvuruService(pool);
   const raporServisi = createRaporService(pool);
 
   const api = express.Router();
@@ -107,7 +112,8 @@ export function createApp({
   api.use('/yetkinlikler', createYetkinlikRouter(yetkinlikServisi));
   api.use('/stajlar', createStajRouter(stajServisi));
   api.use('/pozisyonlar', createPozisyonRouter(pozisyonServisi));
-  api.use('/ogrenciler', createOgrenciRouter(ogrenciServisi));
+  api.use('/ogrenciler', createOgrenciRouter(ogrenciServisi, ogrenciKayitServisi));
+  api.use('/basvurular', createBasvuruRouter(basvuruServisi));
   // Rapor router'ı kök altında tam yollarla çalışır; /sektorler ve /ogrenciler router'ları
   // yalnızca '/' tanımladığı için alt yollar buraya düşer. Sıra bilerek en sondadır.
   api.use(createRaporRouter(raporServisi));

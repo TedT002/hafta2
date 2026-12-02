@@ -48,6 +48,7 @@ export const MESAJ = {
     tamamlananBitisZorunlu: 'Tamamlanan staj için bitiş tarihi zorunludur',
     sektorKaldirilamaz: 'Sektör kaldırılamaz; listeden bir sektör seçin',
     enAzBirAlan: 'En az bir alan gönderilmelidir',
+    sinif: 'Sınıf 1 ile 4 arasında bir tam sayı olmalıdır',
   },
   firma: {
     bulunamadi: 'Firma bulunamadı',
@@ -77,11 +78,21 @@ export const MESAJ = {
   },
   ogrenci: {
     bulunamadi: 'Öğrenci bulunamadı',
+    ogrenciNoVar: 'Bu öğrenci numarası zaten kayıtlı',
+    // AC-25.4: aktif koordinatör yokken öğrenci kaydı yapılamaz (İK-33).
+    kayitAlinamiyor: 'Şu anda öğrenci kaydı alınamıyor',
     filtreIcinYetkinlikGerekli:
       'Seviye ve onay düzeyi filtresi için önce bir yetkinlik seçilmelidir',
   },
   sektor: {
     bulunamadi: 'Sektör bulunamadı',
+  },
+  basvuru: {
+    bulunamadi: 'Başvuru bulunamadı',
+    etkinVar: 'Bu pozisyona etkin bir başvurunuz var',
+    pozisyonBulunamadi: 'Seçilen pozisyon bulunamadı',
+    ogrenciBulunamadi: 'Seçilen öğrenci bulunamadı',
+    firmaPasif: 'Pasif firmanın pozisyonuna başvuru yapılamaz.',
   },
   // Rapor uçlarında boş sonuç hata değildir; bu metinler 200 yanıtındaki bilgi.mesaj alanına gider.
   rapor: {
@@ -148,4 +159,12 @@ export function gecisMesaji(eski: string, yeni: string): string {
 
 export function basvuruDurumMesaji(durum: string): string {
   return `Yalnızca beklemedeki başvuru kabul edilebilir (başvurunun durumu: ${durum}).`;
+}
+
+export function basvuruGeriCekDurumMesaji(durum: string): string {
+  return `Yalnızca beklemedeki başvuru geri çekilebilir (başvurunun durumu: ${durum}).`;
+}
+
+export function basvuruRetDurumMesaji(durum: string): string {
+  return `Yalnızca beklemedeki başvuru reddedilebilir (başvurunun durumu: ${durum}).`;
 }

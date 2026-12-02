@@ -468,11 +468,15 @@ describe('GET /ogrenciler — doğrulama ve yöntem', () => {
     expect(Object.keys(sonuc.alanlar)).toContain(alan);
   });
 
-  it('POST /ogrenciler → 405 ve Allow: GET', async () => {
-    const yanit = await request(app).post(YOL).send({}).expect(405);
-    expect(yanit.headers.allow).toBe('GET');
-    expect(hataGovdesi(yanit).hata.kod).toBe('YONTEM_DESTEKLENMIYOR');
-  });
+  // POST artık öğrenci kaydıdır (docs/api/basvuru-ve-kayit-api.md 7); kökte tanımsız yöntem PUT/DELETE'tir.
+  it.each(['put', 'delete', 'patch'] as const)(
+    '%s /ogrenciler → 405 ve Allow: GET, POST',
+    async (metot) => {
+      const yanit = await request(app)[metot](YOL).send({}).expect(405);
+      expect(yanit.headers.allow).toBe('GET, POST');
+      expect(hataGovdesi(yanit).hata.kod).toBe('YONTEM_DESTEKLENMIYOR');
+    },
+  );
 
   it('/ogrenciler/:id yolu bu router tarafından yutulmaz: 404 YOL_BULUNAMADI', async () => {
     const yanit = await request(app).get(`${YOL}/1`).expect(404);
