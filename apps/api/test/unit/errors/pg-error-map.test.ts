@@ -52,6 +52,12 @@ describe('23505 benzersizlik ihlali (sözleşme 5.4)', () => {
     ['uq_kullanici_eposta', 'eposta', MESAJ.firma.epostaVar, 'BENZERSIZ_CAKISMA'],
     ['uq_yetkinlik_ad', 'ad', MESAJ.yetkinlik.zatenMevcut, 'BENZERSIZ_CAKISMA'],
     ['uq_staj_basvuru', 'basvuru_id', MESAJ.staj.basvuruZatenStajVar, 'BENZERSIZ_CAKISMA'],
+    [
+      'uq_ogrenci_yetkinlik_seviye',
+      'seviye_id',
+      MESAJ.ogrenciYetkinlik.zatenVar,
+      'BENZERSIZ_CAKISMA',
+    ],
   ])('%s kısıtı → 409 ve %s alanı', (kisit, alan, mesaj, kod) => {
     const sonuc = esle(pgHata('23505', kisit));
 
@@ -76,6 +82,8 @@ describe('23503 yabancı anahtar ihlali (sözleşme 5.4, işlem bağlamına gör
     ['fk_firma_sektor', 'sektor_id', MESAJ.firma.sektorBulunamadi],
     ['fk_yetkinlik_kategori', 'kategori_id', MESAJ.yetkinlik.kategoriBulunamadi],
     ['fk_staj_basvuru', 'basvuru_id', MESAJ.staj.basvuruBulunamadi],
+    ['fk_ogrenci_yetkinlik_yetkinlik', 'yetkinlik_id', MESAJ.ogrenciYetkinlik.yetkinlikBulunamadi],
+    ['fk_ogrenci_yetkinlik_seviye', 'seviye_id', MESAJ.ogrenciYetkinlik.seviyeBulunamadi],
   ] as const)('ekleme bağlamında %s → 422 DOGRULAMA_HATASI, alan %s', (kisit, alan, mesaj) => {
     const sonuc = esle(pgHata('23503', kisit), 'ekleme');
 
@@ -189,6 +197,12 @@ describe('23514 kontrol ihlali ve İK trigger mesajları (sözleşme 5.5)', () =
     expect(sonuc.httpDurum).toBe(422);
     expect(sonuc.kod).toBe('IS_KURALI_IHLALI');
     expect(sonuc.message).toBe(beklenen);
+  });
+
+  it('İK-04 ihlali seviye_id alanıyla raporlanır', () => {
+    const sonuc = esle(pgHata('23514', undefined, 'İK-04: Yeni seviye (1) yüksek olmalıdır'));
+
+    expect(sonuc.alanlar).toEqual({ seviye_id: MESAJ.ik.IK04 });
   });
 
   it('İK kodu sözlükte olmayan trigger için genel iş kuralı mesajı döner', () => {

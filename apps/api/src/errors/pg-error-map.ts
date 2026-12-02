@@ -86,6 +86,7 @@ const BENZERSIZ_ALANLARI: Readonly<Record<string, { alan: string; mesaj: string 
   uq_staj_basvuru: { alan: 'basvuru_id', mesaj: MESAJ.staj.basvuruZatenStajVar },
   uq_basvuru_etkin: { alan: 'pozisyon_id', mesaj: MESAJ.basvuru.etkinVar },
   uq_ogrenci_ogrenci_no: { alan: 'ogrenci_no', mesaj: MESAJ.ogrenci.ogrenciNoVar },
+  uq_ogrenci_yetkinlik_seviye: { alan: 'seviye_id', mesaj: MESAJ.ogrenciYetkinlik.zatenVar },
 };
 
 // Yetkinliğe bağlı tabloların RESTRICT kısıtları. Silmede bunlardan biri
@@ -113,6 +114,14 @@ const YABANCI_ANAHTAR_ALANLARI: Readonly<Record<string, { alan: string; mesaj: s
   fk_staj_basvuru: { alan: 'basvuru_id', mesaj: MESAJ.staj.basvuruBulunamadi },
   fk_basvuru_ogrenci: { alan: 'ogrenci_id', mesaj: MESAJ.basvuru.ogrenciBulunamadi },
   fk_basvuru_pozisyon: { alan: 'pozisyon_id', mesaj: MESAJ.basvuru.pozisyonBulunamadi },
+  fk_ogrenci_yetkinlik_yetkinlik: {
+    alan: 'yetkinlik_id',
+    mesaj: MESAJ.ogrenciYetkinlik.yetkinlikBulunamadi,
+  },
+  fk_ogrenci_yetkinlik_seviye: {
+    alan: 'seviye_id',
+    mesaj: MESAJ.ogrenciYetkinlik.seviyeBulunamadi,
+  },
 };
 
 interface IkKurali {
@@ -127,7 +136,7 @@ interface IkKurali {
 // Sözleşme 5.5: trigger metni asla gösterilmez; İK kodu önekine ve metindeki
 // ayırt edici ifadeye göre sözlükten mesaj seçilir. Hiçbiri tutmazsa genel mesaj.
 const IK_KURALLARI: readonly IkKurali[] = [
-  { kod: 'IK-04', mesaj: MESAJ.ik.IK04 },
+  { kod: 'IK-04', mesaj: MESAJ.ik.IK04, alan: 'seviye_id' },
   { kod: 'IK-06', mesaj: MESAJ.ik.IK06 },
   { kod: 'IK-11', mesaj: MESAJ.ik.IK11 },
   { kod: 'IK-18', mesaj: MESAJ.ik.IK18, alan: 'pozisyon_id' },

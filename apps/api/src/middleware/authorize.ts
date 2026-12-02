@@ -9,9 +9,14 @@ export type YetkiKurali =
   | 'OTURUM_GEREKLI'
   | 'KOORDINATOR'
   | 'OGRENCI_KENDISI_VEYA_KOORDINATORU'
-  | 'FIRMA_SAHIBI'
   | 'OGRENCI_KENDISI'
+  | 'KOORDINATOR_KENDISI'
+  | 'KOORDINATOR_BAGLI_OGRENCI'
+  | 'FIRMA_SAHIBI'
   | 'HERKESE_ACIK';
+// OGRENCI_KENDISI: öğrenci kaynağı uca göre değişir — yol parametresi (ogrenciId), gövdedeki
+// ogrenci_id (POST /basvurular) veya kaynağın sahibi (başvuru geri çekme). #22'de kural, kaynak
+// çözücüyle birlikte uygulanacaktır.
 
 // Yer tutucu: bu görevde kimlik doğrulama yoktur (açık risk, sözleşme 10.3).
 // Kural adı denetim izi için loglanır; istek olduğu gibi geçer.

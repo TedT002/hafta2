@@ -94,6 +94,24 @@ export const MESAJ = {
     ogrenciBulunamadi: 'Seçilen öğrenci bulunamadı',
     firmaPasif: 'Pasif firmanın pozisyonuna başvuru yapılamaz.',
   },
+  koordinator: {
+    bulunamadi: 'Koordinatör bulunamadı',
+  },
+  // Öğrenci yetkinlik kayıtları ve koordinatör onayı (docs/api/ogrenci-yetkinlik-api.md).
+  ogrenciYetkinlik: {
+    bulunamadi: 'Yetkinlik kaydı bulunamadı',
+    yetkinlikBulunamadi: 'Seçilen yetkinlik bulunamadı',
+    seviyeBulunamadi: 'Seçilen seviye bulunamadı',
+    zatenVar:
+      'Bu yetkinlik bu seviyede zaten kayıtlı; reddedilen kaydı silip yeniden ekleyebilirsiniz',
+    reddiGeriAlmaCakismasi:
+      'Bu yetkinlik için sayılan başka bir kayıt olduğundan karar geri alınamaz.',
+  },
+  // 200 yanıtındaki bilgi.mesaj alanına gider; hata değildir.
+  ogrenciYetkinlikBilgi: {
+    gonderilecekKayitYok: 'Onaya gönderilecek yeni kayıt yok',
+    onaylanacakKayitYok: 'Onaylanacak bekleyen kayıt yok',
+  },
   // Rapor uçlarında boş sonuç hata değildir; bu metinler 200 yanıtındaki bilgi.mesaj alanına gider.
   rapor: {
     aktifPozisyonYokSektor: 'Bu sektörde aktif pozisyon bulunmuyor.',
@@ -167,4 +185,16 @@ export function basvuruGeriCekDurumMesaji(durum: string): string {
 
 export function basvuruRetDurumMesaji(durum: string): string {
   return `Yalnızca beklemedeki başvuru reddedilebilir (başvurunun durumu: ${durum}).`;
+}
+
+export function onaylanamazMesaji(durum: string): string {
+  return `Yalnızca bekleyen kayıt onaylanabilir (kaydın durumu: ${durum}).`;
+}
+
+export function reddedilemezMesaji(durum: string): string {
+  return `Yalnızca bekleyen kayıt reddedilebilir (kaydın durumu: ${durum}).`;
+}
+
+export function geriAlinamazMesaji(durum: string): string {
+  return `Yalnızca karar verilmiş kayıtta karar geri alınabilir (kaydın durumu: ${durum}).`;
 }
