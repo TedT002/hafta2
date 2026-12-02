@@ -132,7 +132,6 @@ export function ogrenciDurumunuOku(arama: string): OgrenciUrlDurumu {
   const p = new URLSearchParams(arama);
   const filtre = ogrenciFiltresiniDuzelt(
     tanimsizlariAyikla<OgrenciFiltresi>({
-      koordinator_id: aralikliTamSayi(p, 'koordinator_id', 1, 32767),
       yetkinlik_id: aralikliTamSayi(p, 'yetkinlik_id', 1, 32767),
       min_seviye_id: aralikliTamSayi(p, 'min_seviye_id', 1, 3),
       min_onay_duzeyi_id: aralikliTamSayi(p, 'min_onay_duzeyi_id', 1, 3),
@@ -145,7 +144,6 @@ export function ogrenciDurumunuOku(arama: string): OgrenciUrlDurumu {
 export function ogrenciSorgusuOlustur(filtre: OgrenciFiltresi, offset: number): string {
   const f = ogrenciFiltresiniDuzelt(filtre);
   return sorguMetni('ogrenci-filtre', {
-    koordinator_id: f.koordinator_id,
     yetkinlik_id: f.yetkinlik_id,
     min_seviye_id: f.min_seviye_id,
     min_onay_duzeyi_id: f.min_onay_duzeyi_id,

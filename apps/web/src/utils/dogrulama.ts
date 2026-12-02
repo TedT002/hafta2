@@ -13,6 +13,18 @@ export interface FirmaKayitFormDegerleri {
   aciklama: string;
 }
 
+export interface OgrenciKayitFormDegerleri {
+  kullanici_adi: string;
+  eposta: string;
+  sifre: string;
+  ogrenci_no: string;
+  ad: string;
+  soyad: string;
+  bolum: string;
+  /** Seçimden gelen metin: '' | '1'..'4'. */
+  sinif: string;
+}
+
 export interface FirmaGuncelleFormDegerleri {
   ad: string;
   sehir: string;
@@ -226,6 +238,42 @@ export function firmaKayitDogrula(form: FirmaKayitFormDegerleri): AlanHatalari {
   hataYaz(hatalar, 'sehir', metinHatasi(form.sehir, 'Şehir adı', 50));
   hataYaz(hatalar, 'web_sitesi', webSitesiHatasi(form.web_sitesi));
   hataYaz(hatalar, 'aciklama', metinHatasi(form.aciklama, 'Açıklama', 5000, true));
+
+  return hatalar;
+}
+
+/**
+ * Öğrenci kaydı (basvuru-ve-kayit-api 7): kullanıcı adı/e-posta/şifre kuralları firma kaydıyla
+ * aynıdır; ogrenci_no 1-20, ad/soyad 1-50, bölüm 1-100 (trim sonrası), sınıf 1..4.
+ */
+export function ogrenciKayitDogrula(form: OgrenciKayitFormDegerleri): AlanHatalari {
+  const hatalar: AlanHatalari = {};
+  const eposta = form.eposta.trim();
+
+  hataYaz(hatalar, 'kullanici_adi', kullaniciAdiHatasi(form.kullanici_adi));
+
+  if (eposta.length === 0) {
+    hatalar.eposta = 'E-posta adresi zorunludur.';
+  } else if (!EPOSTA_DESENI.test(eposta) || eposta.length > 255) {
+    hatalar.eposta = 'Geçerli bir e-posta adresi girin.';
+  }
+
+  hataYaz(hatalar, 'sifre', sifreHatasi(form.sifre));
+  hataYaz(
+    hatalar,
+    'ogrenci_no',
+    adHatasi(form.ogrenci_no, 'Öğrenci numarası', 20, 'Öğrenci numarası zorunludur.'),
+  );
+  hataYaz(hatalar, 'ad', adHatasi(form.ad, 'Ad', 50, 'Ad zorunludur.'));
+  hataYaz(hatalar, 'soyad', adHatasi(form.soyad, 'Soyad', 50, 'Soyad zorunludur.'));
+  hataYaz(hatalar, 'bolum', adHatasi(form.bolum, 'Bölüm', 100, 'Bölüm zorunludur.'));
+
+  const sinif = pozitifTamSayiMi(form.sinif, 4);
+  if (form.sinif.trim() === '') {
+    hatalar.sinif = 'Sınıf seçimi zorunludur.';
+  } else if (sinif === null) {
+    hatalar.sinif = 'Sınıf 1 ile 4 arasında olmalıdır.';
+  }
 
   return hatalar;
 }

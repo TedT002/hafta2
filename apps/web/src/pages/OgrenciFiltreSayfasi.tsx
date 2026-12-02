@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useMemo,
   useState,
   type ReactElement,
   type SyntheticEvent,
@@ -17,9 +16,8 @@ import { HataKutusu } from '../components/HataKutusu';
 import { SecenekHatasi } from '../components/SecenekHatasi';
 import { Sayfalama } from '../components/Sayfalama';
 import { SonucBasligi } from '../components/SonucBasligi';
-import { UygulananFiltreler, type FiltreCipi } from '../components/UygulananFiltreler';
 import { ONAY_DUZEYI_SECENEKLERI, SEVIYE_SECENEKLERI } from '../utils/bicim';
-import { alaniCikar, ogrenciYetkinligiSec } from '../utils/filtreKurallari';
+import { ogrenciYetkinligiSec } from '../utils/filtreKurallari';
 import { hatayiNormalizeEt, type ApiIstemciHatasi } from '../utils/hataMesajlari';
 import { asiriOffsetDuzelt } from '../utils/sayfalama';
 import { ogrenciDurumunuOku, ogrenciSorgusuOlustur, urlDuzeltmeSorgusu } from '../utils/urlDurumu';
@@ -133,15 +131,7 @@ export function OgrenciFiltreSayfasi(): ReactElement {
   function gonder(olay: SyntheticEvent<HTMLFormElement>): void {
     olay.preventDefault();
     const ara = taslak.ara?.trim();
-    // koordinator_id formda yoktur; yalnızca URL'den gelir ve uygulanan değerden korunur.
-    uygula(
-      {
-        ...taslak,
-        koordinator_id: uygulanan.filtre.koordinator_id,
-        ara: ara === undefined || ara === '' ? undefined : ara,
-      },
-      0,
-    );
+    uygula({ ...taslak, ara: ara === undefined || ara === '' ? undefined : ara }, 0);
     // Mobilde sonuçlar görünsün diye panel kapanır.
     setFiltreAcik(false);
   }
@@ -160,14 +150,6 @@ export function OgrenciFiltreSayfasi(): ReactElement {
     Object.keys(alanHatalari).length > 0 &&
     Object.keys(alanHatalari).every((k) => bilinenAlanlar.includes(k));
   const filtreVar = Object.values(uygulanan.filtre).some((d) => d !== undefined);
-  const koordinatorId = uygulanan.filtre.koordinator_id;
-  // Çip etiketi: yanıttaki koordinatör adı biliniyorsa ad, değilse kimlik.
-  const ciplar = useMemo((): FiltreCipi<'koordinator_id'>[] => {
-    if (koordinatorId === undefined) return [];
-    const k = ogrenciler.find((o) => o.koordinator.koordinator_id === koordinatorId)?.koordinator;
-    const ad = k === undefined ? `#${String(koordinatorId)}` : `${k.ad} ${k.soyad}`;
-    return [{ anahtar: 'koordinator_id', etiket: `Koordinatör: ${ad}` }];
-  }, [koordinatorId, ogrenciler]);
   const filtreSayisi = Object.values(uygulanan.filtre).filter((d) => d !== undefined).length;
   const eslesmeGoster = uygulanan.filtre.yetkinlik_id !== undefined;
 
@@ -298,14 +280,6 @@ export function OgrenciFiltreSayfasi(): ReactElement {
           </div>
         </form>
       </FiltreKatlanir>
-
-      {/* Formda alanı olmayan koordinatör kapsamı görünür kalsın; "Filtreleri temizle" de onu siler. */}
-      <UygulananFiltreler
-        ciplar={ciplar}
-        onKaldir={() => {
-          uygula(alaniCikar(uygulanan.filtre, 'koordinator_id'), 0);
-        }}
-      />
 
       {secenekHatasi !== null && (
         <SecenekHatasi

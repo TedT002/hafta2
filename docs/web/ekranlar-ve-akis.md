@@ -100,3 +100,29 @@ Varsayılan sekme (AC-01.1): öğrenci → Öğrenci Akışı, firma → Stajlar
 ### 5.4 Şifre değiştirme (İK-32)
 
 Üç alan: mevcut şifre, yeni şifre, yeni şifre tekrar. Ön denetim sunucuyla aynıdır (FR-03): yeni şifre en az 8 karakter ve en fazla 72 bayt (UTF-8), tekrar birebir eşleşmeli, yeni şifre mevcutla aynı olamaz; şifreler kırpılmaz. Sunucu `alanlar` hataları ilgili alanın altına bağlanır. Başarıda sunucu yeni oturum açar; bağlam yeni DTO ile güncellenir ve zorunlu moddan kabuğa geçilir.
+
+### 5.5 Sayfa içi rol davranışları (`utils/rolYetenekleri.ts`)
+
+Davranış saf fonksiyonlarda durur: `rolYetenekleri(rol)` ve `sabitKimlikler(oturum)` (birim testli). Arayüz yalnızca gizler/sabitler; zorlama sunucudadır (`docs/api/kimlik-ve-yetki-api.md` 6.6). Hedef: hiçbir rol kendi sekmelerinde açılışta 401/403 almaz ve yetkisi olmayan işlemin düğmesini görmez. Geriye uyum modunda (`rol` yok) bugünkü davranış aynen korunur.
+
+| Alan | Öğrenci | Firma | Koordinatör |
+|---|---|---|---|
+| Öğrenci Akışı, staj sorgusu | Öğrenci ID alanı gizli; sorgu oturumdaki öğrenciye sabit | Sekme yok | ID girilir |
+| Stajlar filtresi | Öğrenci ID gizli (sabit); yazma yok | Firma ID gizli (sabit); oluştur/güncelle var | Her iki filtre; yazma yok |
+| Sektör Karşılaştırması | Seçici yok; kendisi sabit (URL'deki `ogrenci_id` yok sayılır) | Sekme yok | Öğrenci seçici (`GET /ogrenciler`) |
+| `GET /ogrenciler` | Hiç çağrılmaz | Hiç çağrılmaz | Öğrenci Filtresi ve seçici |
+| Öğrenci Filtresi | Sekme yok | Sekme yok | `koordinator_id` çipi/URL parametresi yok (oturumdan gelir) |
+| Firmalar | Sekme yok | Liste yok; yalnızca kendi kaydı, profil düzenleme, kendi hesabını pasifleştirme | Liste, düzenleme, pasifleştir/aktifleştir, firma kayıt formu |
+| Pozisyonlar | Tümü | Yalnızca kendi pozisyonları (firma filtresi sabit, seçici ve çip yok) | Tümü |
+| Yetkinlikler | Salt okuma | Salt okuma | Ekle/düzenle/sil |
+
+Firma kendi hesabını pasifleştirirse sunucu oturumunu düşürür (İK-45); arayüz bunu beklemeden giriş ekranına döner. Aktifleştirme firma rolünde sunulmaz (pasif hesap giriş yapamaz). Gövdeden kaldırılan alanlar (`POST /basvurular.ogrenci_id`, `POST /pozisyonlar.firma_id`, `GET /ogrenciler?koordinator_id`) istemci isteklerinde yer almaz.
+
+### 5.6 Oturumsuz kayıt akışı
+
+Giriş ekranının altında "Firma hesabı oluştur" ve "Öğrenci hesabı oluştur" bağlantıları vardır (`POST /firmalar`, `POST /ogrenciler`; ikisi de `HERKESE_ACIK`).
+
+- Firma formu `components/FirmaKayitFormu.tsx` ayrı bileşendir; açılışta `GET /firmalar` çağırmaz, koordinatörün Firmalar sekmesinde de aynı bileşen kullanılır.
+- Öğrenci formu (`components/OgrenciKayitFormu.tsx`): kullanıcı adı, e-posta, şifre, öğrenci no, ad, soyad, bölüm, sınıf (1-4). `rol` ve `koordinator_id` gönderilmez; koordinatör sunucuda otomatik atanır. Ön denetim `ogrenciKayitDogrula` (sunucu kurallarıyla aynı).
+- 409 çakışmaları (kullanıcı adı, e-posta, öğrenci no) ve 422 alan hataları ilgili alanın altında gösterilir; alana bağlanamayan hatalar (ör. aktif koordinatör yok, 429) hata kutusunda kalır.
+- Başarıda giriş ekranına dönülür ve odaklanan bir bilgi mesajı gösterilir; kayıt sonrası otomatik giriş yapılmaz.

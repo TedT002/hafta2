@@ -29,6 +29,8 @@ interface OturumBaglamiDegeri {
   cikis: () => Promise<void>;
   sifreDegistir: (govde: SifreDegistirGovdesi) => Promise<void>;
   yenidenDene: () => void;
+  /** Sunucu oturumu kendiliğinden kapattı (ör. kendi firmasını pasifleştirme, R10): giriş ekranına dön. */
+  oturumSonlandi: () => void;
 }
 
 const Baglam = createContext<OturumBaglamiDegeri | null>(null);
@@ -86,9 +88,13 @@ export function OturumSaglayici({ children }: { children: ReactNode }): ReactEle
     gonder({ tur: 'yenidenDene' });
   }, []);
 
+  const oturumSonlandi = useCallback((): void => {
+    gonder({ tur: 'oturumDustu' });
+  }, []);
+
   const deger = useMemo<OturumBaglamiDegeri>(
-    () => ({ durum, giris, cikis, sifreDegistir: sifreDegistirFn, yenidenDene }),
-    [durum, giris, cikis, sifreDegistirFn, yenidenDene],
+    () => ({ durum, giris, cikis, sifreDegistir: sifreDegistirFn, yenidenDene, oturumSonlandi }),
+    [durum, giris, cikis, sifreDegistirFn, yenidenDene, oturumSonlandi],
   );
 
   return <Baglam.Provider value={deger}>{children}</Baglam.Provider>;
@@ -100,4 +106,13 @@ export function useOturum(): OturumBaglamiDegeri {
     throw new Error('useOturum, OturumSaglayici içinde kullanılmalıdır.');
   }
   return deger;
+}
+
+/**
+ * Etkin oturum DTO'su; oturumsuz/geriye uyum modunda `null`. Sayfalar rolü bundan okur
+ * (rol URL'den veya depodan okunmaz) ve davranışı `rolYetenekleri` ile türetir.
+ */
+export function useAktifOturum(): OturumDTO | null {
+  const { durum } = useOturum();
+  return durum.tur === 'oturumlu' || durum.tur === 'sifreDegisimi' ? durum.oturum : null;
 }

@@ -1,43 +1,43 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactElement,
-  type SyntheticEvent,
-} from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   firmaAktiflestir,
   firmaGetir,
-  firmaGuncelle,
-  firmaKaydet,
   firmaPasiflestir,
   firmalariListele,
   sektorleriGetir,
 } from '../api/client';
-import type { AlanHatalari, FirmaDTO, SayfaBilgisi, SektorDTO } from '../api/types';
-import { AlanHatasi } from '../components/AlanHatasi';
+import type { FirmaDTO, SayfaBilgisi, SektorDTO } from '../api/types';
 import { BasariBildirimi } from '../components/BasariBildirimi';
-import { BilgiMesaji } from '../components/BilgiMesaji';
 import { AktiflikRozeti } from '../components/DurumRozeti';
+import { FirmaGuncelleFormu } from '../components/FirmaGuncelleFormu';
+import { FirmaKayitFormu } from '../components/FirmaKayitFormu';
 import { HataKutusu } from '../components/HataKutusu';
+import { KendiFirmaPaneli } from '../components/KendiFirmaPaneli';
 import { SatirIciOnay } from '../components/SatirIciOnay';
 import { Sayfalama } from '../components/Sayfalama';
-import { degisiklikVarMi, firmaFarki } from '../utils/degisiklik';
-import { firmaGuncelleDogrula, firmaKayitDogrula } from '../utils/dogrulama';
-import { alanOzellikleri, ilkHataliAlanaOdaklan } from '../utils/erisilebilirlik';
-import {
-  alanaBagliHatalar,
-  hatayiNormalizeEt,
-  type ApiIstemciHatasi,
-} from '../utils/hataMesajlari';
+import { useAktifOturum } from '../oturum/OturumBaglami';
+import { hatayiNormalizeEt, type ApiIstemciHatasi } from '../utils/hataMesajlari';
+import { rolYetenekleri, sabitKimlikler, type RolYetenekleri } from '../utils/rolYetenekleri';
 import { asiriOffsetDuzelt } from '../utils/sayfalama';
 
 const SAYFA_BOYUTU = 10;
 
 type AktifFiltresi = 'tumu' | 'true' | 'false';
 
+/**
+ * Rol ayrımı: firma rolü liste görmez (GET /firmalar yok), yalnızca kendi kaydını yönetir;
+ * koordinatör (ve geriye uyum modu) tüm firmaları listeler.
+ */
 export function FirmalarSayfasi(): ReactElement {
+  const oturum = useAktifOturum();
+  const yetenekler = rolYetenekleri(oturum?.rol ?? null);
+  if (yetenekler.yalnizcaKendiFirmasi) {
+    return <KendiFirmaPaneli firmaId={sabitKimlikler(oturum).firmaId} />;
+  }
+  return <FirmaYonetimi yetenekler={yetenekler} />;
+}
+
+function FirmaYonetimi({ yetenekler }: { yetenekler: RolYetenekleri }): ReactElement {
   const [sektorler, setSektorler] = useState<SektorDTO[]>([]);
   const [firmalar, setFirmalar] = useState<FirmaDTO[]>([]);
   const [sayfalama, setSayfalama] = useState<SayfaBilgisi>({
@@ -58,27 +58,8 @@ export function FirmalarSayfasi(): ReactElement {
 
   // Seçili firma detayı ve güncelleme
   const [seciliFirma, setSeciliFirma] = useState<FirmaDTO | null>(null);
-  const [guncelleAd, setGuncelleAd] = useState<string>('');
-  const [guncelleSehir, setGuncelleSehir] = useState<string>('');
-  const [guncelleWeb, setGuncelleWeb] = useState<string>('');
-  const [guncelleAciklama, setGuncelleAciklama] = useState<string>('');
-  const [guncelleSektorId, setGuncelleSektorId] = useState<string>('');
-  const [guncelleHatalari, setGuncelleHatalari] = useState<AlanHatalari>({});
-  const [guncelleHatasi, setGuncelleHatasi] = useState<ApiIstemciHatasi | null>(null);
-  const [guncelleBilgi, setGuncelleBilgi] = useState<string | null>(null);
-  const [guncelleniyor, setGuncelleniyor] = useState<boolean>(false);
-
-  // Yeni firma kayıt formu
-  const [kayitKullaniciAdi, setKayitKullaniciAdi] = useState<string>('');
-  const [kayitEposta, setKayitEposta] = useState<string>('');
-  const [kayitSifre, setKayitSifre] = useState<string>('');
-  const [kayitAd, setKayitAd] = useState<string>('');
-  const [kayitSehir, setKayitSehir] = useState<string>('');
-  const [kayitWeb, setKayitWeb] = useState<string>('');
-  const [kayitAciklama, setKayitAciklama] = useState<string>('');
-  const [kayitHatalari, setKayitHatalari] = useState<AlanHatalari>({});
-  const [kayitHatasi, setKayitHatasi] = useState<ApiIstemciHatasi | null>(null);
-  const [kaydediliyor, setKaydediliyor] = useState<boolean>(false);
+  // Güncelleme formu kendi durumunu taşır; kayıt her değiştiğinde `key` ile yeniden kurulur.
+  const [formSurumu, setFormSurumu] = useState<number>(0);
 
   // Eski yanıt yarışı: her istek türü için tek denetleyici; yenisi eskisini iptal eder.
   const listeIstegi = useRef<AbortController | null>(null);
@@ -148,14 +129,7 @@ export function FirmalarSayfasi(): ReactElement {
 
   function seciliFirmayiDoldur(f: FirmaDTO): void {
     setSeciliFirma(f);
-    setGuncelleAd(f.ad);
-    setGuncelleSehir(f.sehir ?? '');
-    setGuncelleWeb(f.web_sitesi ?? '');
-    setGuncelleAciklama(f.aciklama ?? '');
-    setGuncelleSektorId(f.sektor_id !== null ? String(f.sektor_id) : '');
-    setGuncelleHatalari({});
-    setGuncelleHatasi(null);
-    setGuncelleBilgi(null);
+    setFormSurumu((n) => n + 1);
   }
 
   async function firmaDetayAc(firmaId: number): Promise<void> {
@@ -173,110 +147,16 @@ export function FirmalarSayfasi(): ReactElement {
     }
   }
 
-  async function yeniFirmaKaydet(olay: SyntheticEvent<HTMLFormElement>): Promise<void> {
-    olay.preventDefault();
-    const form = olay.currentTarget;
-    setBasari(null);
-    setKayitHatasi(null);
-
-    const yerelHatalar = firmaKayitDogrula({
-      kullanici_adi: kayitKullaniciAdi,
-      eposta: kayitEposta,
-      sifre: kayitSifre,
-      ad: kayitAd,
-      sehir: kayitSehir,
-      web_sitesi: kayitWeb,
-      aciklama: kayitAciklama,
-    });
-    if (Object.keys(yerelHatalar).length > 0) {
-      setKayitHatalari(yerelHatalar);
-      ilkHataliAlanaOdaklan(form);
-      return;
-    }
-
-    setKaydediliyor(true);
-    setKayitHatalari({});
-    try {
-      const yeni = await firmaKaydet({
-        kullanici_adi: kayitKullaniciAdi.trim(),
-        eposta: kayitEposta.trim(),
-        sifre: kayitSifre,
-        ad: kayitAd.trim(),
-        sehir: kayitSehir.trim() !== '' ? kayitSehir.trim() : null,
-        web_sitesi: kayitWeb.trim() !== '' ? kayitWeb.trim() : null,
-        aciklama: kayitAciklama.trim() !== '' ? kayitAciklama.trim() : null,
-      });
-      setBasari(`“${yeni.ad}” firması (#${String(yeni.firma_id)}) başarıyla kaydedildi.`);
-      setKayitKullaniciAdi('');
-      setKayitEposta('');
-      setKayitSifre('');
-      setKayitAd('');
-      setKayitSehir('');
-      setKayitWeb('');
-      setKayitAciklama('');
-      seciliFirmayiDoldur(yeni);
-      await listeyiGetir(0, aktifFiltre);
-    } catch (err) {
-      const apiHata = hatayiNormalizeEt(err);
-      setKayitHatasi(apiHata);
-      const alanlar = alanaBagliHatalar(apiHata.alanlar);
-      if (Object.keys(alanlar).length > 0) {
-        setKayitHatalari(alanlar);
-        ilkHataliAlanaOdaklan(form);
-      }
-    } finally {
-      setKaydediliyor(false);
-    }
+  async function firmaKaydedildi(yeni: FirmaDTO): Promise<void> {
+    setBasari(`“${yeni.ad}” firması (#${String(yeni.firma_id)}) başarıyla kaydedildi.`);
+    seciliFirmayiDoldur(yeni);
+    await listeyiGetir(0, aktifFiltre);
   }
 
-  async function firmaProfiliGuncelle(olay: SyntheticEvent<HTMLFormElement>): Promise<void> {
-    olay.preventDefault();
-    if (seciliFirma === null) return;
-    const form = olay.currentTarget;
-
-    setBasari(null);
-    setGuncelleHatasi(null);
-    setGuncelleBilgi(null);
-    const formDegerleri = {
-      ad: guncelleAd,
-      sehir: guncelleSehir,
-      web_sitesi: guncelleWeb,
-      aciklama: guncelleAciklama,
-      sektor_id: guncelleSektorId,
-    };
-    const yerelHatalar = firmaGuncelleDogrula(formDegerleri);
-    if (Object.keys(yerelHatalar).length > 0) {
-      setGuncelleHatalari(yerelHatalar);
-      ilkHataliAlanaOdaklan(form);
-      return;
-    }
-
-    // Yalnızca değişen alanlar gönderilir; fark yoksa istek atılmaz.
-    const fark = firmaFarki(seciliFirma, formDegerleri);
-    if (!degisiklikVarMi(fark)) {
-      setGuncelleHatalari({});
-      setGuncelleBilgi('Değişiklik yok.');
-      return;
-    }
-
-    setGuncelleniyor(true);
-    setGuncelleHatalari({});
-    try {
-      const guncellenen = await firmaGuncelle(seciliFirma.firma_id, fark);
-      seciliFirmayiDoldur(guncellenen);
-      setBasari(`“${guncellenen.ad}” firması güncellendi.`);
-      await listeyiGetir(sayfalama.offset, aktifFiltre);
-    } catch (err) {
-      const apiHata = hatayiNormalizeEt(err);
-      setGuncelleHatasi(apiHata);
-      const alanlar = alanaBagliHatalar(apiHata.alanlar);
-      if (Object.keys(alanlar).length > 0) {
-        setGuncelleHatalari(alanlar);
-        ilkHataliAlanaOdaklan(form);
-      }
-    } finally {
-      setGuncelleniyor(false);
-    }
+  async function firmaGuncellendi(guncellenen: FirmaDTO): Promise<void> {
+    seciliFirmayiDoldur(guncellenen);
+    setBasari(`“${guncellenen.ad}” firması güncellendi.`);
+    await listeyiGetir(sayfalama.offset, aktifFiltre);
   }
 
   async function durumDegistir(f: FirmaDTO): Promise<void> {
@@ -424,22 +304,26 @@ export function FirmalarSayfasi(): ReactElement {
                           >
                             Düzenle
                           </button>
-                          <button
-                            id={`firma-durum-${String(f.firma_id)}`}
-                            type="button"
-                            className={`buton buton-kucuk ${f.aktif_mi ? 'buton-tehlike' : 'buton-birincil'}`}
-                            disabled={islemYapilanId === f.firma_id}
-                            onClick={() => {
-                              if (f.aktif_mi) {
-                                // Geri alınamayan işlem: önce satır içi onay istenir.
-                                setOnayBekleyenId(f.firma_id);
-                              } else {
-                                void durumDegistir(f);
-                              }
-                            }}
-                          >
-                            {f.aktif_mi ? 'Pasifleştir' : 'Aktifleştir'}
-                          </button>
+                          {(f.aktif_mi
+                            ? yetenekler.firmaPasiflestirebilir
+                            : yetenekler.firmaAktiflestirebilir) && (
+                            <button
+                              id={`firma-durum-${String(f.firma_id)}`}
+                              type="button"
+                              className={`buton buton-kucuk ${f.aktif_mi ? 'buton-tehlike' : 'buton-birincil'}`}
+                              disabled={islemYapilanId === f.firma_id}
+                              onClick={() => {
+                                if (f.aktif_mi) {
+                                  // Geri alınamayan işlem: önce satır içi onay istenir.
+                                  setOnayBekleyenId(f.firma_id);
+                                } else {
+                                  void durumDegistir(f);
+                                }
+                              }}
+                            >
+                              {f.aktif_mi ? 'Pasifleştir' : 'Aktifleştir'}
+                            </button>
+                          )}
                         </>
                       )}
                     </td>
@@ -477,254 +361,25 @@ export function FirmalarSayfasi(): ReactElement {
             </button>
           </div>
 
-          <HataKutusu
-            hata={guncelleHatasi}
-            kapat={() => {
-              setGuncelleHatasi(null);
-            }}
+          <FirmaGuncelleFormu
+            key={formSurumu}
+            firma={seciliFirma}
+            sektorler={sektorler}
+            onGuncellendi={firmaGuncellendi}
           />
-          <BilgiMesaji mesaj={guncelleBilgi} />
-
-          <form
-            className="form-izgara"
-            noValidate
-            onSubmit={(e) => {
-              void firmaProfiliGuncelle(e);
-            }}
-          >
-            <div className="form-alani">
-              <label htmlFor="fg-ad">Firma Adı *</label>
-              <input
-                id="fg-ad"
-                type="text"
-                required
-                value={guncelleAd}
-                {...alanOzellikleri('fg-ad', guncelleHatalari.ad)}
-                onChange={(e) => {
-                  setGuncelleAd(e.target.value);
-                }}
-              />
-              <AlanHatasi id="fg-ad-hata" mesaj={guncelleHatalari.ad} />
-            </div>
-
-            <div className="form-alani">
-              <label htmlFor="fg-sektor">Sektör</label>
-              <select
-                id="fg-sektor"
-                value={guncelleSektorId}
-                {...alanOzellikleri('fg-sektor', guncelleHatalari.sektor_id)}
-                onChange={(e) => {
-                  setGuncelleSektorId(e.target.value);
-                }}
-              >
-                {/* API sektor_id için null kabul etmez: sektörü olan firmada boş seçenek kapalıdır. */}
-                <option value="" disabled={seciliFirma.sektor_id !== null}>
-                  Sektör seçin...
-                </option>
-                {sektorler.map((s) => (
-                  <option key={s.sektor_id} value={String(s.sektor_id)}>
-                    {s.ad}
-                  </option>
-                ))}
-              </select>
-              <AlanHatasi id="fg-sektor-hata" mesaj={guncelleHatalari.sektor_id} />
-            </div>
-
-            <div className="form-alani">
-              <label htmlFor="fg-sehir">Şehir</label>
-              <input
-                id="fg-sehir"
-                type="text"
-                value={guncelleSehir}
-                {...alanOzellikleri('fg-sehir', guncelleHatalari.sehir)}
-                onChange={(e) => {
-                  setGuncelleSehir(e.target.value);
-                }}
-              />
-              <AlanHatasi id="fg-sehir-hata" mesaj={guncelleHatalari.sehir} />
-            </div>
-
-            <div className="form-alani">
-              <label htmlFor="fg-web">Web Sitesi</label>
-              <input
-                id="fg-web"
-                type="url"
-                placeholder="https://ornek.com"
-                value={guncelleWeb}
-                {...alanOzellikleri('fg-web', guncelleHatalari.web_sitesi)}
-                onChange={(e) => {
-                  setGuncelleWeb(e.target.value);
-                }}
-              />
-              <AlanHatasi id="fg-web-hata" mesaj={guncelleHatalari.web_sitesi} />
-            </div>
-
-            <div className="form-alani form-tam-genislik">
-              <label htmlFor="fg-aciklama">Açıklama</label>
-              <textarea
-                id="fg-aciklama"
-                rows={3}
-                value={guncelleAciklama}
-                {...alanOzellikleri('fg-aciklama', guncelleHatalari.aciklama)}
-                onChange={(e) => {
-                  setGuncelleAciklama(e.target.value);
-                }}
-              />
-              <AlanHatasi id="fg-aciklama-hata" mesaj={guncelleHatalari.aciklama} />
-            </div>
-
-            <div className="form-tam-genislik">
-              <button type="submit" className="buton buton-birincil" disabled={guncelleniyor}>
-                {guncelleniyor ? 'Güncelleniyor...' : 'Profili Güncelle'}
-              </button>
-            </div>
-          </form>
         </section>
       )}
 
-      <section className="kart">
-        <h3>Yeni Firma Kaydı</h3>
-        <p className="alt-metin">
-          Kullanıcı hesabı ve firma profili tek işlemde oluşturulur; sektör bilgisi kayıt sonrası
-          profil güncellemeden atanır.
-        </p>
-
-        <HataKutusu
-          hata={kayitHatasi}
-          kapat={() => {
-            setKayitHatasi(null);
-          }}
-        />
-
-        <form
-          className="form-izgara"
-          noValidate
-          onSubmit={(e) => {
-            void yeniFirmaKaydet(e);
-          }}
-        >
-          <div className="form-alani">
-            <label htmlFor="fk-kullanici">Kullanıcı Adı *</label>
-            <input
-              id="fk-kullanici"
-              type="text"
-              required
-              autoComplete="off"
-              value={kayitKullaniciAdi}
-              {...alanOzellikleri(
-                'fk-kullanici',
-                kayitHatalari.kullanici_adi,
-                'fk-kullanici-ipucu',
-              )}
-              onChange={(e) => {
-                setKayitKullaniciAdi(e.target.value);
-              }}
-            />
-            <p id="fk-kullanici-ipucu" className="alan-ipucu">
-              3-50 karakter; küçük harf, rakam, nokta, alt çizgi ve tire.
-            </p>
-            <AlanHatasi id="fk-kullanici-hata" mesaj={kayitHatalari.kullanici_adi} />
-          </div>
-
-          <div className="form-alani">
-            <label htmlFor="fk-eposta">E-posta *</label>
-            <input
-              id="fk-eposta"
-              type="email"
-              required
-              value={kayitEposta}
-              {...alanOzellikleri('fk-eposta', kayitHatalari.eposta)}
-              onChange={(e) => {
-                setKayitEposta(e.target.value);
-              }}
-            />
-            <AlanHatasi id="fk-eposta-hata" mesaj={kayitHatalari.eposta} />
-          </div>
-
-          <div className="form-alani">
-            <label htmlFor="fk-sifre">Şifre *</label>
-            <input
-              id="fk-sifre"
-              type="password"
-              required
-              autoComplete="new-password"
-              value={kayitSifre}
-              {...alanOzellikleri('fk-sifre', kayitHatalari.sifre, 'fk-sifre-ipucu')}
-              onChange={(e) => {
-                setKayitSifre(e.target.value);
-              }}
-            />
-            <p id="fk-sifre-ipucu" className="alan-ipucu">
-              En az 8 karakter, en fazla 72 bayt.
-            </p>
-            <AlanHatasi id="fk-sifre-hata" mesaj={kayitHatalari.sifre} />
-          </div>
-
-          <div className="form-alani">
-            <label htmlFor="fk-ad">Firma Adı *</label>
-            <input
-              id="fk-ad"
-              type="text"
-              required
-              value={kayitAd}
-              {...alanOzellikleri('fk-ad', kayitHatalari.ad)}
-              onChange={(e) => {
-                setKayitAd(e.target.value);
-              }}
-            />
-            <AlanHatasi id="fk-ad-hata" mesaj={kayitHatalari.ad} />
-          </div>
-
-          <div className="form-alani">
-            <label htmlFor="fk-sehir">Şehir</label>
-            <input
-              id="fk-sehir"
-              type="text"
-              value={kayitSehir}
-              {...alanOzellikleri('fk-sehir', kayitHatalari.sehir)}
-              onChange={(e) => {
-                setKayitSehir(e.target.value);
-              }}
-            />
-            <AlanHatasi id="fk-sehir-hata" mesaj={kayitHatalari.sehir} />
-          </div>
-
-          <div className="form-alani">
-            <label htmlFor="fk-web">Web Sitesi</label>
-            <input
-              id="fk-web"
-              type="url"
-              placeholder="https://ornek.com"
-              value={kayitWeb}
-              {...alanOzellikleri('fk-web', kayitHatalari.web_sitesi)}
-              onChange={(e) => {
-                setKayitWeb(e.target.value);
-              }}
-            />
-            <AlanHatasi id="fk-web-hata" mesaj={kayitHatalari.web_sitesi} />
-          </div>
-
-          <div className="form-alani form-tam-genislik">
-            <label htmlFor="fk-aciklama">Açıklama</label>
-            <textarea
-              id="fk-aciklama"
-              rows={2}
-              value={kayitAciklama}
-              {...alanOzellikleri('fk-aciklama', kayitHatalari.aciklama)}
-              onChange={(e) => {
-                setKayitAciklama(e.target.value);
-              }}
-            />
-            <AlanHatasi id="fk-aciklama-hata" mesaj={kayitHatalari.aciklama} />
-          </div>
-
-          <div className="form-tam-genislik">
-            <button type="submit" className="buton buton-birincil" disabled={kaydediliyor}>
-              {kaydediliyor ? 'Kaydediliyor...' : 'Firma Kaydı Oluştur'}
-            </button>
-          </div>
-        </form>
-      </section>
+      {yetenekler.firmaKaydiFormuGorebilir && (
+        <section className="kart">
+          <h3>Yeni Firma Kaydı</h3>
+          <p className="alt-metin">
+            Kullanıcı hesabı ve firma profili tek işlemde oluşturulur; sektör bilgisi kayıt sonrası
+            profil güncellemeden atanır.
+          </p>
+          <FirmaKayitFormu onKaydedildi={firmaKaydedildi} />
+        </section>
+      )}
     </div>
   );
 }

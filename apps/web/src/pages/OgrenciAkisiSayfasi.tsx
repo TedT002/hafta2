@@ -20,7 +20,9 @@ import { AktiflikRozeti, StajDurumRozeti } from '../components/DurumRozeti';
 import { HataKutusu } from '../components/HataKutusu';
 import { pozitifTamSayiMi } from '../utils/dogrulama';
 import { alanOzellikleri } from '../utils/erisilebilirlik';
+import { useAktifOturum } from '../oturum/OturumBaglami';
 import { hatayiNormalizeEt, type ApiIstemciHatasi } from '../utils/hataMesajlari';
+import { sabitKimlikler } from '../utils/rolYetenekleri';
 
 /** Önceki isteği iptal eder, yenisini kaydeder ve sinyalini döndürür. */
 function yeniIstek(ref: { current: AbortController | null }): AbortSignal {
@@ -31,6 +33,8 @@ function yeniIstek(ref: { current: AbortController | null }): AbortSignal {
 }
 
 export function OgrenciAkisiSayfasi(): ReactElement {
+  // Öğrenci rolünde kimlik oturumdan gelir: Öğrenci ID alanı gizlenir, sorgu o kimliğe sabitlenir.
+  const { ogrenciId: sabitOgrenciId } = sabitKimlikler(useAktifOturum());
   const [saglik, setSaglik] = useState<SaglikYaniti | null>(null);
   const [saglikHatasi, setSaglikHatasi] = useState<ApiIstemciHatasi | null>(null);
 
@@ -174,7 +178,7 @@ export function OgrenciAkisiSayfasi(): ReactElement {
     olay.preventDefault();
     setStajHatasi(null);
 
-    const ogrenciId = pozitifTamSayiMi(ogrenciIdMetni);
+    const ogrenciId = sabitOgrenciId ?? pozitifTamSayiMi(ogrenciIdMetni);
     if (ogrenciId === null) {
       setOgrenciIdAlanHatasi('Öğrenci ID pozitif bir tam sayı olmalıdır (ör. demo hesap için 1).');
       document.getElementById('akis-ogrenci-id')?.focus();
@@ -435,8 +439,14 @@ export function OgrenciAkisiSayfasi(): ReactElement {
           <div>
             <h3>Adım 3 — Öğrenci Staj Durumunu Takip Et</h3>
             <p className="alt-metin">
-              Öğrenci ID girerek (ör. demo öğrenci <code>ogrenci001</code> için <code>1</code>) staj
-              kayıtlarınızı ve güncel durumlarını kontrol edin.
+              {sabitOgrenciId === undefined ? (
+                <>
+                  Öğrenci ID girerek (ör. demo öğrenci <code>ogrenci001</code> için <code>1</code>)
+                  staj kayıtlarını ve güncel durumlarını kontrol edin.
+                </>
+              ) : (
+                'Staj kayıtlarınızı ve güncel durumlarını kontrol edin.'
+              )}
             </p>
           </div>
         </div>
@@ -448,23 +458,24 @@ export function OgrenciAkisiSayfasi(): ReactElement {
             void stajlariSorgula(e);
           }}
         >
-          <div className="form-alani">
-            <label htmlFor="akis-ogrenci-id">Öğrenci ID</label>
-            <input
-              id="akis-ogrenci-id"
-              type="text"
-              inputMode="numeric"
-              required
-              value={ogrenciIdMetni}
-              {...alanOzellikleri('akis-ogrenci-id', ogrenciIdAlanHatasi)}
-              onChange={(e) => {
-                setOgrenciIdMetni(e.target.value);
-                setOgrenciIdAlanHatasi(undefined);
-              }}
-            />
-            <AlanHatasi id="akis-ogrenci-id-hata" mesaj={ogrenciIdAlanHatasi} />
-          </div>
-
+          {sabitOgrenciId === undefined && (
+            <div className="form-alani">
+              <label htmlFor="akis-ogrenci-id">Öğrenci ID</label>
+              <input
+                id="akis-ogrenci-id"
+                type="text"
+                inputMode="numeric"
+                required
+                value={ogrenciIdMetni}
+                {...alanOzellikleri('akis-ogrenci-id', ogrenciIdAlanHatasi)}
+                onChange={(e) => {
+                  setOgrenciIdMetni(e.target.value);
+                  setOgrenciIdAlanHatasi(undefined);
+                }}
+              />
+              <AlanHatasi id="akis-ogrenci-id-hata" mesaj={ogrenciIdAlanHatasi} />
+            </div>
+          )}
           <div className="form-buton-alani">
             <button type="submit" className="buton buton-birincil" disabled={stajYukleniyor}>
               {stajYukleniyor ? 'Sorgulanıyor...' : 'Stajlarımı Getir'}
@@ -480,7 +491,11 @@ export function OgrenciAkisiSayfasi(): ReactElement {
         />
 
         {stajSorgulandiMi && stajlar.length === 0 ? (
-          <p className="bos-durum">Bu öğrenci ID için kayıtlı staj bulunamadı.</p>
+          <p className="bos-durum">
+            {sabitOgrenciId === undefined
+              ? 'Bu öğrenci ID için kayıtlı staj bulunamadı.'
+              : 'Kayıtlı stajınız bulunmuyor.'}
+          </p>
         ) : stajlar.length > 0 ? (
           <div className="tablo-sarici">
             <table className="tablo">

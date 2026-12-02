@@ -23,6 +23,8 @@ import { SonucBasligi } from '../components/SonucBasligi';
 import { UygulananFiltreler, type FiltreCipi } from '../components/UygulananFiltreler';
 import { calismaSekliEtiketi, pozisyonTuruEtiketi, SEVIYE_SECENEKLERI } from '../utils/bicim';
 import { alaniCikar, pozisyonYetkinligiSec } from '../utils/filtreKurallari';
+import { useAktifOturum } from '../oturum/OturumBaglami';
+import { sabitKimlikler } from '../utils/rolYetenekleri';
 import { hatayiNormalizeEt, type ApiIstemciHatasi } from '../utils/hataMesajlari';
 import { asiriOffsetDuzelt } from '../utils/sayfalama';
 import {
@@ -92,10 +94,21 @@ const SECENEK_YUKLEYICILERI: Record<
 };
 
 export function PozisyonAramaSayfasi(): ReactElement {
-  // Uygulanmış durumun kaynağı URL'dir; açılışta bir kez okunur, sonrasında URL'ye yazılır.
-  const [uygulanan, setUygulanan] = useState<Uygulanan>(() =>
-    pozisyonDurumunuOku(window.location.search),
+  // Firma rolünde pozisyonlar yalnızca kendi firmasınındır: firma filtresi oturumdan sabitlenir,
+  // URL'deki firma_id yok sayılır, seçici ve çip çizilmez, firma listesi (seçenek) çekilmez.
+  const { firmaId: sabitFirmaId } = sabitKimlikler(useAktifOturum());
+  const kendiPozisyonlarim = sabitFirmaId !== undefined;
+  const secenekAnahtarlari = useMemo(
+    () => TUM_SECENEKLER.filter((a) => !(kendiPozisyonlarim && a === 'firmalar')),
+    [kendiPozisyonlarim],
   );
+  // Uygulanmış durumun kaynağı URL'dir; açılışta bir kez okunur, sonrasında URL'ye yazılır.
+  const [uygulanan, setUygulanan] = useState<Uygulanan>(() => {
+    const okunan = pozisyonDurumunuOku(window.location.search);
+    return kendiPozisyonlarim
+      ? { ...okunan, filtre: alaniCikar(okunan.filtre, 'firma_id') }
+      : okunan;
+  });
   const [pozisyonlar, setPozisyonlar] = useState<PozisyonOzetDTO[]>([]);
   const [sayfalama, setSayfalama] = useState<SayfaBilgisi>({
     limit: SAYFA_BOYUTU,
@@ -117,9 +130,9 @@ export function PozisyonAramaSayfasi(): ReactElement {
   const [secenekIstegi, setSecenekIstegi] = useState<{
     surum: number;
     anahtarlar: SecenekAnahtari[];
-  }>({ surum: 0, anahtarlar: TUM_SECENEKLER });
+  }>({ surum: 0, anahtarlar: secenekAnahtarlari });
   const [yukleniyorSecenekler, setYukleniyorSecenekler] =
-    useState<SecenekAnahtari[]>(TUM_SECENEKLER);
+    useState<SecenekAnahtari[]>(secenekAnahtarlari);
   const [secenekHatalari, setSecenekHatalari] = useState<
     Partial<Record<SecenekAnahtari, ApiIstemciHatasi>>
   >({});
@@ -182,7 +195,12 @@ export function PozisyonAramaSayfasi(): ReactElement {
       setHata(null);
       try {
         const sonuc = await pozisyonlariAra(
-          { ...uygulanan.filtre, limit: SAYFA_BOYUTU, offset: uygulanan.offset },
+          {
+            ...uygulanan.filtre,
+            firma_id: sabitFirmaId ?? uygulanan.filtre.firma_id,
+            limit: SAYFA_BOYUTU,
+            offset: uygulanan.offset,
+          },
           denetleyici.signal,
         );
         if (denetleyici.signal.aborted) return;
@@ -213,7 +231,7 @@ export function PozisyonAramaSayfasi(): ReactElement {
     return () => {
       denetleyici.abort();
     };
-  }, [uygulanan, deneme, uygula]);
+  }, [uygulanan, deneme, uygula, sabitFirmaId]);
 
   const temizle = useCallback((): void => {
     uygula({}, 0);
@@ -250,7 +268,7 @@ export function PozisyonAramaSayfasi(): ReactElement {
       const ad = secenekler.sektorler.find((s) => s.sektor_id === f.sektor_id)?.ad;
       sonuc.push({ anahtar: 'sektor_id', etiket: `Sektör: ${ad ?? `#${String(f.sektor_id)}`}` });
     }
-    if (f.firma_id !== undefined) {
+    if (f.firma_id !== undefined && !kendiPozisyonlarim) {
       const ad = secenekler.firmalar.find((x) => x.firma_id === f.firma_id)?.ad;
       sonuc.push({ anahtar: 'firma_id', etiket: `Firma: ${ad ?? `#${String(f.firma_id)}`}` });
     }
@@ -273,7 +291,7 @@ export function PozisyonAramaSayfasi(): ReactElement {
     }
     if (f.sehir !== undefined) sonuc.push({ anahtar: 'sehir', etiket: `Şehir: ${f.sehir}` });
     return sonuc;
-  }, [uygulanan.filtre, secenekler]);
+  }, [uygulanan.filtre, secenekler, kendiPozisyonlarim]);
 
   function cipKaldir(anahtar: keyof PozisyonFiltresi): void {
     let yeni: PozisyonFiltresi;
@@ -310,7 +328,7 @@ export function PozisyonAramaSayfasi(): ReactElement {
     sehirler: yukleniyorSecenekler.includes('sehirler') || secenekHatalari.sehirler !== undefined,
     firmalar: yukleniyorSecenekler.includes('firmalar') || secenekHatalari.firmalar !== undefined,
   };
-  const basarisizSecenekler = TUM_SECENEKLER.flatMap((anahtar) => {
+  const basarisizSecenekler = secenekAnahtarlari.flatMap((anahtar) => {
     const secenekHatasi = secenekHatalari[anahtar];
     return secenekHatasi === undefined
       ? []
@@ -320,10 +338,11 @@ export function PozisyonAramaSayfasi(): ReactElement {
   return (
     <div className="sayfa-icerik">
       <div>
-        <h2 className="sayfa-baslik">Pozisyonlar</h2>
+        <h2 className="sayfa-baslik">{kendiPozisyonlarim ? 'Pozisyonlarım' : 'Pozisyonlar'}</h2>
         <p className="alt-metin">
-          Aktif staj ve giriş seviyesi pozisyonlarını sektöre, yetkinliğe ve konuma göre
-          filtreleyin.
+          {kendiPozisyonlarim
+            ? 'Firmanızın pozisyonlarını sektöre, yetkinliğe ve konuma göre filtreleyin.'
+            : 'Aktif staj ve giriş seviyesi pozisyonlarını sektöre, yetkinliğe ve konuma göre filtreleyin.'}
         </p>
       </div>
 
@@ -337,6 +356,7 @@ export function PozisyonAramaSayfasi(): ReactElement {
               devreDisi={devreDisi}
               yukleniyor={yukleniyor}
               alanHatalari={alanHatalari}
+              firmaGizli={kendiPozisyonlarim}
               onUygula={(f) => {
                 uygula(f, 0);
                 // Mobilde sonuçlar görünsün diye panel kapanır.

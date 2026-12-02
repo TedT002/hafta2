@@ -25,6 +25,8 @@ export interface PozisyonFiltreFormuProps {
   yukleniyor: boolean;
   alanHatalari: AlanHatalari;
   onUygula: (filtre: PozisyonFiltresi) => void;
+  /** Firma rolü: firma filtresi oturumdaki firmaya sabittir; seçici çizilmez. */
+  firmaGizli?: boolean;
 }
 
 /**
@@ -46,6 +48,7 @@ export function PozisyonFiltreFormu({
   yukleniyor,
   alanHatalari,
   onUygula,
+  firmaGizli = false,
 }: PozisyonFiltreFormuProps): ReactElement {
   // Taslak: "Ara"ya basılana kadar yalnızca bu bileşende yaşar.
   const [taslak, setTaslak] = useState<PozisyonFiltresi>(deger);
@@ -132,30 +135,31 @@ export function PozisyonFiltreFormu({
         </select>,
       )}
 
-      {alan(
-        'firma_id',
-        'Firma',
-        <select
-          id={id('firma_id')}
-          disabled={devreDisi.firmalar}
-          value={taslak.firma_id === undefined ? '' : String(taslak.firma_id)}
-          aria-describedby={aciklayan('firma_id')}
-          onChange={(e) => {
-            guncelle({ firma_id: sayiya(e.target.value) });
-          }}
-        >
-          <option value="">Tümü</option>
-          {eksikSecenek(
-            taslak.firma_id,
-            secenekler.firmalar.some((f) => f.firma_id === taslak.firma_id),
-          )}
-          {secenekler.firmalar.map((f) => (
-            <option key={f.firma_id} value={f.firma_id}>
-              {f.ad}
-            </option>
-          ))}
-        </select>,
-      )}
+      {!firmaGizli &&
+        alan(
+          'firma_id',
+          'Firma',
+          <select
+            id={id('firma_id')}
+            disabled={devreDisi.firmalar}
+            value={taslak.firma_id === undefined ? '' : String(taslak.firma_id)}
+            aria-describedby={aciklayan('firma_id')}
+            onChange={(e) => {
+              guncelle({ firma_id: sayiya(e.target.value) });
+            }}
+          >
+            <option value="">Tümü</option>
+            {eksikSecenek(
+              taslak.firma_id,
+              secenekler.firmalar.some((f) => f.firma_id === taslak.firma_id),
+            )}
+            {secenekler.firmalar.map((f) => (
+              <option key={f.firma_id} value={f.firma_id}>
+                {f.ad}
+              </option>
+            ))}
+          </select>,
+        )}
 
       {alan(
         'yetkinlik_id',

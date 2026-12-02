@@ -1048,6 +1048,20 @@ button:focus-visible {
   max-width: 400px;
 }
 
+.giris-karti-genis {
+  max-width: 640px;
+}
+
+.giris-alt-baglantilar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--kenarlik);
+}
+
 .giris-baslik {
   margin: 0 0 4px;
   font-size: 1.25rem;
