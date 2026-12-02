@@ -18,6 +18,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "typecheck": "npm run typecheck -w apps/api -w apps/web -w tests/e2e",
     "test": "npm test -w apps/api",
     "test:web": "npm test -w apps/web",
     "test:butunluk": "npm run test:butunluk -w apps/api",
