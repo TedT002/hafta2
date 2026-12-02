@@ -21,8 +21,8 @@ function kimlikAlani() {
 }
 
 // Sözleşme 3: başvuru oluşturma. durum/karar alanları gövdeden alınmaz (mass assignment kapalı).
+// ogrenci_id bilerek yok: başvuran öğrenci oturumdan gelir; gönderilirse strict şema 422 döner.
 export const basvuruOlusturSemasi = z.strictObject({
-  ogrenci_id: kimlikAlani(),
   pozisyon_id: kimlikAlani(),
 });
 

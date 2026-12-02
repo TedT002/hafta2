@@ -1,7 +1,6 @@
 // lock_timeout ve 55P03 → 409 eşlemesi (uçtan uca, gerçek PostgreSQL).
 import type { Express } from 'express';
 import pg from 'pg';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadTestConfig } from '../../src/config/env.js';
 import { createPool } from '../../src/db/pool.js';
@@ -9,7 +8,8 @@ import { MESAJ } from '../../src/errors/messages.js';
 import { createTestApp } from '../helpers/app.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { hataGovdesi } from '../helpers/http.js';
-import { firmaEkle } from '../setup/fixtures.js';
+import { koordinatorOturumu, oturumlu } from '../helpers/oturum.js';
+import { firmaEkle, koordinatorEkle } from '../setup/fixtures.js';
 
 let havuz: pg.Pool;
 // Kısa lock_timeout'lu ayrı havuz: testi hızlı tutar (varsayılan 5 sn beklenmez).
@@ -43,13 +43,17 @@ describe('lock_timeout', () => {
   // Açık zaman aşımı: kilit beklemesi yolunda vitest'in 5 sn'lik varsayılanı yanıltıcı mesaj üretmesin.
   it('başka oturumun tuttuğu satır kilidi aşılırsa PATCH 409 ESZAMANLI_ISLEM döner (500 değil)', async () => {
     const firma = await firmaEkle(havuz);
+    const koordinator = oturumlu(
+      app,
+      await koordinatorOturumu(havuz, await koordinatorEkle(havuz)),
+    );
     const kilitci = new pg.Client({ connectionString: loadTestConfig().testDatabaseUrl });
     await kilitci.connect();
     try {
       await kilitci.query('BEGIN');
       await kilitci.query('SELECT 1 FROM firma WHERE firma_id = $1 FOR UPDATE', [firma.firmaId]);
 
-      const yanit = await request(app)
+      const yanit = await koordinator
         .patch(`/api/v1/firmalar/${String(firma.firmaId)}`)
         .send({ sehir: 'İzmir' });
 
@@ -62,7 +66,7 @@ describe('lock_timeout', () => {
     }
 
     // Kilit bırakıldıktan sonra aynı istek başarılı olur: havuz bozulmadı.
-    const tekrar = await request(app)
+    const tekrar = await koordinator
       .patch(`/api/v1/firmalar/${String(firma.firmaId)}`)
       .send({ sehir: 'İzmir' });
     expect(tekrar.status).toBe(200);

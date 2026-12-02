@@ -54,11 +54,6 @@ export interface AppBagimliliklari {
   hizSinirlari?: HizSinirlari;
   /** Yalnızca hız sınırı penceresi için; oturum süreleri veri tabanı now() ile hesaplanır. */
   saat?: () => Date;
-  /**
-   * true: authorize() kimlik/rol kararını UYGULAR (401/403). false (varsayılan): yalnızca
-   * "reddedilirdi" olarak loglanır, istek geçer. Geçiş dönemi bayrağı; rotalar oturumlu hale gelince kalkar.
-   */
-  yetkiZorlamasi?: boolean;
 }
 
 // Yalnızca yöntemler sözleşme 6.5'teki listeyle sınırlıdır.
@@ -102,10 +97,8 @@ export function createApp({
   demoHesapKorumasi = false,
   hizSinirlari = VARSAYILAN_HIZ_SINIRLARI,
   saat = () => new Date(),
-  yetkiZorlamasi = false,
 }: AppBagimliliklari): express.Express {
   const app = express();
-  app.set('yetkiZorlamasi', yetkiZorlamasi);
 
   // trust proxy kapalıdır (sözleşme 6.5): istemci IP başlıkları güvenilmez.
   app.set('trust proxy', false);

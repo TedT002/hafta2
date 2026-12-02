@@ -389,7 +389,7 @@ Başarıda tek transaction: `sifre_hash` bcrypt ile güncellenir, `sifre_degisti
 | `POST /basvurular/:id/geri-cek` | `OGRENCI_KENDISI` | `basvuru.ogrenci_id` (kilit sonrası) | 404 "Başvuru bulunamadı" |
 | `POST /basvurular/:id/reddet` | `FIRMA_SAHIBI` | başvuru → pozisyon → `firma_id` (kilit sonrası) | 404 "Başvuru bulunamadı" |
 | `GET /stajlar`, `GET /stajlar/:id` | `KAPSAMLI_OKUMA` | 6.5 | Liste: boş; tekil: 404 |
-| `POST /stajlar` | `FIRMA_SAHIBI` | başvuru → pozisyon → `firma_id` (kilit sonrası) | 404 "Başvuru bulunamadı" |
+| `POST /stajlar` | `FIRMA_SAHIBI` | başvuru → pozisyon → `firma_id` (kilit sonrası) | 422 `basvuru_id` "Seçilen başvuru bulunamadı" (var olmayan başvuruyla birebir aynı; kimlik gövdededir) |
 | `PATCH /stajlar/:id` | `FIRMA_SAHIBI` | staj → başvuru → pozisyon → `firma_id` (kilit sonrası) | 404 "Staj bulunamadı" |
 | `GET /ogrenciler/:ogrenciId/yetkinlikler`, `GET …/yetkinlikler/:id` | `OGRENCI_KENDISI_VEYA_KOORDINATORU` | Öğrenci: `:ogrenciId`; koordinatör: `ogrenci.koordinator_id` | 404 "Öğrenci bulunamadı" |
 | `POST …/yetkinlikler`, `DELETE …/yetkinlikler/:id`, `POST …/yetkinlikler/onaya-gonder` | `OGRENCI_KENDISI` | `:ogrenciId = aktor.ogrenci_id` | 404 "Öğrenci bulunamadı" |
@@ -402,7 +402,7 @@ Başarıda tek transaction: `sifre_hash` bcrypt ile güncellenir, `sifre_degisti
 Notlar:
 
 - `FIRMA_SAHIBI_VEYA_KOORDINATOR` altında firma kendi kaydını pasifleştirebilir; pasif firma giriş yapamadığı için `aktiflestir` pratikte yalnızca koordinatör tarafından kullanılır.
-- Kimliksiz istek her korumalı uçta (biçim, varlık veya yöntem fark etmeksizin) önce 401 alır.
+- Kimliksiz istek tanımlı her yöntemde (biçim ve varlık fark etmeksizin) önce 401 alır. Tanımsız yöntem (405, yalnızca `Allow` bilgisi) ve tanımsız yol (404) kimliksiz de yanıtlanır.
 
 ### 6.7 Gövdeden gelen aktör alanları
 

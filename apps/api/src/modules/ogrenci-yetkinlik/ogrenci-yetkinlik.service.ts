@@ -16,7 +16,6 @@ import {
   kararGeriAl,
   kayitOnayla,
   kayitReddet,
-  koordinatorVarMi,
   listBekleyenler,
   listKayitlar,
   listSeviyeler,
@@ -25,7 +24,7 @@ import {
   reddiGeriAlmaCakismasiVarMi,
   lockOgrenci,
   lockOgrencininKaydi,
-  ogrenciVarMi,
+  ogrenciKapsamdaMi,
   onayaGonder,
   topluOnayla,
   type FirmaDurum,
@@ -33,6 +32,8 @@ import {
   type KoordinatorDurum,
   type SeviyeRow,
 } from './ogrenci-yetkinlik.repository.js';
+import type { Aktor } from '../oturum/aktor.js';
+import { koordinatorKimligi, ogrenciKimligi } from '../yetki/kapsam.js';
 import type {
   BekleyenListeSorgusu,
   KayitEkleGovde,
@@ -133,26 +134,42 @@ function bekleyenDtoOlustur(s: KayitRow): BekleyenOnayDTO {
 
 export interface OgrenciYetkinlikServisi {
   seviyeleriListele(): Promise<SeviyeRow[]>;
-  listele(ogrenciId: number, sorgu: KayitListeSorgusu): Promise<SayfaliYanit<OgrenciYetkinlikDTO>>;
-  getir(ogrenciId: number, id: number): Promise<OgrenciYetkinlikDTO>;
-  ekle(ogrenciId: number, girdi: KayitEkleGovde): Promise<OgrenciYetkinlikDTO>;
-  sil(ogrenciId: number, id: number): Promise<void>;
-  onayaGonder(ogrenciId: number): Promise<GonderimSonucu>;
+  listele(
+    aktor: Aktor,
+    ogrenciId: number,
+    sorgu: KayitListeSorgusu,
+  ): Promise<SayfaliYanit<OgrenciYetkinlikDTO>>;
+  getir(aktor: Aktor, ogrenciId: number, id: number): Promise<OgrenciYetkinlikDTO>;
+  ekle(aktor: Aktor, ogrenciId: number, girdi: KayitEkleGovde): Promise<OgrenciYetkinlikDTO>;
+  sil(aktor: Aktor, ogrenciId: number, id: number): Promise<void>;
+  onayaGonder(aktor: Aktor, ogrenciId: number): Promise<GonderimSonucu>;
   bekleyenleriListele(
+    aktor: Aktor,
     koordinatorId: number,
     sorgu: BekleyenListeSorgusu,
   ): Promise<SayfaliYanit<BekleyenOnayDTO>>;
-  onayla(id: number): Promise<OgrenciYetkinlikDTO>;
-  reddet(id: number, aciklama: string): Promise<OgrenciYetkinlikDTO>;
-  geriAl(id: number): Promise<OgrenciYetkinlikDTO>;
-  tumunuOnayla(ogrenciId: number): Promise<TopluOnaySonucu>;
+  onayla(aktor: Aktor, id: number): Promise<OgrenciYetkinlikDTO>;
+  reddet(aktor: Aktor, id: number, aciklama: string): Promise<OgrenciYetkinlikDTO>;
+  geriAl(aktor: Aktor, id: number): Promise<OgrenciYetkinlikDTO>;
+  tumunuOnayla(aktor: Aktor, ogrenciId: number): Promise<TopluOnaySonucu>;
 }
 
 export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServisi {
-  async function ogrenciZorunlu(ogrenciId: number): Promise<void> {
-    if (!(await ogrenciVarMi(pool, ogrenciId))) {
+  // Okuma kapsamı: öğrenci kendini, koordinatör bağlı öğrencisini görür (6.6). Kapsam dışı = yok = 404.
+  async function ogrenciOkumaKapsaminda(aktor: Aktor, ogrenciId: number): Promise<void> {
+    const kapsam = {
+      ogrenci_id: aktor.rol === 'ogrenci' ? aktor.ogrenci_id : null,
+      koordinator_id: aktor.rol === 'koordinator' ? aktor.koordinator_id : null,
+    };
+    if (!(await ogrenciKapsamdaMi(pool, ogrenciId, kapsam))) {
       throw kayitBulunamadi(MESAJ.ogrenci.bulunamadi);
     }
+  }
+
+  // Öğrenci yazma uçları: yol kimliği oturumdaki öğrenciyle aynı olmalıdır. Kimliğin kendisi sahiplik
+  // anahtarı olduğundan DB'ye gitmeden karar verilir; başkasının kimliği = olmayan öğrenci ile aynı 404.
+  function kendisiMi(aktor: Aktor, ogrenciId: number): void {
+    if (ogrenciKimligi(aktor) !== ogrenciId) throw kayitBulunamadi(MESAJ.ogrenci.bulunamadi);
   }
 
   async function kayitDtoZorunlu(id: number): Promise<OgrenciYetkinlikDTO> {
@@ -165,15 +182,18 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
   // Karar uçlarının ortak iskeleti: kilitle → durum kontrolü → yaz. Kilit, kontrol ile yazma
   // arasında başka bir kararın (veya silmenin) araya girmesini engeller.
   async function kararVer(
+    aktor: Aktor,
     id: number,
     gecerliMi: (durum: KoordinatorDurum) => boolean,
     hataMesaji: (durum: string) => string,
     yaz: (client: PoolClient) => Promise<void>,
     onKontrol?: (client: PoolClient, eskiDurum: KoordinatorDurum) => Promise<void>,
   ): Promise<OgrenciYetkinlikDTO> {
+    const koordinatorId = koordinatorKimligi(aktor);
     await islemde('guncelleme', () =>
       withTransaction(pool, async (client) => {
-        const kayit = await lockKayit(client, id);
+        // Sahiplik kilitle aynı ifadede (kayıt → öğrenci → koordinatör); kapsam dışı = 404.
+        const kayit = await lockKayit(client, id, koordinatorId);
         if (kayit === null) throw kayitBulunamadi(MESAJ.ogrenciYetkinlik.bulunamadi);
         if (!gecerliMi(kayit.koordinator_durum)) {
           throw durumCakismasi(hataMesaji(kayit.koordinator_durum));
@@ -190,8 +210,8 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       return listSeviyeler(pool);
     },
 
-    async listele(ogrenciId, sorgu) {
-      await ogrenciZorunlu(ogrenciId);
+    async listele(aktor, ogrenciId, sorgu) {
+      await ogrenciOkumaKapsaminda(aktor, ogrenciId);
       const { rows, toplam } = await listKayitlar(pool, {
         ogrenci_id: ogrenciId,
         limit: sorgu.limit,
@@ -201,8 +221,8 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       return sayfaliYanitOlustur(rows.map(kayitDtoOlustur), sorgu.limit, sorgu.offset, toplam);
     },
 
-    async getir(ogrenciId, id) {
-      await ogrenciZorunlu(ogrenciId);
+    async getir(aktor, ogrenciId, id) {
+      await ogrenciOkumaKapsaminda(aktor, ogrenciId);
       const satir = await findKayit(pool, id);
       // Başka öğrencinin kaydı da 404: varlığı sızdırılmaz (sözleşme 2.1).
       if (satir?.ogrenci_id !== ogrenciId) {
@@ -211,10 +231,13 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       return kayitDtoOlustur(satir);
     },
 
-    async ekle(ogrenciId, girdi) {
+    async ekle(aktor, ogrenciId, girdi) {
+      kendisiMi(aktor, ogrenciId);
       const id = await islemde('ekleme', () =>
         withTransaction(pool, async (client) => {
-          if (!(await lockOgrenci(client, ogrenciId))) {
+          if (
+            !(await lockOgrenci(client, ogrenciId, { ogrenci_id: ogrenciId, koordinator_id: null }))
+          ) {
             throw kayitBulunamadi(MESAJ.ogrenci.bulunamadi);
           }
           return insertKayit(client, {
@@ -228,8 +251,8 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       return kayitDtoZorunlu(id);
     },
 
-    async sil(ogrenciId, id) {
-      await ogrenciZorunlu(ogrenciId);
+    async sil(aktor, ogrenciId, id) {
+      kendisiMi(aktor, ogrenciId);
       await islemde('silme', () =>
         withTransaction(pool, async (client) => {
           const kayit = await lockOgrencininKaydi(client, id, ogrenciId);
@@ -241,8 +264,8 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       );
     },
 
-    async onayaGonder(ogrenciId) {
-      await ogrenciZorunlu(ogrenciId);
+    async onayaGonder(aktor, ogrenciId) {
+      kendisiMi(aktor, ogrenciId);
       const sayi = await islemde('guncelleme', () => onayaGonder(pool, ogrenciId));
       if (sayi === 0) {
         return {
@@ -256,8 +279,9 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       return { gonderilen_sayisi: sayi };
     },
 
-    async bekleyenleriListele(koordinatorId, sorgu) {
-      if (!(await koordinatorVarMi(pool, koordinatorId))) {
+    async bekleyenleriListele(aktor, koordinatorId, sorgu) {
+      // Yol kimliği oturumdaki koordinatörle aynı olmalıdır; başkasının kuyruğu = olmayan koordinatör (404).
+      if (koordinatorKimligi(aktor) !== koordinatorId) {
         throw kayitBulunamadi(MESAJ.koordinator.bulunamadi);
       }
       const { rows, toplam } = await listBekleyenler(pool, {
@@ -269,8 +293,9 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       return sayfaliYanitOlustur(rows.map(bekleyenDtoOlustur), sorgu.limit, sorgu.offset, toplam);
     },
 
-    onayla(id) {
+    onayla(aktor, id) {
       return kararVer(
+        aktor,
         id,
         (durum) => durum === 'bekliyor',
         onaylanamazMesaji,
@@ -278,8 +303,9 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       );
     },
 
-    reddet(id, aciklama) {
+    reddet(aktor, id, aciklama) {
       return kararVer(
+        aktor,
         id,
         (durum) => durum === 'bekliyor',
         reddedilemezMesaji,
@@ -287,8 +313,9 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       );
     },
 
-    geriAl(id) {
+    geriAl(aktor, id) {
       return kararVer(
+        aktor,
         id,
         (durum) => durum === 'onaylandi' || durum === 'reddedildi',
         geriAlinamazMesaji,
@@ -304,11 +331,20 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
       );
     },
 
-    async tumunuOnayla(ogrenciId) {
-      await ogrenciZorunlu(ogrenciId);
+    async tumunuOnayla(aktor, ogrenciId) {
+      const koordinatorId = koordinatorKimligi(aktor);
       // Tek transaction (NFR-05): kilitle → toplu güncelle. Aradaki herhangi bir hata geri alınır.
       const sayi = await islemde('guncelleme', () =>
         withTransaction(pool, async (client) => {
+          // Öğrenci kilidi + bağlı-öğrenci kapsamı tek ifade: başka koordinatörün öğrencisi 404.
+          if (
+            !(await lockOgrenci(client, ogrenciId, {
+              ogrenci_id: null,
+              koordinator_id: koordinatorId,
+            }))
+          ) {
+            throw kayitBulunamadi(MESAJ.ogrenci.bulunamadi);
+          }
           const idler = await lockBekleyenler(client, ogrenciId);
           if (idler.length === 0) return 0;
           return topluOnayla(client, idler);

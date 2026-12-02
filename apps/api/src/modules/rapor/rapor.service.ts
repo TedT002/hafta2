@@ -2,6 +2,8 @@ import type { Pool } from 'pg';
 import { withTransaction } from '../../db/query.js';
 import { dogrulamaHatasi, kayitBulunamadi } from '../../errors/app-error.js';
 import { MESAJ } from '../../errors/messages.js';
+import type { Aktor } from '../oturum/aktor.js';
+import { okumaKapsami } from '../yetki/kapsam.js';
 import { findOgrenciOzetById } from '../ogrenci/ogrenci.repository.js';
 import {
   enCokTalepEdilenYetkinlikler,
@@ -145,7 +147,7 @@ function sektorOzet(sektor: SektorRow): SektorOzetDTO {
 
 export interface RaporServisi {
   sektorBeklentisi(sektorId: number): Promise<SektorBeklentiDTO>;
-  karsilastirma(ogrenciId: number, sektorId: number): Promise<SektorKarsilastirmaDTO>;
+  karsilastirma(aktor: Aktor, ogrenciId: number, sektorId: number): Promise<SektorKarsilastirmaDTO>;
   talepRaporu(sorgu: TalepRaporuSorgusu): Promise<TalepRaporuDTO>;
 }
 
@@ -178,11 +180,16 @@ export function createRaporService(pool: Pool): RaporServisi {
       });
     },
 
-    async karsilastirma(ogrenciId, sektorId) {
+    async karsilastirma(aktor, ogrenciId, sektorId) {
+      const kapsam = okumaKapsami(aktor);
       return withTransaction(pool, async (client) => {
         await tutarliOkumaBaslat(client);
-        // Önce öğrenci: iki kimlik de geçersizse öğrenci mesajı döner (sözleşme 5.2).
-        const ogrenci = await findOgrenciOzetById(client, ogrenciId);
+        // Önce öğrenci: iki kimlik de geçersizse öğrenci mesajı döner (sözleşme 5.2). Kapsam (öğrenci kendisi /
+        // koordinatör bağlı öğrencisi) aynı sorgudadır: kapsam dışı = olmayan öğrenci = 404.
+        const ogrenci = await findOgrenciOzetById(client, ogrenciId, {
+          ogrenci_id: kapsam.ogrenci_id,
+          koordinator_id: kapsam.koordinator_id,
+        });
         if (ogrenci === null) throw kayitBulunamadi(MESAJ.ogrenci.bulunamadi);
 
         // Aralık dışı kimlik SMALLINT sütununa gönderilirse PostgreSQL taşma hatası verir; sektör yok sayılır.

@@ -13,16 +13,11 @@ export const IZINLI_ORIGIN = 'http://localhost:5173';
 // Hız sınırı testlerin dışında pratikte devre dışıdır: bir test dosyası aynı IP'den yüzlerce kayıt/giriş yapar.
 const YUKSEK_KOVA = { adet: 1_000_000, pencereMs: 60 * 60 * 1000 };
 
-// seçenek: oturum, CSRF, hız sınırı ve yetki zorlaması testleri varsayılanları ezer.
+// seçenek: oturum, CSRF, hız sınırı ve yetki testleri varsayılanları ezer.
 export type TestAppSecenekleri = Partial<
   Pick<
     AppBagimliliklari,
-    | 'hizSinirlari'
-    | 'demoHesapKorumasi'
-    | 'guvenliCerez'
-    | 'saat'
-    | 'yetkiZorlamasi'
-    | 'corsOrigins'
+    'hizSinirlari' | 'demoHesapKorumasi' | 'guvenliCerez' | 'saat' | 'corsOrigins'
   >
 >;
 

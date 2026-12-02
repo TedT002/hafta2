@@ -7,6 +7,7 @@ import {
   validateIdParam,
   validateQuery,
 } from '../../middleware/validate.js';
+import { aktorZorunlu } from '../oturum/aktor.js';
 import { MESAJ } from '../../errors/messages.js';
 import type { PozisyonServisi } from './pozisyon.service.js';
 import {
@@ -23,8 +24,8 @@ import {
 } from './pozisyon.schemas.js';
 
 // /api/v1/pozisyonlar altına bağlanır. Okuma uçları P2-11, yazma uçları EKS-03/04
-// (docs/api/pozisyon-yonetimi-api.md). Yetkilendirme (#22'de ele alınacak): şimdilik yalnızca
-// kural adı loglanır. Yazma uçlarında sahiplik/rol denetimi #22'de (AC-15.5).
+// (docs/api/pozisyon-yonetimi-api.md). Rol authorize() ile, firma sahipliği servis içinde ve kilit
+// sonrası denetlenir (docs/api/kimlik-ve-yetki-api.md 6.6).
 export function createPozisyonRouter(servis: PozisyonServisi): Router {
   const router = Router();
 
@@ -42,7 +43,7 @@ export function createPozisyonRouter(servis: PozisyonServisi): Router {
     authorize('FIRMA_SAHIBI'),
     validateBody(pozisyonOlusturSemasi),
     async (istek: Request<unknown, unknown, PozisyonOlusturGovde>, yanit: Response) => {
-      const pozisyon = await servis.olustur(istek.body);
+      const pozisyon = await servis.olustur(aktorZorunlu(yanit), istek.body);
       yanit
         .status(201)
         .location(`${istek.baseUrl}/${String(pozisyon.pozisyon_id)}`)
@@ -74,7 +75,9 @@ export function createPozisyonRouter(servis: PozisyonServisi): Router {
     validateIdParam('id', 'INTEGER', MESAJ.pozisyon.bulunamadi),
     validateBody(pozisyonGuncellemeSemasi),
     async (istek: Request<{ id: string }, unknown, PozisyonGuncellemeGovde>, yanit: Response) => {
-      yanit.status(200).json(await servis.guncelle(Number(istek.params.id), istek.body));
+      yanit
+        .status(200)
+        .json(await servis.guncelle(aktorZorunlu(yanit), Number(istek.params.id), istek.body));
     },
   );
 
@@ -84,7 +87,9 @@ export function createPozisyonRouter(servis: PozisyonServisi): Router {
     authorize('FIRMA_SAHIBI'),
     validateIdParam('id', 'INTEGER', MESAJ.pozisyon.bulunamadi),
     async (istek: Request<{ id: string }>, yanit: Response) => {
-      yanit.status(200).json(await servis.pasiflestir(Number(istek.params.id)));
+      yanit
+        .status(200)
+        .json(await servis.pasiflestir(aktorZorunlu(yanit), Number(istek.params.id)));
     },
   );
 
@@ -96,7 +101,11 @@ export function createPozisyonRouter(servis: PozisyonServisi): Router {
     validateIdParam('id', 'INTEGER', MESAJ.pozisyon.bulunamadi),
     validateBody(beklentiEkleSemasi),
     async (istek: Request<{ id: string }, unknown, BeklentiEkleGovde>, yanit: Response) => {
-      const beklenti = await servis.beklentiEkle(Number(istek.params.id), istek.body);
+      const beklenti = await servis.beklentiEkle(
+        aktorZorunlu(yanit),
+        Number(istek.params.id),
+        istek.body,
+      );
       yanit
         .status(201)
         .location(
@@ -119,6 +128,7 @@ export function createPozisyonRouter(servis: PozisyonServisi): Router {
       yanit: Response,
     ) => {
       const beklenti = await servis.beklentiGuncelle(
+        aktorZorunlu(yanit),
         Number(istek.params.id),
         Number(istek.params.yetkinlikId),
         istek.body,
@@ -133,7 +143,11 @@ export function createPozisyonRouter(servis: PozisyonServisi): Router {
     validateIdParam('id', 'INTEGER', MESAJ.pozisyon.bulunamadi),
     validateIdParam('yetkinlikId', 'SMALLINT', MESAJ.pozisyon.beklentiBulunamadi),
     async (istek: Request<{ id: string; yetkinlikId: string }>, yanit: Response) => {
-      await servis.beklentiSil(Number(istek.params.id), Number(istek.params.yetkinlikId));
+      await servis.beklentiSil(
+        aktorZorunlu(yanit),
+        Number(istek.params.id),
+        Number(istek.params.yetkinlikId),
+      );
       yanit.status(204).end();
     },
   );

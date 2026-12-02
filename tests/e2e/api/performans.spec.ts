@@ -12,10 +12,10 @@ const UCLAR = [
 
 for (const uc of UCLAR) {
   test(`TC-N07.50 [P] GET ${uc} seed verisiyle ${String(ESIK_MS)} ms altında yanıt verir`, async ({
-    request,
+    koordinator,
   }) => {
     const baslangic = performance.now();
-    const yanit = await request.get(uc);
+    const yanit = await koordinator.get(uc);
     // Gövde de okunur: ölçüm yalnızca başlıkları değil tam yanıt süresini kapsar.
     await yanit.body();
     const sureMs = Math.round(performance.now() - baslangic);

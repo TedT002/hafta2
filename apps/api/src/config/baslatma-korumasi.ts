@@ -1,13 +1,13 @@
 import type { UygulamaAyarlari } from './env.js';
 
-// Fail-closed başlatma koruması. Kimlik doğrulama ve yetkilendirme (middleware/authorize.ts)
-// şu an yalnızca bir YER TUTUCUDUR: tüm uç noktalar kimliksiz çalışır. Bu yüzden API
-// ağa açılamaz. Yer tutucu kaldırılınca YETKILENDIRME_UYGULANDI true yapılır ve koruma devre dışı kalır.
+// Fail-closed başlatma koruması. Kimlik doğrulama ve yetkilendirme artık uygulanıyor (oturum, authorize,
+// kapsam SQL'i); ancak üretim önkoşulları (en az yetkili veri tabanı rolü, TLS, paylaşılan hız sınırı
+// deposu; #22 Bölüm 1) tamamlanmadığından API hâlâ ağa açılamaz. Önkoşullar tamamlanınca
+// URETIM_ONKOSULLARI_TAMAM true yapılır ve koruma devre dışı kalır.
 //
 // Neden NODE_ENV'e bakmıyoruz (yalnızca)? NODE_ENV yazılmazsa varsayılan 'development' olur;
-// "HOST=0.0.0.0" ile kimliksiz API ağa açılabilirdi. Koruma ortamdan bağımsız, doğrudan
-// dinlenen adrese bakar.
-export const YETKILENDIRME_UYGULANDI = false;
+// "HOST=0.0.0.0" ile API ağa açılabilirdi. Koruma ortamdan bağımsız, doğrudan dinlenen adrese bakar.
+export const URETIM_ONKOSULLARI_TAMAM = false;
 
 const LOOPBACK_ADRESLERI = new Set(['127.0.0.1', '::1', 'localhost']);
 
@@ -15,22 +15,23 @@ export function loopbackMu(host: string): boolean {
   return LOOPBACK_ADRESLERI.has(host.trim().toLowerCase());
 }
 
-export const PRODUCTION_ENGEL_MESAJI = 'Yetkilendirme uygulanmadan production modunda başlatılamaz';
+export const PRODUCTION_ENGEL_MESAJI =
+  'Üretim önkoşulları (#22 Bölüm 1) tamamlanmadan production modunda başlatılamaz';
 
 export function loopbackDisiHostMesaji(host: string): string {
   return (
-    `HOST=${host} loopback (127.0.0.1, ::1, localhost) değil; yetkilendirme uygulanmadığı için ` +
-    'API ağa açılamaz, başlatma reddedildi. HOST değerini 127.0.0.1 yapın. ' +
-    'Konteyner içinde 0.0.0.0 gerekse bile bu kısıt, yetkilendirme eklenene kadar geçerlidir.'
+    `HOST=${host} loopback (127.0.0.1, ::1, localhost) değil; üretim önkoşulları (#22 Bölüm 1) ` +
+    'tamamlanmadığı için API ağa açılamaz, başlatma reddedildi. HOST değerini 127.0.0.1 yapın. ' +
+    'Konteyner içinde 0.0.0.0 gerekse bile bu kısıt, önkoşullar tamamlanana kadar geçerlidir.'
   );
 }
 
 // Başlatma engeli varsa Türkçe gerekçeyi, yoksa null döner. Saf fonksiyon: birim test edilebilir.
 export function baslatmaEngeli(
   ayarlar: Pick<UygulamaAyarlari, 'host' | 'nodeEnv'>,
-  yetkilendirmeUygulandi: boolean = YETKILENDIRME_UYGULANDI,
+  onkosullarTamam: boolean = URETIM_ONKOSULLARI_TAMAM,
 ): string | null {
-  if (yetkilendirmeUygulandi) return null;
+  if (onkosullarTamam) return null;
   if (ayarlar.nodeEnv === 'production') return PRODUCTION_ENGEL_MESAJI;
   if (!loopbackMu(ayarlar.host)) return loopbackDisiHostMesaji(ayarlar.host);
   return null;

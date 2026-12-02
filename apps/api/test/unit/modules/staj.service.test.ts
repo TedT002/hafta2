@@ -3,6 +3,7 @@
 // Repository mock'lanır; SQL ve trigger davranışı entegrasyon testlerinde denetlenir.
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { Pool, PoolClient } from 'pg';
+import type { Aktor } from '../../../src/modules/oturum/aktor.js';
 import * as repo from '../../../src/modules/staj/staj.repository.js';
 import { createStajService } from '../../../src/modules/staj/staj.service.js';
 import { MESAJ } from '../../../src/errors/messages.js';
@@ -16,6 +17,19 @@ vi.mock('../../../src/modules/staj/staj.repository.js', () => ({
   lockStaj: vi.fn(),
   updateStaj: vi.fn(),
 }));
+
+function aktorOlustur(rol: Aktor['rol']): Aktor {
+  return {
+    kullanici_id: 1,
+    rol,
+    ogrenci_id: null,
+    firma_id: rol === 'firma' ? 1 : null,
+    koordinator_id: rol === 'koordinator' ? 1 : null,
+    sifre_degistirilmeli: false,
+  };
+}
+const FIRMA = aktorOlustur('firma');
+const KOORDINATOR = aktorOlustur('koordinator');
 
 type Durum = repo.StajDurum;
 const DURUMLAR: readonly Durum[] = ['planlandi', 'devam_ediyor', 'tamamlandi', 'iptal'];
@@ -40,13 +54,14 @@ function sahteHavuz(): { havuz: Pool; istemci: PoolClient; sorgu: Mock; connect:
   };
 }
 
-function stajKilidi(durum: Durum, bitis: string | null = '2027-06-30'): repo.StajTemel {
+function stajKilidi(durum: Durum, bitis: string | null = '2027-06-30'): repo.StajKilitRow {
   return {
     staj_id: 1,
     basvuru_id: 9,
     baslangic_tarihi: '2027-02-01',
     bitis_tarihi: bitis,
     durum,
+    firma_id: 1,
   };
 }
 
@@ -86,7 +101,7 @@ describe('StajServisi.guncelle: durum geçiş tablosu (sözleşme 4.3.4, AK-11, 
       vi.mocked(repo.lockStaj).mockResolvedValue(stajKilidi(eski));
       const servis = createStajService(havuz);
 
-      const islem = servis.guncelle(1, { durum: yeni });
+      const islem = servis.guncelle(FIRMA, 1, { durum: yeni });
 
       if (eski === 'tamamlandi' || eski === 'iptal') {
         await expect(islem).rejects.toMatchObject({
@@ -116,7 +131,7 @@ describe('StajServisi.guncelle: tarih kuralları (AK-11, AC-18.2, AC-18.3)', () 
     vi.mocked(repo.lockStaj).mockResolvedValue(stajKilidi('devam_ediyor', null));
 
     await expect(
-      createStajService(havuz).guncelle(1, { durum: 'tamamlandi' }),
+      createStajService(havuz).guncelle(FIRMA, 1, { durum: 'tamamlandi' }),
     ).rejects.toMatchObject({
       httpDurum: 422,
       kod: 'DOGRULAMA_HATASI',
@@ -130,7 +145,7 @@ describe('StajServisi.guncelle: tarih kuralları (AK-11, AC-18.2, AC-18.3)', () 
     vi.mocked(repo.lockStaj).mockResolvedValue(stajKilidi('devam_ediyor'));
 
     await expect(
-      createStajService(havuz).guncelle(1, { durum: 'tamamlandi', bitis_tarihi: null }),
+      createStajService(havuz).guncelle(FIRMA, 1, { durum: 'tamamlandi', bitis_tarihi: null }),
     ).rejects.toMatchObject({
       httpDurum: 422,
       alanlar: { bitis_tarihi: MESAJ.alan.tamamlananBitisZorunlu },
@@ -142,7 +157,7 @@ describe('StajServisi.guncelle: tarih kuralları (AK-11, AC-18.2, AC-18.3)', () 
     vi.mocked(repo.lockStaj).mockResolvedValue(stajKilidi('planlandi', null));
 
     await expect(
-      createStajService(havuz).guncelle(1, { durum: 'tamamlandi' }),
+      createStajService(havuz).guncelle(FIRMA, 1, { durum: 'tamamlandi' }),
     ).rejects.toMatchObject({
       httpDurum: 409,
       kod: 'DURUM_CAKISMASI',
@@ -154,7 +169,7 @@ describe('StajServisi.guncelle: tarih kuralları (AK-11, AC-18.2, AC-18.3)', () 
     vi.mocked(repo.lockStaj).mockResolvedValue(stajKilidi('planlandi'));
 
     await expect(
-      createStajService(havuz).guncelle(1, { bitis_tarihi: '2027-01-15' }),
+      createStajService(havuz).guncelle(FIRMA, 1, { bitis_tarihi: '2027-01-15' }),
     ).rejects.toMatchObject({
       httpDurum: 422,
       alanlar: { bitis_tarihi: MESAJ.alan.bitisBaslangictanOnce },
@@ -167,7 +182,7 @@ describe('StajServisi.guncelle: tarih kuralları (AK-11, AC-18.2, AC-18.3)', () 
     vi.mocked(repo.lockStaj).mockResolvedValue(stajKilidi('planlandi', '2027-03-01'));
 
     await expect(
-      createStajService(havuz).guncelle(1, { baslangic_tarihi: '2027-04-01' }),
+      createStajService(havuz).guncelle(FIRMA, 1, { baslangic_tarihi: '2027-04-01' }),
     ).rejects.toMatchObject({
       httpDurum: 422,
       alanlar: { bitis_tarihi: MESAJ.alan.bitisBaslangictanOnce },
@@ -178,7 +193,7 @@ describe('StajServisi.guncelle: tarih kuralları (AK-11, AC-18.2, AC-18.3)', () 
     const { havuz } = sahteHavuz();
     vi.mocked(repo.lockStaj).mockResolvedValue(stajKilidi('planlandi'));
 
-    await createStajService(havuz).guncelle(1, { bitis_tarihi: null });
+    await createStajService(havuz).guncelle(FIRMA, 1, { bitis_tarihi: null });
 
     expect(repo.updateStaj).toHaveBeenCalledWith(expect.anything(), 1, { bitis_tarihi: null });
   });
@@ -187,7 +202,7 @@ describe('StajServisi.guncelle: tarih kuralları (AK-11, AC-18.2, AC-18.3)', () 
     const { havuz } = sahteHavuz();
     vi.mocked(repo.lockStaj).mockResolvedValue(stajKilidi('devam_ediyor', '2027-06-30'));
 
-    await createStajService(havuz).guncelle(1, { durum: 'tamamlandi' });
+    await createStajService(havuz).guncelle(FIRMA, 1, { durum: 'tamamlandi' });
 
     expect(repo.updateStaj).toHaveBeenCalledWith(expect.anything(), 1, { durum: 'tamamlandi' });
   });
@@ -198,7 +213,9 @@ describe('StajServisi.guncelle: kilit ve bulunamama', () => {
     const { havuz } = sahteHavuz();
     vi.mocked(repo.lockStaj).mockResolvedValue(null);
 
-    await expect(createStajService(havuz).guncelle(999, { durum: 'iptal' })).rejects.toMatchObject({
+    await expect(
+      createStajService(havuz).guncelle(FIRMA, 999, { durum: 'iptal' }),
+    ).rejects.toMatchObject({
       httpDurum: 404,
       kod: 'KAYIT_BULUNAMADI',
       message: MESAJ.staj.bulunamadi,
@@ -209,7 +226,7 @@ describe('StajServisi.guncelle: kilit ve bulunamama', () => {
     const { havuz, istemci, sorgu } = sahteHavuz();
     vi.mocked(repo.lockStaj).mockResolvedValue(stajKilidi('planlandi'));
 
-    await createStajService(havuz).guncelle(1, { durum: 'iptal' });
+    await createStajService(havuz).guncelle(FIRMA, 1, { durum: 'iptal' });
 
     expect(repo.lockStaj).toHaveBeenCalledWith(istemci, 1);
     const sorgular = sorgu.mock.calls.map((c: unknown[]) => c[0]);
@@ -227,10 +244,14 @@ describe('StajServisi.kabulEt (sözleşme 4.3.3, AK-10)', () => {
 
   it('başvuruyu kabul eder ve staj planlandi olarak ekler; kabul staj eklemeden önce yapılır', async () => {
     const { havuz } = sahteHavuz();
-    vi.mocked(repo.lockBasvuru).mockResolvedValue({ basvuru_id: 9, durum: 'beklemede' });
+    vi.mocked(repo.lockBasvuru).mockResolvedValue({
+      basvuru_id: 9,
+      durum: 'beklemede',
+      firma_id: 1,
+    });
     vi.mocked(repo.insertStaj).mockResolvedValue({ staj_id: 1 });
 
-    const dto = await createStajService(havuz).kabulEt(girdi);
+    const dto = await createStajService(havuz).kabulEt(FIRMA, girdi);
 
     const kabul = vi.mocked(repo.kabulEtBasvuru).mock.invocationCallOrder[0] ?? Infinity;
     const ekleme = vi.mocked(repo.insertStaj).mock.invocationCallOrder[0] ?? 0;
@@ -246,10 +267,17 @@ describe('StajServisi.kabulEt (sözleşme 4.3.3, AK-10)', () => {
 
   it('karar_aciklama verilmezse null olarak kabul edilir', async () => {
     const { havuz, istemci } = sahteHavuz();
-    vi.mocked(repo.lockBasvuru).mockResolvedValue({ basvuru_id: 9, durum: 'beklemede' });
+    vi.mocked(repo.lockBasvuru).mockResolvedValue({
+      basvuru_id: 9,
+      durum: 'beklemede',
+      firma_id: 1,
+    });
     vi.mocked(repo.insertStaj).mockResolvedValue({ staj_id: 1 });
 
-    await createStajService(havuz).kabulEt({ basvuru_id: 9, baslangic_tarihi: '2027-02-01' });
+    await createStajService(havuz).kabulEt(FIRMA, {
+      basvuru_id: 9,
+      baslangic_tarihi: '2027-02-01',
+    });
 
     expect(repo.kabulEtBasvuru).toHaveBeenCalledWith(istemci, 9, null);
   });
@@ -258,7 +286,7 @@ describe('StajServisi.kabulEt (sözleşme 4.3.3, AK-10)', () => {
     const { havuz } = sahteHavuz();
     vi.mocked(repo.lockBasvuru).mockResolvedValue(null);
 
-    await expect(createStajService(havuz).kabulEt(girdi)).rejects.toMatchObject({
+    await expect(createStajService(havuz).kabulEt(FIRMA, girdi)).rejects.toMatchObject({
       httpDurum: 422,
       alanlar: { basvuru_id: MESAJ.staj.basvuruBulunamadi },
     });
@@ -270,9 +298,9 @@ describe('StajServisi.kabulEt (sözleşme 4.3.3, AK-10)', () => {
     'başvuru durumu "%s" ise 409 DURUM_CAKISMASI döner ve staj eklenmez',
     async (durum) => {
       const { havuz } = sahteHavuz();
-      vi.mocked(repo.lockBasvuru).mockResolvedValue({ basvuru_id: 9, durum });
+      vi.mocked(repo.lockBasvuru).mockResolvedValue({ basvuru_id: 9, durum, firma_id: 1 });
 
-      await expect(createStajService(havuz).kabulEt(girdi)).rejects.toMatchObject({
+      await expect(createStajService(havuz).kabulEt(FIRMA, girdi)).rejects.toMatchObject({
         httpDurum: 409,
         kod: 'DURUM_CAKISMASI',
         message: `Yalnızca beklemedeki başvuru kabul edilebilir (başvurunun durumu: ${durum}).`,
@@ -283,10 +311,14 @@ describe('StajServisi.kabulEt (sözleşme 4.3.3, AK-10)', () => {
 
   it('staj eklemede uq_staj_basvuru çakışırsa 409 BENZERSIZ_CAKISMA (basvuru_id alanı) döner', async () => {
     const { havuz } = sahteHavuz();
-    vi.mocked(repo.lockBasvuru).mockResolvedValue({ basvuru_id: 9, durum: 'beklemede' });
+    vi.mocked(repo.lockBasvuru).mockResolvedValue({
+      basvuru_id: 9,
+      durum: 'beklemede',
+      firma_id: 1,
+    });
     vi.mocked(repo.insertStaj).mockRejectedValue(pgHata('23505', 'uq_staj_basvuru'));
 
-    await expect(createStajService(havuz).kabulEt(girdi)).rejects.toMatchObject({
+    await expect(createStajService(havuz).kabulEt(FIRMA, girdi)).rejects.toMatchObject({
       httpDurum: 409,
       kod: 'BENZERSIZ_CAKISMA',
       alanlar: { basvuru_id: MESAJ.staj.basvuruZatenStajVar },
@@ -296,7 +328,11 @@ describe('StajServisi.kabulEt (sözleşme 4.3.3, AK-10)', () => {
   // Uçtan uca karşılığı: test/integration/transaction.api.test.ts (gerçek trigger ile).
   it('COMMIT hatası (mock, gerçek trigger metniyle) İK-22 ise 422 IS_KURALI_IHLALI döner', async () => {
     const { havuz, sorgu } = sahteHavuz();
-    vi.mocked(repo.lockBasvuru).mockResolvedValue({ basvuru_id: 9, durum: 'beklemede' });
+    vi.mocked(repo.lockBasvuru).mockResolvedValue({
+      basvuru_id: 9,
+      durum: 'beklemede',
+      firma_id: 1,
+    });
     vi.mocked(repo.insertStaj).mockResolvedValue({ staj_id: 1 });
     sorgu.mockImplementation((metin: unknown) =>
       metin === 'COMMIT'
@@ -310,7 +346,7 @@ describe('StajServisi.kabulEt (sözleşme 4.3.3, AK-10)', () => {
         : Promise.resolve({ rows: [], rowCount: 0 }),
     );
 
-    await expect(createStajService(havuz).kabulEt(girdi)).rejects.toMatchObject({
+    await expect(createStajService(havuz).kabulEt(FIRMA, girdi)).rejects.toMatchObject({
       httpDurum: 422,
       kod: 'IS_KURALI_IHLALI',
       message: MESAJ.ik.IK22,
@@ -326,7 +362,7 @@ describe('StajServisi.listele ve getir (sözleşme 4.3.1, 4.3.2)', () => {
       toplam: 1,
     });
 
-    const sonuc = await createStajService(havuz).listele({ limit: 20, offset: 0 });
+    const sonuc = await createStajService(havuz).listele(KOORDINATOR, { limit: 20, offset: 0 });
 
     expect(sonuc.sayfalama).toEqual({ limit: 20, offset: 0, toplam: 1 });
     expect(sonuc.veri[0]).toEqual({
@@ -345,7 +381,7 @@ describe('StajServisi.listele ve getir (sözleşme 4.3.1, 4.3.2)', () => {
     const { havuz } = sahteHavuz();
     vi.mocked(repo.findStajDetay).mockResolvedValue(null);
 
-    await expect(createStajService(havuz).getir(5)).rejects.toMatchObject({
+    await expect(createStajService(havuz).getir(KOORDINATOR, 5)).rejects.toMatchObject({
       httpDurum: 404,
       message: MESAJ.staj.bulunamadi,
     });

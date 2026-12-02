@@ -5,6 +5,12 @@ import request from 'supertest';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import {
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku, hataGovdesi } from '../helpers/http.js';
 import { MESAJ } from '../../src/errors/messages.js';
@@ -73,15 +79,26 @@ interface TalepYaniti {
 
 let havuz: pg.Pool;
 let app: Express;
+// Karşılaştırma kapsamı: koordinatör bağlı öğrencisini görür; son kurulan koordinatör oturum sahibidir.
+let koordinatorOturum: TestOturumu;
+let koordinatorIst: OturumluIstemci;
+
+async function koordinatorKur(): Promise<number> {
+  const id = await koordinatorEkle(havuz);
+  koordinatorOturum = await koordinatorOturumu(havuz, id);
+  return id;
+}
 let kategori: number;
 
 beforeAll(() => {
   havuz = createTestPool();
   app = createTestApp(havuz);
+  koordinatorIst = oturumlu(app, () => koordinatorOturum);
 });
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  await koordinatorKur();
   kategori = await kategoriEkle(havuz);
 });
 
@@ -155,7 +172,7 @@ describe('GET /sektorler/:id/beklenti', () => {
       [],
     ]);
 
-    const yanit = await request(app).get(beklentiYolu(sektor)).expect(200);
+    const yanit = await koordinatorIst.get(beklentiYolu(sektor)).expect(200);
     const govde = govdeOku<BeklentiYaniti>(yanit);
 
     expect(govde.sektor).toEqual({ sektor_id: sektor, ad: 'Yazılım' });
@@ -186,7 +203,7 @@ describe('GET /sektorler/:id/beklenti', () => {
     ]);
 
     const govde = govdeOku<BeklentiYaniti>(
-      await request(app).get(beklentiYolu(sektor)).expect(200),
+      await koordinatorIst.get(beklentiYolu(sektor)).expect(200),
     );
 
     expect(govde.veri[0]).toMatchObject({ pozisyon_sayisi: 4, pozisyon_orani: 100 });
@@ -205,7 +222,7 @@ describe('GET /sektorler/:id/beklenti', () => {
     ]);
 
     const govde = govdeOku<BeklentiYaniti>(
-      await request(app).get(beklentiYolu(sektor)).expect(200),
+      await koordinatorIst.get(beklentiYolu(sektor)).expect(200),
     );
 
     expect(govde.veri[0]?.beklenen_seviye_id).toBe(3);
@@ -221,7 +238,7 @@ describe('GET /sektorler/:id/beklenti', () => {
     await pozisyonlarEkle(pasifFirma.firmaId, [[{ yetkinlikId: y }]]);
 
     const govde = govdeOku<BeklentiYaniti>(
-      await request(app).get(beklentiYolu(sektor)).expect(200),
+      await koordinatorIst.get(beklentiYolu(sektor)).expect(200),
     );
 
     expect(govde.aktif_pozisyon_sayisi).toBe(2);
@@ -231,7 +248,7 @@ describe('GET /sektorler/:id/beklenti', () => {
 
   it('aktif pozisyonu olmayan sektör → 200 + AKTIF_POZISYON_YOK', async () => {
     const sektor = await sektorEkle(havuz);
-    const yanit = await request(app).get(beklentiYolu(sektor)).expect(200);
+    const yanit = await koordinatorIst.get(beklentiYolu(sektor)).expect(200);
     const govde = govdeOku<BeklentiYaniti>(yanit);
 
     expect(govde.aktif_pozisyon_sayisi).toBe(0);
@@ -253,7 +270,7 @@ describe('GET /sektorler/:id/beklenti', () => {
     await pozisyonlarEkle(firma.firmaId, listeler);
 
     const govde = govdeOku<BeklentiYaniti>(
-      await request(app).get(beklentiYolu(sektor)).expect(200),
+      await koordinatorIst.get(beklentiYolu(sektor)).expect(200),
     );
 
     expect(govde.aktif_pozisyon_sayisi).toBe(10);
@@ -265,15 +282,15 @@ describe('GET /sektorler/:id/beklenti', () => {
   });
 
   it('sektör yok → 404; aralık dışı → 404; biçim hatası → 400', async () => {
-    const yok = await request(app).get(beklentiYolu(9999)).expect(404);
+    const yok = await koordinatorIst.get(beklentiYolu(9999)).expect(404);
     expect(hataGovdesi(yok).hata).toMatchObject({
       kod: 'KAYIT_BULUNAMADI',
       mesaj: 'Sektör bulunamadı',
     });
-    await request(app).get(beklentiYolu(40000)).expect(404);
-    const bozuk = await request(app).get(beklentiYolu('abc')).expect(400);
+    await koordinatorIst.get(beklentiYolu(40000)).expect(404);
+    const bozuk = await koordinatorIst.get(beklentiYolu('abc')).expect(400);
     expect(hataGovdesi(bozuk).hata.kod).toBe('GECERSIZ_ISTEK');
-    await request(app).get(beklentiYolu(0)).expect(400);
+    await koordinatorIst.get(beklentiYolu(0)).expect(400);
   });
 
   it('POST → 405 ve Allow: GET', async () => {
@@ -294,7 +311,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
     docker: number;
   }> {
     const sektor = await sektorEkle(havuz, 'Yazılım');
-    const koordinator = await koordinatorEkle(havuz);
+    const koordinator = await koordinatorKur();
     const firma = await firmaEkle(havuz, { sektorId: sektor });
     const git = await yetkinlik('Git');
     const python = await yetkinlik('Python');
@@ -333,7 +350,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
       seviyeId: 1,
     });
 
-    const yanit = await request(app).get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200);
+    const yanit = await koordinatorIst.get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200);
     const govde = govdeOku<KarsilastirmaYaniti>(yanit);
 
     expect(govde.ogrenci).toMatchObject({
@@ -379,7 +396,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
     });
 
     const govde = govdeOku<KarsilastirmaYaniti>(
-      await request(app).get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200),
+      await koordinatorIst.get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200),
     );
 
     expect(govde.veri.find((s) => s.yetkinlik === 'Docker')?.sonuc).toBe('Eksik');
@@ -399,7 +416,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
     await ogrenciYetkinlikEkle(havuz, { ogrenciId: ogrenci, yetkinlikId: k.python, seviyeId: 2 });
 
     const govde = govdeOku<KarsilastirmaYaniti>(
-      await request(app).get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200),
+      await koordinatorIst.get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200),
     );
 
     expect(govde.veri.find((s) => s.yetkinlik === 'Python')).toMatchObject({
@@ -414,7 +431,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId: k.koordinator });
 
     const govde = govdeOku<KarsilastirmaYaniti>(
-      await request(app).get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200),
+      await koordinatorIst.get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200),
     );
 
     expect(govde.bilgi).toBeNull();
@@ -427,7 +444,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId: k.koordinator, aktif: false });
 
     const govde = govdeOku<KarsilastirmaYaniti>(
-      await request(app).get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200),
+      await koordinatorIst.get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200),
     );
 
     expect(govde.ogrenci.aktif_mi).toBe(false);
@@ -438,7 +455,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
     const k = await kurulum();
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId: k.koordinator });
 
-    const yanit = await request(app).get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200);
+    const yanit = await koordinatorIst.get(karsilastirmaYolu(ogrenci, k.sektor)).expect(200);
 
     expect(Object.keys(govdeOku<KarsilastirmaYaniti>(yanit).ogrenci).sort()).toEqual([
       'ad',
@@ -452,7 +469,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
   });
 
   it('aktif pozisyonu olmayan sektör → 200, veri [], AKTIF_POZISYON_YOK (AC-27.4)', async () => {
-    const koordinator = await koordinatorEkle(havuz);
+    const koordinator = await koordinatorKur();
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId: koordinator });
     const bos = await sektorEkle(havuz, 'Telekomünikasyon');
     // Pasif pozisyon sayılmaz: sektör yine "aktif pozisyon yok".
@@ -460,7 +477,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
     await pozisyonlarEkle(firma.firmaId, [[]], false);
 
     const govde = govdeOku<KarsilastirmaYaniti>(
-      await request(app).get(karsilastirmaYolu(ogrenci, bos)).expect(200),
+      await koordinatorIst.get(karsilastirmaYolu(ogrenci, bos)).expect(200),
     );
 
     expect(govde.aktif_pozisyon_sayisi).toBe(0);
@@ -473,7 +490,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
   });
 
   it('aktif pozisyon var ama eşiği geçen yok → ESIK_GECEN_YETKINLIK_YOK', async () => {
-    const koordinator = await koordinatorEkle(havuz);
+    const koordinator = await koordinatorKur();
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId: koordinator });
     const sektor = await sektorEkle(havuz);
     const firma = await firmaEkle(havuz, { sektorId: sektor });
@@ -481,7 +498,7 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
     await pozisyonlarEkle(firma.firmaId, [[]]);
 
     const govde = govdeOku<KarsilastirmaYaniti>(
-      await request(app).get(karsilastirmaYolu(ogrenci, sektor)).expect(200),
+      await koordinatorIst.get(karsilastirmaYolu(ogrenci, sektor)).expect(200),
     );
 
     expect(govde.aktif_pozisyon_sayisi).toBe(1);
@@ -491,46 +508,46 @@ describe('GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma', () => {
   });
 
   it('404 önceliği: öğrenci yok → öğrenci mesajı; sektör yok → sektör mesajı; ikisi de yok → öğrenci', async () => {
-    const koordinator = await koordinatorEkle(havuz);
+    const koordinator = await koordinatorKur();
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId: koordinator });
     const sektor = await sektorEkle(havuz);
 
-    const ogrenciYok = await request(app).get(karsilastirmaYolu(9999, sektor)).expect(404);
+    const ogrenciYok = await koordinatorIst.get(karsilastirmaYolu(9999, sektor)).expect(404);
     expect(hataGovdesi(ogrenciYok).hata).toMatchObject({
       kod: 'KAYIT_BULUNAMADI',
       mesaj: 'Öğrenci bulunamadı',
     });
 
-    const sektorYok = await request(app).get(karsilastirmaYolu(ogrenci, 9999)).expect(404);
+    const sektorYok = await koordinatorIst.get(karsilastirmaYolu(ogrenci, 9999)).expect(404);
     expect(hataGovdesi(sektorYok).hata.mesaj).toBe('Sektör bulunamadı');
 
-    const ikisiDeYok = await request(app).get(karsilastirmaYolu(9999, 9999)).expect(404);
+    const ikisiDeYok = await koordinatorIst.get(karsilastirmaYolu(9999, 9999)).expect(404);
     expect(hataGovdesi(ikisiDeYok).hata.mesaj).toBe('Öğrenci bulunamadı');
 
     // Aralık dışı sektör (SMALLINT taşması) varlıkta olmayan öğrenciyle birlikte de öğrenci mesajı verir.
-    const ikisiAralikDisi = await request(app).get(karsilastirmaYolu(9999, 40000)).expect(404);
+    const ikisiAralikDisi = await koordinatorIst.get(karsilastirmaYolu(9999, 40000)).expect(404);
     expect(hataGovdesi(ikisiAralikDisi).hata.mesaj).toBe('Öğrenci bulunamadı');
-    const sektorAralikDisi = await request(app).get(karsilastirmaYolu(ogrenci, 40000)).expect(404);
+    const sektorAralikDisi = await koordinatorIst
+      .get(karsilastirmaYolu(ogrenci, 40000))
+      .expect(404);
     expect(hataGovdesi(sektorAralikDisi).hata.mesaj).toBe('Sektör bulunamadı');
-    const ogrenciAralikDisi = await request(app)
+    const ogrenciAralikDisi = await koordinatorIst
       .get(karsilastirmaYolu(3000000000, sektor))
       .expect(404);
     expect(hataGovdesi(ogrenciAralikDisi).hata.mesaj).toBe('Öğrenci bulunamadı');
   });
 
   it('kimlik biçimi geçersiz → 400', async () => {
-    await request(app).get(karsilastirmaYolu('abc', 1)).expect(400);
-    await request(app).get(karsilastirmaYolu(1, 'abc')).expect(400);
-    await request(app).get(karsilastirmaYolu(0, 1)).expect(400);
-    await request(app).get(karsilastirmaYolu(1, -1)).expect(400);
+    await koordinatorIst.get(karsilastirmaYolu('abc', 1)).expect(400);
+    await koordinatorIst.get(karsilastirmaYolu(1, 'abc')).expect(400);
+    await koordinatorIst.get(karsilastirmaYolu(0, 1)).expect(400);
+    await koordinatorIst.get(karsilastirmaYolu(1, -1)).expect(400);
   });
 
   it('sektorId 11+ haneli → 400 (biçim sınırı); 10 hane biçimce geçerli → 404', async () => {
-    await request(app).get(karsilastirmaYolu(1, '12345678901')).expect(400);
-    await request(app)
-      .get(karsilastirmaYolu(1, '1'.repeat(40)))
-      .expect(400);
-    await request(app).get(karsilastirmaYolu(9999, '3000000000')).expect(404);
+    await koordinatorIst.get(karsilastirmaYolu(1, '12345678901')).expect(400);
+    await koordinatorIst.get(karsilastirmaYolu(1, '1'.repeat(40))).expect(400);
+    await koordinatorIst.get(karsilastirmaYolu(9999, '3000000000')).expect(404);
   });
 
   it('POST → 405 ve Allow: GET', async () => {
@@ -560,9 +577,7 @@ describe('GET /raporlar/en-cok-talep-edilen-yetkinlikler', () => {
       [],
     ]);
 
-    const yanit = await request(app)
-      .get(`${TALEP}?sektor_id=${String(sektor)}`)
-      .expect(200);
+    const yanit = await koordinatorIst.get(`${TALEP}?sektor_id=${String(sektor)}`).expect(200);
     const govde = govdeOku<TalepYaniti>(yanit);
 
     expect(govde.kapsam).toEqual({
@@ -596,9 +611,7 @@ describe('GET /raporlar/en-cok-talep-edilen-yetkinlikler', () => {
     await pozisyonlarEkle(f2.firmaId, [[{ yetkinlikId: y2 }]]);
 
     const govde = govdeOku<TalepYaniti>(
-      await request(app)
-        .get(`${TALEP}?sektor_id=${String(s1)}`)
-        .expect(200),
+      await koordinatorIst.get(`${TALEP}?sektor_id=${String(s1)}`).expect(200),
     );
 
     expect(govde.kapsam.aktif_pozisyon_sayisi).toBe(1);
@@ -617,7 +630,7 @@ describe('GET /raporlar/en-cok-talep-edilen-yetkinlikler', () => {
     await pozisyonlarEkle(f2.firmaId, [[{ yetkinlikId: ortak }]], false);
     await pozisyonlarEkle(pasifFirma.firmaId, [[{ yetkinlikId: ortak }]]);
 
-    const govde = govdeOku<TalepYaniti>(await request(app).get(TALEP).expect(200));
+    const govde = govdeOku<TalepYaniti>(await koordinatorIst.get(TALEP).expect(200));
 
     expect(govde.kapsam).toEqual({ sektor: null, aktif_pozisyon_sayisi: 3 });
     expect(govde.veri).toHaveLength(1);
@@ -627,11 +640,11 @@ describe('GET /raporlar/en-cok-talep-edilen-yetkinlikler', () => {
 
   it('sektor_id biçim/aralık hatası → 422; var olmayan sektör → 422 sektor_id', async () => {
     for (const sorgu of ['abc', '0', '40000', '1.5', '']) {
-      const yanit = await request(app).get(`${TALEP}?sektor_id=${sorgu}`).expect(422);
+      const yanit = await koordinatorIst.get(`${TALEP}?sektor_id=${sorgu}`).expect(422);
       expect(hataGovdesi(yanit).hata.kod).toBe('DOGRULAMA_HATASI');
       expect(Object.keys(hataGovdesi(yanit).hata.alanlar)).toEqual(['sektor_id']);
     }
-    const yok = await request(app).get(`${TALEP}?sektor_id=9999`).expect(422);
+    const yok = await koordinatorIst.get(`${TALEP}?sektor_id=9999`).expect(422);
     expect(hataGovdesi(yok).hata).toMatchObject({
       kod: 'DOGRULAMA_HATASI',
       alanlar: { sektor_id: 'Seçilen sektör bulunamadı' },
@@ -639,7 +652,7 @@ describe('GET /raporlar/en-cok-talep-edilen-yetkinlikler', () => {
   });
 
   it('kapsamda aktif pozisyon yok → AKTIF_POZISYON_YOK (genel ve sektör mesajı ayrı)', async () => {
-    const genel = govdeOku<TalepYaniti>(await request(app).get(TALEP).expect(200));
+    const genel = govdeOku<TalepYaniti>(await koordinatorIst.get(TALEP).expect(200));
     expect(genel.kapsam).toEqual({ sektor: null, aktif_pozisyon_sayisi: 0 });
     expect(genel.veri).toEqual([]);
     expect(genel.bilgi).toEqual({
@@ -649,9 +662,7 @@ describe('GET /raporlar/en-cok-talep-edilen-yetkinlikler', () => {
 
     const sektor = await sektorEkle(havuz);
     const sektorlu = govdeOku<TalepYaniti>(
-      await request(app)
-        .get(`${TALEP}?sektor_id=${String(sektor)}`)
-        .expect(200),
+      await koordinatorIst.get(`${TALEP}?sektor_id=${String(sektor)}`).expect(200),
     );
     expect(sektorlu.bilgi?.mesaj).toBe('Bu sektörde aktif pozisyon bulunmuyor.');
   });
@@ -661,7 +672,7 @@ describe('GET /raporlar/en-cok-talep-edilen-yetkinlikler', () => {
     const firma = await firmaEkle(havuz, { sektorId: sektor });
     await pozisyonlarEkle(firma.firmaId, [[]]);
 
-    const govde = govdeOku<TalepYaniti>(await request(app).get(TALEP).expect(200));
+    const govde = govdeOku<TalepYaniti>(await koordinatorIst.get(TALEP).expect(200));
 
     expect(govde.kapsam.aktif_pozisyon_sayisi).toBe(1);
     expect(govde.veri).toEqual([]);
@@ -680,7 +691,7 @@ describe('GET /raporlar/en-cok-talep-edilen-yetkinlikler', () => {
 describe('yol çakışmaları ve mevcut uçların bozulmaması', () => {
   it('GET /sektorler hâlâ 200 (liste)', async () => {
     await sektorEkle(havuz, 'Yazılım');
-    const yanit = await request(app).get('/api/v1/sektorler').expect(200);
+    const yanit = await koordinatorIst.get('/api/v1/sektorler').expect(200);
     expect(JSON.stringify(yanit.body)).toContain('Yazılım');
   });
 
@@ -691,9 +702,9 @@ describe('yol çakışmaları ve mevcut uçların bozulmaması', () => {
   });
 
   it('GET /ogrenciler (liste) bozulmadı; /ogrenciler/:id ve /sektorler/:id hâlâ 404 YOL_BULUNAMADI', async () => {
-    const koordinator = await koordinatorEkle(havuz);
+    const koordinator = await koordinatorKur();
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId: koordinator });
-    const liste = await request(app).get('/api/v1/ogrenciler').expect(200);
+    const liste = await koordinatorIst.get('/api/v1/ogrenciler').expect(200);
     const govde = govdeOku<{ veri: { ogrenci_id: number }[] }>(liste);
     expect(govde.veri.map((o) => o.ogrenci_id)).toEqual([ogrenci]);
 
@@ -704,7 +715,7 @@ describe('yol çakışmaları ve mevcut uçların bozulmaması', () => {
       '/api/v1/ogrenciler/1/sektorler/1',
       '/api/v1/sektorler/1/beklenti/fazla',
     ]) {
-      const yanit = await request(app).get(yol).expect(404);
+      const yanit = await koordinatorIst.get(yol).expect(404);
       expect(hataGovdesi(yanit).hata.kod).toBe('YOL_BULUNAMADI');
     }
   });
@@ -740,8 +751,8 @@ describe('tutarlı okuma (sözleşme 2.6)', () => {
     const sektor = await sektorEkle(havuz);
     // Havuz max=10: sızıntı olsaydı 15 ardışık istek bağlantı zaman aşımına düşerdi.
     for (let i = 0; i < 15; i += 1) {
-      await request(app).get(beklentiYolu(sektor)).expect(200);
-      await request(app).get(beklentiYolu(9999)).expect(404);
+      await koordinatorIst.get(beklentiYolu(sektor)).expect(200);
+      await koordinatorIst.get(beklentiYolu(9999)).expect(404);
     }
     expect(havuz.idleCount + havuz.waitingCount).toBeGreaterThanOrEqual(0);
     expect(havuz.totalCount - havuz.idleCount).toBe(0);

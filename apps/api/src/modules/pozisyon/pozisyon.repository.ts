@@ -248,10 +248,10 @@ const FIND_POZISYON_YONETIM_SQL = `
    WHERE pozisyon_id = $1`;
 
 const KILIT_POZISYON_GUNCELLE_SQL = `
-  SELECT pozisyon_id, aktif_mi FROM pozisyon WHERE pozisyon_id = $1 FOR UPDATE`;
+  SELECT pozisyon_id, firma_id, aktif_mi FROM pozisyon WHERE pozisyon_id = $1 FOR UPDATE`;
 
 const KILIT_POZISYON_PAYLASIMLI_SQL = `
-  SELECT pozisyon_id, aktif_mi FROM pozisyon WHERE pozisyon_id = $1 FOR SHARE`;
+  SELECT pozisyon_id, firma_id, aktif_mi FROM pozisyon WHERE pozisyon_id = $1 FOR SHARE`;
 
 const POZISYON_SUTUNLARI = {
   baslik: 'baslik',
@@ -336,7 +336,7 @@ export function kilitlePozisyon(
   db: Queryable,
   id: number,
   mod: 'GUNCELLE' | 'PAYLASIMLI',
-): Promise<{ pozisyon_id: number; aktif_mi: boolean } | null> {
+): Promise<{ pozisyon_id: number; firma_id: number; aktif_mi: boolean } | null> {
   // İki ayrı çağrı: statik SQL denetimi (TC-N02.1) her query çağrısında doğrudan sabit bekler.
   if (mod === 'GUNCELLE') {
     return queryOne(db, KILIT_POZISYON_GUNCELLE_SQL, [id]);

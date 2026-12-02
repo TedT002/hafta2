@@ -1,6 +1,8 @@
 import type { Pool } from 'pg';
 import { sayfaliYanitOlustur, type SayfaliYanit } from '../../db/sql-helpers.js';
 import { filtreleOgrenciler, type OgrenciListeRow } from './ogrenci.repository.js';
+import type { Aktor } from '../oturum/aktor.js';
+import { koordinatorKimligi } from '../yetki/kapsam.js';
 import type { OgrenciFiltreSorgusu } from './ogrenci.schemas.js';
 
 // Sözleşme 4.1 yanıt nesnesi. Kişisel alanlar (e-posta, kullanıcı adı, hakkımda, CV) yoktur (NFR-09).
@@ -64,16 +66,18 @@ function listeDtoOlustur(satir: OgrenciListeRow): OgrenciListeDTO {
 }
 
 export interface OgrenciServisi {
-  filtrele(sorgu: OgrenciFiltreSorgusu): Promise<SayfaliYanit<OgrenciListeDTO>>;
+  filtrele(aktor: Aktor, sorgu: OgrenciFiltreSorgusu): Promise<SayfaliYanit<OgrenciListeDTO>>;
 }
 
 export function createOgrenciService(pool: Pool): OgrenciServisi {
   return {
-    async filtrele(sorgu) {
+    async filtrele(aktor, sorgu) {
+      // Koordinatör HER ZAMAN oturumdan gelir; sorgudaki koordinator_id doğrulanır ama yok sayılır
+      // (başka koordinatörün öğrencilerini listeleme girişimi sessizce kendi kapsamına iner).
       const { rows, toplam } = await filtreleOgrenciler(pool, {
         limit: sorgu.limit,
         offset: sorgu.offset,
-        koordinator_id: sorgu.koordinator_id,
+        koordinator_id: koordinatorKimligi(aktor),
         yetkinlik_id: sorgu.yetkinlik_id,
         min_seviye_id: sorgu.min_seviye_id,
         min_onay_duzeyi_id: sorgu.min_onay_duzeyi_id,

@@ -1,9 +1,14 @@
 // Yetkinlik ve kategori uç noktaları (sözleşme 4.2; AK-07, AK-08, AK-09). Gerçek PostgreSQL.
 import type { Express } from 'express';
-import request from 'supertest';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import {
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { expectTemizHataYaniti, govdeOku, hataGovdesi } from '../helpers/http.js';
 import {
@@ -36,14 +41,18 @@ interface ListeYaniti {
 
 let havuz: pg.Pool;
 let app: Express;
+let koordinatorOturum: TestOturumu;
+let koordinator: OturumluIstemci;
 
 beforeAll(() => {
   havuz = createTestPool();
   app = createTestApp(havuz);
+  koordinator = oturumlu(app, () => koordinatorOturum);
 });
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  koordinatorOturum = await koordinatorOturumu(havuz, await koordinatorEkle(havuz));
 });
 
 afterAll(async () => {
@@ -69,7 +78,7 @@ async function aramaVerisiKur(): Promise<{ kategoriId: number }> {
 }
 
 async function adlar(yol: string): Promise<string[]> {
-  const yanit = await request(app).get(yol);
+  const yanit = await koordinator.get(yol);
   return govdeOku<ListeYaniti>(yanit).veri.map((y) => y.ad);
 }
 
@@ -78,7 +87,7 @@ describe('GET /api/v1/yetkinlik-kategorileri', () => {
     await kategoriEkle(havuz, 'Veri Tabanı Test');
     await kategoriEkle(havuz, 'Programlama Dili Test');
 
-    const yanit = await request(app).get('/api/v1/yetkinlik-kategorileri');
+    const yanit = await koordinator.get('/api/v1/yetkinlik-kategorileri');
 
     expect(yanit.status).toBe(200);
     expect(Object.keys(govdeOku<object>(yanit))).toEqual(['veri']);
@@ -93,7 +102,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
   it('varsayılan sayfalama ile ad sırasına göre listeler (ad ASC, yetkinlik_id ASC)', async () => {
     await aramaVerisiKur();
 
-    const yanit = await request(app).get(YOL);
+    const yanit = await koordinator.get(YOL);
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<ListeYaniti>(yanit).sayfalama).toEqual({ limit: 20, offset: 0, toplam: 8 });
@@ -111,7 +120,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
   it('ara=% düz karakter olarak aranır; joker gibi tüm kayıtları döndürmez (AK-07)', async () => {
     await aramaVerisiKur();
 
-    const yanit = await request(app).get(`${YOL}?ara=%25`);
+    const yanit = await koordinator.get(`${YOL}?ara=%25`);
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<ListeYaniti>(yanit).veri.map((y) => y.ad)).toEqual(['Oran%Hesabı']);
@@ -127,7 +136,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
   it("SQL enjeksiyon denemesi (' OR '1'='1) 200 ile boş sonuç döner, hata üretmez (AK-07)", async () => {
     await aramaVerisiKur();
 
-    const yanit = await request(app).get(`${YOL}?ara=${encodeURIComponent("' OR '1'='1")}`);
+    const yanit = await koordinator.get(`${YOL}?ara=${encodeURIComponent("' OR '1'='1")}`);
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<ListeYaniti>(yanit).veri).toEqual([]);
@@ -137,7 +146,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
   it('SQL enjeksiyon denemesi tabloyu değiştirmez (DROP ifadesi metin olarak aranır)', async () => {
     await aramaVerisiKur();
 
-    await request(app).get(`${YOL}?ara=${encodeURIComponent("'; DROP TABLE yetkinlik; --")}`);
+    await koordinator.get(`${YOL}?ara=${encodeURIComponent("'; DROP TABLE yetkinlik; --")}`);
 
     const sayi = await havuz.query<{ n: number }>('SELECT count(*)::int AS n FROM yetkinlik');
     expect(sayi.rows[0]?.n).toBe(8);
@@ -162,7 +171,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
     const diger = await kategoriEkle(havuz, 'Diğer Kategori');
     await yetkinlikEkle(havuz, { kategoriId: diger, ad: 'Docker' });
 
-    const yanit = await request(app).get(`${YOL}?kategori_id=${String(diger)}`);
+    const yanit = await koordinator.get(`${YOL}?kategori_id=${String(diger)}`);
 
     expect(govdeOku<ListeYaniti>(yanit).veri.map((y) => y.ad)).toEqual(['Docker']);
   });
@@ -170,7 +179,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
   it('eşleşmeyen kategori_id için boş liste döner', async () => {
     await aramaVerisiKur();
 
-    const yanit = await request(app).get(`${YOL}?kategori_id=32000`);
+    const yanit = await koordinator.get(`${YOL}?kategori_id=32000`);
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<ListeYaniti>(yanit)).toEqual({
@@ -184,7 +193,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
     const diger = await kategoriEkle(havuz, 'Başka Kategori');
     await yetkinlikEkle(havuz, { kategoriId: diger, ad: 'Pythonic Test' });
 
-    const yanit = await request(app).get(
+    const yanit = await koordinator.get(
       `${YOL}?ara=python&kategori_id=${String(kategoriId)}&limit=1`,
     );
 
@@ -193,8 +202,8 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
   });
 
   it('ara 100 karakteri aşarsa veya yalnızca boşluksa 422 döner', async () => {
-    const uzun = await request(app).get(`${YOL}?ara=${'a'.repeat(101)}`);
-    const bos = await request(app).get(`${YOL}?ara=%20%20%20`);
+    const uzun = await koordinator.get(`${YOL}?ara=${'a'.repeat(101)}`);
+    const bos = await koordinator.get(`${YOL}?ara=%20%20%20`);
 
     expect(uzun.status).toBe(422);
     expect(hataGovdesi(uzun).hata.alanlar).toHaveProperty('ara');
@@ -203,7 +212,7 @@ describe('GET /api/v1/yetkinlikler (liste ve arama)', () => {
   });
 
   it('kategori_id 0 için 422 döner', async () => {
-    const yanit = await request(app).get(`${YOL}?kategori_id=0`);
+    const yanit = await koordinator.get(`${YOL}?kategori_id=0`);
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty('kategori_id');
@@ -215,7 +224,7 @@ describe('GET /api/v1/yetkinlikler/:id', () => {
     const kategoriId = await kategoriEkle(havuz, 'Veri Tabanı Getir');
     const id = await yetkinlikEkle(havuz, { kategoriId, ad: 'PostgreSQL Getir' });
 
-    const yanit = await request(app).get(`${YOL}/${String(id)}`);
+    const yanit = await koordinator.get(`${YOL}/${String(id)}`);
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<YetkinlikYanit>(yanit)).toEqual({
@@ -228,7 +237,7 @@ describe('GET /api/v1/yetkinlikler/:id', () => {
   });
 
   it('var olmayan yetkinlik için 404 "Yetkinlik bulunamadı" döner', async () => {
-    const yanit = await request(app).get(`${YOL}/999`);
+    const yanit = await koordinator.get(`${YOL}/999`);
 
     expect(yanit.status).toBe(404);
     expect(hataGovdesi(yanit).hata.kod).toBe('KAYIT_BULUNAMADI');
@@ -237,13 +246,13 @@ describe('GET /api/v1/yetkinlikler/:id', () => {
   });
 
   it.each(['abc', '0', '-5'])('geçersiz kimlik "%s" için 400 döner', async (kimlik) => {
-    const yanit = await request(app).get(`${YOL}/${kimlik}`);
+    const yanit = await koordinator.get(`${YOL}/${kimlik}`);
 
     expect(yanit.status).toBe(400);
   });
 
   it('SMALLINT aralığını aşan kimlik (40000) için 404 döner', async () => {
-    const yanit = await request(app).get(`${YOL}/40000`);
+    const yanit = await koordinator.get(`${YOL}/40000`);
 
     expect(yanit.status).toBe(404);
   });
@@ -253,7 +262,7 @@ describe('POST /api/v1/yetkinlikler (AK-09)', () => {
   it('geçerli veriyle 201, Location başlığı ve kategori adıyla YetkinlikDTO döner', async () => {
     const kategoriId = await kategoriEkle(havuz, 'Framework Test');
 
-    const yanit = await request(app).post(YOL).send({ ad: 'Express', kategori_id: kategoriId });
+    const yanit = await koordinator.post(YOL).send({ ad: 'Express', kategori_id: kategoriId });
 
     expect(yanit.status).toBe(201);
     const yetkinlik = govdeOku<YetkinlikYanit>(yanit);
@@ -268,7 +277,7 @@ describe('POST /api/v1/yetkinlikler (AK-09)', () => {
   it('ad trim edilir ve aciklama boşsa null kaydedilir', async () => {
     const kategoriId = await kategoriEkle(havuz);
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .post(YOL)
       .send({ ad: '  Redis  ', kategori_id: kategoriId, aciklama: '   ' });
 
@@ -277,9 +286,9 @@ describe('POST /api/v1/yetkinlikler (AK-09)', () => {
 
   it('aynı adla ikinci kayıt 409 BENZERSIZ_CAKISMA ile ad alanını işaret eder (AK-09)', async () => {
     const kategoriId = await kategoriEkle(havuz);
-    await request(app).post(YOL).send({ ad: 'Kafka', kategori_id: kategoriId });
+    await koordinator.post(YOL).send({ ad: 'Kafka', kategori_id: kategoriId });
 
-    const yanit = await request(app).post(YOL).send({ ad: 'Kafka', kategori_id: kategoriId });
+    const yanit = await koordinator.post(YOL).send({ ad: 'Kafka', kategori_id: kategoriId });
 
     expect(yanit.status).toBe(409);
     expect(hataGovdesi(yanit).hata.kod).toBe('BENZERSIZ_CAKISMA');
@@ -289,22 +298,22 @@ describe('POST /api/v1/yetkinlikler (AK-09)', () => {
 
   it('büyük/küçük harf farklı aynı ad ayrı kayıt olarak kabul edilir (sözleşme 10.1 madde 2 bilinen sınır)', async () => {
     const kategoriId = await kategoriEkle(havuz);
-    await request(app).post(YOL).send({ ad: 'Kubernetes', kategori_id: kategoriId });
+    await koordinator.post(YOL).send({ ad: 'Kubernetes', kategori_id: kategoriId });
 
-    const yanit = await request(app).post(YOL).send({ ad: 'kubernetes', kategori_id: kategoriId });
+    const yanit = await koordinator.post(YOL).send({ ad: 'kubernetes', kategori_id: kategoriId });
 
     expect(yanit.status).toBe(201);
   });
 
   it('kategori_id eksikse 422 kategori_id "Bu alan zorunludur" döner (AK-09)', async () => {
-    const yanit = await request(app).post(YOL).send({ ad: 'Go' });
+    const yanit = await koordinator.post(YOL).send({ ad: 'Go' });
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ kategori_id: MESAJ.alan.zorunlu });
   });
 
   it('var olmayan kategori (aralık içinde) 422 kategori_id "Seçilen kategori bulunamadı" döner', async () => {
-    const yanit = await request(app).post(YOL).send({ ad: 'Go', kategori_id: 32000 });
+    const yanit = await koordinator.post(YOL).send({ ad: 'Go', kategori_id: 32000 });
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({
@@ -315,7 +324,7 @@ describe('POST /api/v1/yetkinlikler (AK-09)', () => {
   it('ad 100 karakteri aşarsa 422 döner', async () => {
     const kategoriId = await kategoriEkle(havuz);
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .post(YOL)
       .send({ ad: 'a'.repeat(101), kategori_id: kategoriId });
 
@@ -324,7 +333,7 @@ describe('POST /api/v1/yetkinlikler (AK-09)', () => {
   });
 
   it('bozuk JSON ile 400 döner', async () => {
-    const yanit = await request(app)
+    const yanit = await koordinator
       .post(YOL)
       .set('Content-Type', 'application/json')
       .send('{"ad":');
@@ -338,9 +347,7 @@ describe('PATCH /api/v1/yetkinlikler/:id', () => {
     const kategoriId = await kategoriEkle(havuz);
     const id = await yetkinlikEkle(havuz, { kategoriId, ad: 'Eski Ad' });
 
-    const yanit = await request(app)
-      .patch(`${YOL}/${String(id)}`)
-      .send({ ad: 'Yeni Ad' });
+    const yanit = await koordinator.patch(`${YOL}/${String(id)}`).send({ ad: 'Yeni Ad' });
 
     expect(yanit.status).toBe(200);
     expect(govdeOku<YetkinlikYanit>(yanit).ad).toBe('Yeni Ad');
@@ -351,9 +358,7 @@ describe('PATCH /api/v1/yetkinlikler/:id', () => {
     const yeni = await kategoriEkle(havuz, 'Yeni Kategori');
     const id = await yetkinlikEkle(havuz, { kategoriId: eski });
 
-    const yanit = await request(app)
-      .patch(`${YOL}/${String(id)}`)
-      .send({ kategori_id: yeni });
+    const yanit = await koordinator.patch(`${YOL}/${String(id)}`).send({ kategori_id: yeni });
 
     expect(govdeOku<YetkinlikYanit>(yanit)).toMatchObject({
       kategori_id: yeni,
@@ -375,7 +380,7 @@ describe('PATCH /api/v1/yetkinlikler/:id', () => {
       yetkinlikId: id,
     });
 
-    const yanit = await request(app)
+    const yanit = await koordinator
       .patch(`${YOL}/${String(id)}`)
       .send({ ad: 'Kullanımda Yeni Ad' });
 
@@ -386,13 +391,9 @@ describe('PATCH /api/v1/yetkinlikler/:id', () => {
   it('aciklama null gönderilirse temizlenir', async () => {
     const kategoriId = await kategoriEkle(havuz);
     const id = await yetkinlikEkle(havuz, { kategoriId });
-    await request(app)
-      .patch(`${YOL}/${String(id)}`)
-      .send({ aciklama: 'Bir açıklama' });
+    await koordinator.patch(`${YOL}/${String(id)}`).send({ aciklama: 'Bir açıklama' });
 
-    const yanit = await request(app)
-      .patch(`${YOL}/${String(id)}`)
-      .send({ aciklama: null });
+    const yanit = await koordinator.patch(`${YOL}/${String(id)}`).send({ aciklama: null });
 
     expect(govdeOku<YetkinlikYanit>(yanit).aciklama).toBeNull();
   });
@@ -402,9 +403,7 @@ describe('PATCH /api/v1/yetkinlikler/:id', () => {
     await yetkinlikEkle(havuz, { kategoriId, ad: 'Mevcut Yetkinlik' });
     const id = await yetkinlikEkle(havuz, { kategoriId, ad: 'Diğer Yetkinlik' });
 
-    const yanit = await request(app)
-      .patch(`${YOL}/${String(id)}`)
-      .send({ ad: 'Mevcut Yetkinlik' });
+    const yanit = await koordinator.patch(`${YOL}/${String(id)}`).send({ ad: 'Mevcut Yetkinlik' });
 
     expect(yanit.status).toBe(409);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ ad: MESAJ.yetkinlik.zatenMevcut });
@@ -414,9 +413,7 @@ describe('PATCH /api/v1/yetkinlikler/:id', () => {
     const kategoriId = await kategoriEkle(havuz);
     const id = await yetkinlikEkle(havuz, { kategoriId });
 
-    const yanit = await request(app)
-      .patch(`${YOL}/${String(id)}`)
-      .send({ kategori_id: 32000 });
+    const yanit = await koordinator.patch(`${YOL}/${String(id)}`).send({ kategori_id: 32000 });
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({
@@ -428,20 +425,16 @@ describe('PATCH /api/v1/yetkinlikler/:id', () => {
     const kategoriId = await kategoriEkle(havuz);
     const id = await yetkinlikEkle(havuz, { kategoriId });
 
-    const bos = await request(app)
-      .patch(`${YOL}/${String(id)}`)
-      .send({});
-    const nul = await request(app)
-      .patch(`${YOL}/${String(id)}`)
-      .send({ ad: null });
+    const bos = await koordinator.patch(`${YOL}/${String(id)}`).send({});
+    const nul = await koordinator.patch(`${YOL}/${String(id)}`).send({ ad: null });
 
     expect(hataGovdesi(bos).hata.alanlar).toEqual({ _genel: MESAJ.alan.enAzBirAlan });
     expect(hataGovdesi(nul).hata.alanlar).toEqual({ ad: MESAJ.alan.bosOlamaz });
   });
 
   it('var olmayan yetkinlik için 404 döner; geçersiz kimlik için 400', async () => {
-    const bulunamadi = await request(app).patch(`${YOL}/999`).send({ ad: 'X Yetkinlik' });
-    const gecersiz = await request(app).patch(`${YOL}/abc`).send({ ad: 'X Yetkinlik' });
+    const bulunamadi = await koordinator.patch(`${YOL}/999`).send({ ad: 'X Yetkinlik' });
+    const gecersiz = await koordinator.patch(`${YOL}/abc`).send({ ad: 'X Yetkinlik' });
 
     expect(bulunamadi.status).toBe(404);
     expect(gecersiz.status).toBe(400);
@@ -453,8 +446,8 @@ describe('DELETE /api/v1/yetkinlikler/:id (AK-08)', () => {
     const kategoriId = await kategoriEkle(havuz);
     const id = await yetkinlikEkle(havuz, { kategoriId });
 
-    const yanit = await request(app).delete(`${YOL}/${String(id)}`);
-    const sonra = await request(app).get(`${YOL}/${String(id)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(id)}`);
+    const sonra = await koordinator.get(`${YOL}/${String(id)}`);
 
     expect(yanit.status).toBe(204);
     expect(yanit.text).toBe('');
@@ -468,14 +461,14 @@ describe('DELETE /api/v1/yetkinlikler/:id (AK-08)', () => {
     const poz = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
     await pozisyonYetkinlikEkle(havuz, { pozisyonId: poz, yetkinlikId: id });
 
-    const yanit = await request(app).delete(`${YOL}/${String(id)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(id)}`);
 
     expect(yanit.status).toBe(409);
     expect(hataGovdesi(yanit).hata.kod).toBe('KULLANIMDA');
     expect(hataGovdesi(yanit).hata.mesaj).toBe(
       'Bu yetkinlik kullanımda olduğu için silinemez (pozisyon: 1).',
     );
-    const hala = await request(app).get(`${YOL}/${String(id)}`);
+    const hala = await koordinator.get(`${YOL}/${String(id)}`);
     expect(hala.status).toBe(200);
     expectTemizHataYaniti(yanit);
   });
@@ -487,7 +480,7 @@ describe('DELETE /api/v1/yetkinlikler/:id (AK-08)', () => {
     const ogrenci = await ogrenciEkle(havuz, { koordinatorId });
     await ogrenciYetkinlikEkle(havuz, { ogrenciId: ogrenci, yetkinlikId: id });
 
-    const yanit = await request(app).delete(`${YOL}/${String(id)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(id)}`);
 
     expect(yanit.status).toBe(409);
     expect(hataGovdesi(yanit).hata.mesaj).toBe(
@@ -507,7 +500,7 @@ describe('DELETE /api/v1/yetkinlikler/:id (AK-08)', () => {
       yetkinlikId: id,
     });
 
-    const yanit = await request(app).delete(`${YOL}/${String(id)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(id)}`);
 
     expect(hataGovdesi(yanit).hata.mesaj).toBe(
       'Bu yetkinlik kullanımda olduğu için silinemez (talep: 1).',
@@ -526,7 +519,7 @@ describe('DELETE /api/v1/yetkinlikler/:id (AK-08)', () => {
     await ogrenciYetkinlikEkle(havuz, { ogrenciId: o1, yetkinlikId: id });
     await ogrenciYetkinlikEkle(havuz, { ogrenciId: o2, yetkinlikId: id, seviyeId: 2 });
 
-    const yanit = await request(app).delete(`${YOL}/${String(id)}`);
+    const yanit = await koordinator.delete(`${YOL}/${String(id)}`);
 
     expect(hataGovdesi(yanit).hata.mesaj).toBe(
       'Bu yetkinlik kullanımda olduğu için silinemez (pozisyon: 1, öğrenci kaydı: 2).',
@@ -534,14 +527,14 @@ describe('DELETE /api/v1/yetkinlikler/:id (AK-08)', () => {
   });
 
   it('var olmayan yetkinlik için 404 döner', async () => {
-    const yanit = await request(app).delete(`${YOL}/999`);
+    const yanit = await koordinator.delete(`${YOL}/999`);
 
     expect(yanit.status).toBe(404);
     expect(hataGovdesi(yanit).hata.mesaj).toBe(MESAJ.yetkinlik.bulunamadi);
   });
 
   it('geçersiz kimlik için 400 döner', async () => {
-    const yanit = await request(app).delete(`${YOL}/abc`);
+    const yanit = await koordinator.delete(`${YOL}/abc`);
 
     expect(yanit.status).toBe(400);
   });

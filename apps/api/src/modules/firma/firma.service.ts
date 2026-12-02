@@ -20,6 +20,8 @@ import {
   type FirmaRow,
   type SektorRow,
 } from './firma.repository.js';
+import type { Aktor } from '../oturum/aktor.js';
+import { firmaKaydinaErisebilir } from '../yetki/kapsam.js';
 import type { FirmaGuncellemeGovde, FirmaKayitGovde, FirmaListeSorgusu } from './firma.schemas.js';
 
 // Yanıt nesneleri (sözleşme 4.0.5). Yanıt her zaman bu DTO'dan üretilir;
@@ -76,9 +78,9 @@ export interface FirmaServisi {
   listele(sorgu: FirmaListeSorgusu): Promise<SayfaliYanit<FirmaDTO>>;
   getir(id: number): Promise<FirmaDTO>;
   kaydet(girdi: FirmaKayitGovde): Promise<FirmaDTO>;
-  guncelle(id: number, girdi: FirmaGuncellemeGovde): Promise<FirmaDTO>;
-  pasiflestir(id: number): Promise<FirmaPasiflestirSonucu>;
-  aktiflestir(id: number): Promise<FirmaDTO>;
+  guncelle(aktor: Aktor, id: number, girdi: FirmaGuncellemeGovde): Promise<FirmaDTO>;
+  pasiflestir(aktor: Aktor, id: number): Promise<FirmaPasiflestirSonucu>;
+  aktiflestir(aktor: Aktor, id: number): Promise<FirmaDTO>;
   sektorleriListele(): Promise<{ veri: SektorDTO[] }>;
 }
 
@@ -142,7 +144,9 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
       return firmaDtoOlustur(satir);
     },
 
-    async guncelle(id, girdi) {
+    async guncelle(aktor, id, girdi) {
+      // Firma kaydında kimliğin kendisi sahiplik anahtarıdır: kapsam dışı = var olmayan kayıtla aynı 404.
+      if (!firmaKaydinaErisebilir(aktor, id)) throw kayitBulunamadi(MESAJ.firma.bulunamadi);
       // Tek UPDATE (beyaz liste SET). Transaction gerekmez.
       const guncellendi = await islemde('guncelleme', () => updateFirmaProfil(pool, id, girdi));
       if (!guncellendi) {
@@ -151,7 +155,8 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
       return firmaDtoOlustur(await firmaGetirZorunlu(id));
     },
 
-    async pasiflestir(id) {
+    async pasiflestir(aktor, id) {
+      if (!firmaKaydinaErisebilir(aktor, id)) throw kayitBulunamadi(MESAJ.firma.bulunamadi);
       // Tek transaction: hesap pasifleşir, aktif pozisyonlar kapanır, bekleyen
       // başvurular reddedilir. Biri başarısız olursa hiçbiri kalıcı olmaz (AK-04).
       return islemde('guncelleme', () =>
@@ -186,7 +191,8 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
       );
     },
 
-    async aktiflestir(id) {
+    async aktiflestir(aktor, id) {
+      if (!firmaKaydinaErisebilir(aktor, id)) throw kayitBulunamadi(MESAJ.firma.bulunamadi);
       // Pozisyonlar otomatik açılmaz (İK-49); yalnızca hesap aktif edilir.
       // Idempotent: zaten aktif hesapta UPDATE aynı değeri yazar. Tek UPDATE (sözleşme 4.1.7):
       // önceden SELECT yapılmaz; firma yoksa UPDATE satır döndürmez → 404.

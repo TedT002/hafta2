@@ -6,6 +6,7 @@ import bcrypt from 'bcrypt';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import { koordinatorOturumu, oturumlu } from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku, hataGovdesi } from '../helpers/http.js';
 import { firmaEkle, koordinatorEkle, ogrenciEkle } from '../setup/fixtures.js';
@@ -652,7 +653,9 @@ describe('yönlendirme: mevcut uçlarla çakışma yok (404/405 regresyonu)', ()
     const k1 = await koordinatorEkle(havuz);
     await kaydol(gecerliGovde());
 
-    const yanit = await request(app).get(`${YOL}?koordinator_id=${String(k1)}`);
+    const koordinatorIstemci = oturumlu(app, await koordinatorOturumu(havuz, k1));
+
+    const yanit = await koordinatorIstemci.get(`${YOL}?koordinator_id=${String(k1)}`);
 
     expect(yanit.status).toBe(200);
     const liste = govdeOku<{ veri: { ogrenci_no: string }[]; sayfalama: { toplam: number } }>(

@@ -5,6 +5,13 @@ import request from 'supertest';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import {
+  firmaOturumu,
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku, hataGovdesi } from '../helpers/http.js';
 import {
@@ -56,14 +63,28 @@ interface ListeYaniti {
 
 let havuz: pg.Pool;
 let app: Express;
+// f: testin kurduğu firmanın oturumu (pozisyon yazmaları sahibi firmayla yapılır); genel: kapsamsız okuma için koordinatör.
+let firmaOturum: TestOturumu;
+let genelOturum: TestOturumu;
+let f: OturumluIstemci;
+let genel: OturumluIstemci;
+
+async function firmaKur(parametre?: Parameters<typeof firmaEkle>[1]) {
+  const firma = await firmaEkle(havuz, parametre);
+  firmaOturum = await firmaOturumu(havuz, firma.firmaId);
+  return firma;
+}
 
 beforeAll(() => {
   havuz = createTestPool();
   app = createTestApp(havuz);
+  f = oturumlu(app, () => firmaOturum);
+  genel = oturumlu(app, () => genelOturum);
 });
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  genelOturum = await koordinatorOturumu(havuz, await koordinatorEkle(havuz));
 });
 
 afterAll(async () => {
@@ -77,7 +98,7 @@ const GECERLI = {
 };
 
 async function aramaIdleri(): Promise<number[]> {
-  const yanit = await request(app).get(`${YOL}?limit=100`).expect(200);
+  const yanit = await genel.get(`${YOL}?limit=100`).expect(200);
   return govdeOku<ListeYaniti>(yanit).veri.map((p) => p.pozisyon_id);
 }
 
@@ -96,11 +117,8 @@ async function basvuruDurumu(
 
 describe('POST /pozisyonlar (AC-15.1, İK-39)', () => {
   it('başlık, tür ve çalışma şekliyle oluşturulur, 201 + Location, aktif listelenir', async () => {
-    const firma = await firmaEkle(havuz);
-    const yanit = await request(app)
-      .post(YOL)
-      .send({ ...GECERLI, firma_id: firma.firmaId })
-      .expect(201);
+    const firma = await firmaKur();
+    const yanit = await f.post(YOL).send(GECERLI).expect(201);
     const poz = govdeOku<PozisyonYaniti>(yanit);
 
     expect(poz).toMatchObject({
@@ -114,26 +132,21 @@ describe('POST /pozisyonlar (AC-15.1, İK-39)', () => {
     });
     expect(yanit.headers.location).toBe(`${YOL}/${String(poz.pozisyon_id)}`);
     expect(await aramaIdleri()).toContain(poz.pozisyon_id);
-    await request(app)
-      .get(`${YOL}/${String(poz.pozisyon_id)}`)
-      .expect(200);
+    await genel.get(`${YOL}/${String(poz.pozisyon_id)}`).expect(200);
   });
 
   it('opsiyonel alanlar kaydedilir; boş metin null olur', async () => {
-    const firma = await firmaEkle(havuz);
-    const yanit = await request(app)
+    await firmaKur();
+    const yanit = await f
       .post(YOL)
-      .send({ ...GECERLI, firma_id: firma.firmaId, aciklama: 'REST API', sehir: '  ' })
+      .send({ ...GECERLI, aciklama: 'REST API', sehir: '  ' })
       .expect(201);
     expect(govdeOku<PozisyonYaniti>(yanit)).toMatchObject({ aciklama: 'REST API', sehir: null });
   });
 
   it('sektörü boş firma pozisyon oluşturamaz → 422 IS_KURALI_IHLALI (İK-39); kayıt oluşmaz', async () => {
-    const firma = await firmaEkle(havuz, { sektorId: null });
-    const yanit = await request(app)
-      .post(YOL)
-      .send({ ...GECERLI, firma_id: firma.firmaId })
-      .expect(422);
+    await firmaKur({ sektorId: null });
+    const yanit = await f.post(YOL).send(GECERLI).expect(422);
     const hata = hataGovdesi(yanit).hata;
     expect(hata.kod).toBe('IS_KURALI_IHLALI');
     expect(hata.mesaj).toBe(MESAJ.ik.IK39Pozisyon);
@@ -141,48 +154,51 @@ describe('POST /pozisyonlar (AC-15.1, İK-39)', () => {
     expect(sayim.rows[0]?.n).toBe(0);
   });
 
-  it('olmayan firma → 422 (alanlar.firma_id)', async () => {
-    const yanit = await request(app)
-      .post(YOL)
-      .send({ ...GECERLI, firma_id: 999999 })
-      .expect(422);
-    expect(hataGovdesi(yanit).hata.alanlar).toEqual({ firma_id: MESAJ.pozisyon.firmaBulunamadi });
+  it('gövdede firma_id gönderilirse 422 "kabul edilmez"; firma oturumdan gelir (sözleşme 6.7)', async () => {
+    const firma = await firmaKur();
+    const baskasi = await firmaEkle(havuz);
+    for (const firmaId of [firma.firmaId, baskasi.firmaId, 999999]) {
+      const yanit = await f
+        .post(YOL)
+        .send({ ...GECERLI, firma_id: firmaId })
+        .expect(422);
+      expect(hataGovdesi(yanit).hata.alanlar).toEqual({ firma_id: MESAJ.alan.kabulEdilmez });
+    }
+    const sayim = await havuz.query<{ n: number }>('SELECT count(*)::int AS n FROM pozisyon');
+    expect(sayim.rows[0]?.n).toBe(0);
   });
 
-  it('pasif hesaplı firma pozisyon açamaz → 409 DURUM_CAKISMASI', async () => {
-    const firma = await firmaEkle(havuz, { aktif: false });
-    const yanit = await request(app)
-      .post(YOL)
-      .send({ ...GECERLI, firma_id: firma.firmaId })
-      .expect(409);
-    expect(hataGovdesi(yanit).hata.kod).toBe('DURUM_CAKISMASI');
+  it('pozisyon her zaman oturumdaki firmaya açılır', async () => {
+    const firma = await firmaKur();
+    await firmaEkle(havuz);
+    const yanit = await f.post(YOL).send(GECERLI).expect(201);
+    expect(govdeOku<PozisyonYaniti>(yanit).firma_id).toBe(firma.firmaId);
+  });
+
+  it('pasif hesaplı firmanın oturumu geçersizdir → 401 (İK-45); pozisyon açılmaz', async () => {
+    await firmaKur({ aktif: false });
+    const yanit = await f.post(YOL).send(GECERLI).expect(401);
+    expect(hataGovdesi(yanit).hata.kod).toBe('KIMLIK_DOGRULANMADI');
+    const sayim = await havuz.query<{ n: number }>('SELECT count(*)::int AS n FROM pozisyon');
+    expect(sayim.rows[0]?.n).toBe(0);
   });
 
   it('aynı firmada aynı başlık → 409 BENZERSIZ_CAKISMA; başka firmada serbest', async () => {
-    const firma = await firmaEkle(havuz);
+    await firmaKur();
     const diger = await firmaEkle(havuz);
-    await request(app)
-      .post(YOL)
-      .send({ ...GECERLI, firma_id: firma.firmaId })
-      .expect(201);
-    const yanit = await request(app)
-      .post(YOL)
-      .send({ ...GECERLI, firma_id: firma.firmaId })
-      .expect(409);
+    await f.post(YOL).send(GECERLI).expect(201);
+    const yanit = await f.post(YOL).send(GECERLI).expect(409);
     expect(hataGovdesi(yanit).hata.kod).toBe('BENZERSIZ_CAKISMA');
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ baslik: MESAJ.pozisyon.baslikVar });
-    await request(app)
-      .post(YOL)
-      .send({ ...GECERLI, firma_id: diger.firmaId })
-      .expect(201);
+    firmaOturum = await firmaOturumu(havuz, diger.firmaId);
+    await f.post(YOL).send(GECERLI).expect(201);
   });
 
   it('gövde doğrulaması: eksik zorunlu, geçersiz enum, uzun başlık, bilinmeyen alan → 422', async () => {
-    const firma = await firmaEkle(havuz);
-    const yanit = await request(app)
+    await firmaKur();
+    const yanit = await f
       .post(YOL)
       .send({
-        firma_id: firma.firmaId,
         baslik: 'x'.repeat(151),
         pozisyon_turu: 'tam_zamanli',
         aktif_mi: false,
@@ -199,14 +215,14 @@ describe('POST /pozisyonlar (AC-15.1, İK-39)', () => {
 
 describe('PATCH /pozisyonlar/:id', () => {
   it('verilen alanlar güncellenir, diğerleri korunur; null ile temizlenir', async () => {
-    const firma = await firmaEkle(havuz);
+    const firma = await firmaKur();
     const id = await pozisyonEkle(havuz, {
       firmaId: firma.firmaId,
       baslik: 'Eski',
       aciklama: 'a',
       sehir: 'Ankara',
     });
-    const yanit = await request(app)
+    const yanit = await f
       .patch(`${YOL}/${String(id)}`)
       .send({ baslik: 'Yeni', sehir: null, calisma_sekli: 'uzaktan' })
       .expect(200);
@@ -220,37 +236,37 @@ describe('PATCH /pozisyonlar/:id', () => {
   });
 
   it('boş gövde, firma_id/aktif_mi alanı → 422', async () => {
-    const firma = await firmaEkle(havuz);
+    const firma = await firmaKur();
     const id = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
-    const bos = await request(app)
+    const bos = await f
       .patch(`${YOL}/${String(id)}`)
       .send({})
       .expect(422);
     expect(hataGovdesi(bos).hata.alanlar).toBeDefined();
-    await request(app)
+    await f
       .patch(`${YOL}/${String(id)}`)
       .send({ aktif_mi: true })
       .expect(422);
-    await request(app)
+    await f
       .patch(`${YOL}/${String(id)}`)
       .send({ firma_id: 1 })
       .expect(422);
   });
 
   it('olmayan → 404; biçim hatası → 400; pasif pozisyon → 409; başlık çakışması → 409', async () => {
-    const firma = await firmaEkle(havuz);
+    const firma = await firmaKur();
     const id = await pozisyonEkle(havuz, { firmaId: firma.firmaId, baslik: 'A' });
     await pozisyonEkle(havuz, { firmaId: firma.firmaId, baslik: 'B' });
     const pasif = await pozisyonEkle(havuz, { firmaId: firma.firmaId, aktif: false });
 
-    await request(app).patch(`${YOL}/999999`).send({ baslik: 'X' }).expect(404);
-    await request(app).patch(`${YOL}/abc`).send({ baslik: 'X' }).expect(400);
-    const pasifYanit = await request(app)
+    await f.patch(`${YOL}/999999`).send({ baslik: 'X' }).expect(404);
+    await f.patch(`${YOL}/abc`).send({ baslik: 'X' }).expect(400);
+    const pasifYanit = await f
       .patch(`${YOL}/${String(pasif)}`)
       .send({ baslik: 'X' })
       .expect(409);
     expect(hataGovdesi(pasifYanit).hata.kod).toBe('DURUM_CAKISMASI');
-    const cakisma = await request(app)
+    const cakisma = await f
       .patch(`${YOL}/${String(id)}`)
       .send({ baslik: 'B' })
       .expect(409);
@@ -260,7 +276,7 @@ describe('PATCH /pozisyonlar/:id', () => {
 
 describe('DELETE /pozisyonlar/:id (pasifleştirme, AC-15.4)', () => {
   async function kurulum() {
-    const firma = await firmaEkle(havuz);
+    const firma = await firmaKur();
     const koordinator = await koordinatorEkle(havuz);
     const pozisyonId = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
     const digerPozisyonId = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
@@ -286,9 +302,7 @@ describe('DELETE /pozisyonlar/:id (pasifleştirme, AC-15.4)', () => {
     });
     const baskaPozisyon = await basvuruEkle(havuz, { ogrenciId: o1, pozisyonId: digerPozisyonId });
 
-    const yanit = await request(app)
-      .delete(`${YOL}/${String(pozisyonId)}`)
-      .expect(200);
+    const yanit = await f.delete(`${YOL}/${String(pozisyonId)}`).expect(200);
     const sonuc = govdeOku<{
       pozisyon: PozisyonYaniti;
       etkilenen: { basvuru_reddedilen: number };
@@ -313,23 +327,17 @@ describe('DELETE /pozisyonlar/:id (pasifleştirme, AC-15.4)', () => {
       ogrenciId: ogrenciler[0],
       pozisyonId,
     });
-    await request(app)
-      .delete(`${YOL}/${String(pozisyonId)}`)
-      .expect(200);
+    await f.delete(`${YOL}/${String(pozisyonId)}`).expect(200);
     expect((await basvuruDurumu(basvuruId)).durum).toBe('kabul');
   });
 
   it('pasif pozisyon aramada ve detayda görünmez, başvuru kabul etmez (İK-18)', async () => {
     const { pozisyonId, ogrenciler } = await kurulum();
     expect(await aramaIdleri()).toContain(pozisyonId);
-    await request(app)
-      .delete(`${YOL}/${String(pozisyonId)}`)
-      .expect(200);
+    await f.delete(`${YOL}/${String(pozisyonId)}`).expect(200);
 
     expect(await aramaIdleri()).not.toContain(pozisyonId);
-    await request(app)
-      .get(`${YOL}/${String(pozisyonId)}`)
-      .expect(404);
+    await genel.get(`${YOL}/${String(pozisyonId)}`).expect(404);
     await expect(basvuruEkle(havuz, { ogrenciId: ogrenciler[0], pozisyonId })).rejects.toThrow(
       /İK-18/,
     );
@@ -337,17 +345,13 @@ describe('DELETE /pozisyonlar/:id (pasifleştirme, AC-15.4)', () => {
 
   it('idempotent: ikinci çağrı 200 ve 0 ret; olmayan → 404; biçim → 400', async () => {
     const { pozisyonId } = await kurulum();
-    await request(app)
-      .delete(`${YOL}/${String(pozisyonId)}`)
-      .expect(200);
-    const ikinci = await request(app)
-      .delete(`${YOL}/${String(pozisyonId)}`)
-      .expect(200);
+    await f.delete(`${YOL}/${String(pozisyonId)}`).expect(200);
+    const ikinci = await f.delete(`${YOL}/${String(pozisyonId)}`).expect(200);
     expect(
       govdeOku<{ etkilenen: { basvuru_reddedilen: number } }>(ikinci).etkilenen.basvuru_reddedilen,
     ).toBe(0);
-    await request(app).delete(`${YOL}/999999`).expect(404);
-    await request(app).delete(`${YOL}/abc`).expect(400);
+    await f.delete(`${YOL}/999999`).expect(404);
+    await f.delete(`${YOL}/abc`).expect(400);
   });
 
   it('tek transaction: ret adımı başarısız olursa pozisyon da aktif kalır (geri alma)', async () => {
@@ -361,9 +365,7 @@ describe('DELETE /pozisyonlar/:id (pasifleştirme, AC-15.4)', () => {
       CREATE TRIGGER trg_test_ret_patlat BEFORE UPDATE OF durum ON basvuru
       FOR EACH ROW WHEN (NEW.durum = 'ret') EXECUTE FUNCTION fn_test_ret_patlat()`);
     try {
-      await request(app)
-        .delete(`${YOL}/${String(pozisyonId)}`)
-        .expect(500);
+      await f.delete(`${YOL}/${String(pozisyonId)}`).expect(500);
     } finally {
       await havuz.query('DROP TRIGGER trg_test_ret_patlat ON basvuru');
       await havuz.query('DROP FUNCTION fn_test_ret_patlat()');
@@ -386,9 +388,7 @@ describe('DELETE /pozisyonlar/:id (pasifleştirme, AC-15.4)', () => {
         ogrenciler[0],
         pozisyonId,
       ]);
-      const bekleyenIstek = request(app)
-        .delete(`${YOL}/${String(pozisyonId)}`)
-        .then((y) => y);
+      const bekleyenIstek = f.delete(`${YOL}/${String(pozisyonId)}`).then((y) => y);
       await new Promise((coz) => setTimeout(coz, 300));
       await istemci.query('COMMIT');
       const yanit = await bekleyenIstek;
@@ -409,7 +409,7 @@ describe('DELETE /pozisyonlar/:id (pasifleştirme, AC-15.4)', () => {
 
 describe('POST /pozisyonlar/:id/yetkinlikler (AC-15.2, AC-15.3)', () => {
   async function kurulum() {
-    const firma = await firmaEkle(havuz);
+    const firma = await firmaKur();
     const pozisyonId = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
     const kategori = await kategoriEkle(havuz, 'Programlama Dili');
     const python = await yetkinlikEkle(havuz, { kategoriId: kategori, ad: 'Python' });
@@ -418,7 +418,7 @@ describe('POST /pozisyonlar/:id/yetkinlikler (AC-15.2, AC-15.3)', () => {
 
   it('"Python – en az Orta – koordinatör onaylı – zorunlu" eklenir ve detayda görünür', async () => {
     const { pozisyonId, python } = await kurulum();
-    const yanit = await request(app)
+    const yanit = await f
       .post(`${YOL}/${String(pozisyonId)}/yetkinlikler`)
       .send({ yetkinlik_id: python, min_seviye_id: 2, min_onay_duzeyi_id: 2, onem: 'zorunlu' })
       .expect(201);
@@ -436,15 +436,13 @@ describe('POST /pozisyonlar/:id/yetkinlikler (AC-15.2, AC-15.3)', () => {
       `${YOL}/${String(pozisyonId)}/yetkinlikler/${String(python)}`,
     );
 
-    const detay = await request(app)
-      .get(`${YOL}/${String(pozisyonId)}`)
-      .expect(200);
+    const detay = await genel.get(`${YOL}/${String(pozisyonId)}`).expect(200);
     expect(govdeOku<DetayYaniti>(detay).beklentiler).toEqual([govdeOku<BeklentiYaniti>(yanit)]);
   });
 
   it('onay düzeyi ve önem verilmezse varsayılanlar: Beyan, zorunlu', async () => {
     const { pozisyonId, python } = await kurulum();
-    const yanit = await request(app)
+    const yanit = await f
       .post(`${YOL}/${String(pozisyonId)}/yetkinlikler`)
       .send({ yetkinlik_id: python, min_seviye_id: 1 })
       .expect(201);
@@ -457,17 +455,15 @@ describe('POST /pozisyonlar/:id/yetkinlikler (AC-15.2, AC-15.3)', () => {
   it('aynı yetkinlik ikinci kez → 409 BENZERSIZ_CAKISMA; ilk beklenti değişmez', async () => {
     const { pozisyonId, python } = await kurulum();
     const adres = `${YOL}/${String(pozisyonId)}/yetkinlikler`;
-    await request(app).post(adres).send({ yetkinlik_id: python, min_seviye_id: 2 }).expect(201);
-    const yanit = await request(app)
+    await f.post(adres).send({ yetkinlik_id: python, min_seviye_id: 2 }).expect(201);
+    const yanit = await f
       .post(adres)
       .send({ yetkinlik_id: python, min_seviye_id: 3, onem: 'tercih' })
       .expect(409);
     const hata = hataGovdesi(yanit).hata;
     expect(hata.kod).toBe('BENZERSIZ_CAKISMA');
     expect(hata.alanlar).toEqual({ yetkinlik_id: MESAJ.pozisyon.beklentiVar });
-    const detay = await request(app)
-      .get(`${YOL}/${String(pozisyonId)}`)
-      .expect(200);
+    const detay = await genel.get(`${YOL}/${String(pozisyonId)}`).expect(200);
     expect(govdeOku<DetayYaniti>(detay).beklentiler).toMatchObject([
       { min_seviye_id: 2, onem: 'zorunlu' },
     ]);
@@ -476,7 +472,7 @@ describe('POST /pozisyonlar/:id/yetkinlikler (AC-15.2, AC-15.3)', () => {
   it('olmayan yetkinlik / seviye / onay düzeyi → 422 ve ilgili alan', async () => {
     const { pozisyonId, python } = await kurulum();
     const adres = `${YOL}/${String(pozisyonId)}/yetkinlikler`;
-    const yetkinlik = await request(app)
+    const yetkinlik = await f
       .post(adres)
       .send({ yetkinlik_id: 9999, min_seviye_id: 1 })
       .expect(422);
@@ -484,14 +480,11 @@ describe('POST /pozisyonlar/:id/yetkinlikler (AC-15.2, AC-15.3)', () => {
     expect(hataGovdesi(yetkinlik).hata.alanlar).toEqual({
       yetkinlik_id: MESAJ.pozisyon.yetkinlikBulunamadi,
     });
-    const seviye = await request(app)
-      .post(adres)
-      .send({ yetkinlik_id: python, min_seviye_id: 4 })
-      .expect(422);
+    const seviye = await f.post(adres).send({ yetkinlik_id: python, min_seviye_id: 4 }).expect(422);
     expect(hataGovdesi(seviye).hata.alanlar).toEqual({
       min_seviye_id: MESAJ.pozisyon.seviyeBulunamadi,
     });
-    const onay = await request(app)
+    const onay = await f
       .post(adres)
       .send({ yetkinlik_id: python, min_seviye_id: 1, min_onay_duzeyi_id: 4 })
       .expect(422);
@@ -506,7 +499,7 @@ describe('POST /pozisyonlar/:id/yetkinlikler (AC-15.2, AC-15.3)', () => {
 
   it('gövde doğrulaması: eksik alan, geçersiz önem, ondalık kimlik, bilinmeyen alan → 422', async () => {
     const { pozisyonId } = await kurulum();
-    const yanit = await request(app)
+    const yanit = await f
       .post(`${YOL}/${String(pozisyonId)}/yetkinlikler`)
       .send({ yetkinlik_id: 1.5, onem: 'belki', fazla: 1 })
       .expect(422);
@@ -517,12 +510,12 @@ describe('POST /pozisyonlar/:id/yetkinlikler (AC-15.2, AC-15.3)', () => {
 
   it('olmayan pozisyon → 404; pasif pozisyon → 409; biçim hatası → 400', async () => {
     const { python } = await kurulum();
-    const firma = await firmaEkle(havuz);
+    const firma = await firmaKur();
     const pasif = await pozisyonEkle(havuz, { firmaId: firma.firmaId, aktif: false });
     const govde = { yetkinlik_id: python, min_seviye_id: 1 };
-    await request(app).post(`${YOL}/999999/yetkinlikler`).send(govde).expect(404);
-    await request(app).post(`${YOL}/abc/yetkinlikler`).send(govde).expect(400);
-    const yanit = await request(app)
+    await f.post(`${YOL}/999999/yetkinlikler`).send(govde).expect(404);
+    await f.post(`${YOL}/abc/yetkinlikler`).send(govde).expect(400);
+    const yanit = await f
       .post(`${YOL}/${String(pasif)}/yetkinlikler`)
       .send(govde)
       .expect(409);
@@ -532,7 +525,7 @@ describe('POST /pozisyonlar/:id/yetkinlikler (AC-15.2, AC-15.3)', () => {
 
 describe('PATCH/DELETE /pozisyonlar/:id/yetkinlikler/:yetkinlikId', () => {
   async function kurulum() {
-    const firma = await firmaEkle(havuz);
+    const firma = await firmaKur();
     const pozisyonId = await pozisyonEkle(havuz, { firmaId: firma.firmaId });
     const kategori = await kategoriEkle(havuz);
     const yetkinlikId = await yetkinlikEkle(havuz, { kategoriId: kategori, ad: 'Docker' });
@@ -543,7 +536,7 @@ describe('PATCH/DELETE /pozisyonlar/:id/yetkinlikler/:yetkinlikId', () => {
 
   it('PATCH: verilen alanlar değişir, diğerleri korunur', async () => {
     const { pozisyonId, yetkinlikId } = await kurulum();
-    const yanit = await request(app)
+    const yanit = await f
       .patch(`${YOL}/${String(pozisyonId)}/yetkinlikler/${String(yetkinlikId)}`)
       .send({ min_seviye_id: 3, onem: 'tercih' })
       .expect(200);
@@ -559,21 +552,18 @@ describe('PATCH/DELETE /pozisyonlar/:id/yetkinlikler/:yetkinlikId', () => {
   it('PATCH: olmayan beklenti → 404; geçersiz seviye → 422; boş gövde / yetkinlik_id → 422', async () => {
     const { pozisyonId, yetkinlikId, bos } = await kurulum();
     const adres = (y: number): string => `${YOL}/${String(pozisyonId)}/yetkinlikler/${String(y)}`;
-    await request(app).patch(adres(bos)).send({ onem: 'tercih' }).expect(404);
-    const seviye = await request(app)
-      .patch(adres(yetkinlikId))
-      .send({ min_seviye_id: 9 })
-      .expect(422);
+    await f.patch(adres(bos)).send({ onem: 'tercih' }).expect(404);
+    const seviye = await f.patch(adres(yetkinlikId)).send({ min_seviye_id: 9 }).expect(422);
     expect(hataGovdesi(seviye).hata.alanlar).toEqual({
       min_seviye_id: MESAJ.pozisyon.seviyeBulunamadi,
     });
-    await request(app).patch(adres(yetkinlikId)).send({}).expect(422);
-    await request(app).patch(adres(yetkinlikId)).send({ yetkinlik_id: bos }).expect(422);
-    await request(app)
+    await f.patch(adres(yetkinlikId)).send({}).expect(422);
+    await f.patch(adres(yetkinlikId)).send({ yetkinlik_id: bos }).expect(422);
+    await f
       .patch(`${YOL}/999999/yetkinlikler/${String(yetkinlikId)}`)
       .send({ onem: 'tercih' })
       .expect(404);
-    await request(app)
+    await f
       .patch(`${YOL}/${String(pozisyonId)}/yetkinlikler/abc`)
       .send({ onem: 'tercih' })
       .expect(400);
@@ -582,18 +572,14 @@ describe('PATCH/DELETE /pozisyonlar/:id/yetkinlikler/:yetkinlikId', () => {
   it('DELETE: 204 ile siler, detaydan düşer; ikinci silme 404; pasif pozisyonda 409', async () => {
     const { pozisyonId, yetkinlikId } = await kurulum();
     const adres = `${YOL}/${String(pozisyonId)}/yetkinlikler/${String(yetkinlikId)}`;
-    await request(app).delete(adres).expect(204);
-    const detay = await request(app)
-      .get(`${YOL}/${String(pozisyonId)}`)
-      .expect(200);
+    await f.delete(adres).expect(204);
+    const detay = await genel.get(`${YOL}/${String(pozisyonId)}`).expect(200);
     expect(govdeOku<DetayYaniti>(detay).beklentiler).toEqual([]);
-    await request(app).delete(adres).expect(404);
+    await f.delete(adres).expect(404);
 
-    const firma = await firmaEkle(havuz);
+    const firma = await firmaKur();
     const pasif = await pozisyonEkle(havuz, { firmaId: firma.firmaId, aktif: false });
-    await request(app)
-      .delete(`${YOL}/${String(pasif)}/yetkinlikler/${String(yetkinlikId)}`)
-      .expect(409);
+    await f.delete(`${YOL}/${String(pasif)}/yetkinlikler/${String(yetkinlikId)}`).expect(409);
   });
 });
 

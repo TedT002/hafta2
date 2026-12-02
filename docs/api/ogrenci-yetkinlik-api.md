@@ -1,8 +1,10 @@
 # EKS-01 / EKS-02 — Öğrenci Yetkinlik Kayıtları ve Koordinatör Onayı API Sözleşmesi
 
+**v1.1 değişiklik notu (#22 PR-3).** KIRICI DEĞİŞİKLİK: tüm uçlar oturum ister (401/403). Öğrenci uçlarında yol kimliği oturumdaki öğrenciyle, `bekleyen-onaylar` yolundaki koordinatör kimliği oturumdaki koordinatörle aynı olmalıdır; kapsam dışı kimlik 404 ("Öğrenci bulunamadı" / "Koordinatör bulunamadı") döner. Karar uçları ve toplu onay yalnızca bağlı öğrencinin koordinatörüne açıktır; başka koordinatörün öğrencisinin kaydı 404 alır ve kilitlenmez. Ayrıntı: `docs/api/kimlik-ve-yetki-api.md` 6.
+
 | Alan | Değer |
 |---|---|
-| Belge sürümü | v1.0 |
+| Belge sürümü | v1.1 |
 | Hazırlayan | Geliştirici — Tarık Kılıç |
 | Tarih | 02.12.2026 |
 | İlgili görevler | #42 (EKS-01: öğrenci yetkinlik kayıtları) ve #43 (EKS-02: koordinatör onay, ret ve toplu onay) |
@@ -34,7 +36,7 @@
 
 ### 1.2 Kapsam dışı
 
-- Kimlik doğrulama ve rol/sahiplik denetimi (#22): "yalnızca kendi kayıtları" (öğrenci), "yalnızca kendisine bağlı öğrenciler" (koordinatör, İK-09, AC-09.4) bu belgede uygulanmaz. Her uca `authorize(...)` yer tutucusu kural adıyla takılıdır (Bölüm 7).
+- Kimlik doğrulama ve rol/sahiplik denetimi (#22) uygulanmıştır: "yalnızca kendi kayıtları" (öğrenci), "yalnızca kendisine bağlı öğrenciler" (koordinatör, İK-09, AC-09.4). Kurallar Bölüm 7'dedir.
 - Firma kararı (onay/ret/geri alma, İK-11, İK-37). Bu belge yalnızca koordinatör kararını ve öğrenci işlemlerini kapsar; `firma_*` alanları yalnızca okunur.
 - Öğrenci profil güncelleme (FR-05'in profil/hakkımda kısmı) ve öğrenci kaydı: ayrı görevlerdir. FR-05 bu belgede yalnızca öğrencinin kayıt listesini görmesi kapsamındadır.
 
@@ -50,7 +52,7 @@
 | `:koordinatorId` | SMALLINT (1..32767) | 400 | 404 "Koordinatör bulunamadı" |
 | `:id` (kayıt) | INTEGER | 400 | 404 "Yetkinlik kaydı bulunamadı" |
 
-Biçim/aralık kuralı crud-api 4.0.1 ile aynıdır. Öğrenci veya koordinatör biçimce geçerli ama yoksa 404'tür. İç içe yollarda (`/ogrenciler/:ogrenciId/yetkinlikler/:id`) kayıt başka bir öğrenciye aitse de 404 döner (kaynağın varlığı sızdırılmaz; sahiplik denetiminin #22'den bağımsız temel kuralı).
+Biçim/aralık kuralı crud-api 4.0.1 ile aynıdır. Öğrenci veya koordinatör biçimce geçerli ama yoksa 404'tür. İç içe yollarda (`/ogrenciler/:ogrenciId/yetkinlikler/:id`) kayıt başka bir öğrenciye aitse de 404 döner (kaynağın varlığı sızdırılmaz). Öğrenci başka öğrencinin yoluna, koordinatör bağlı olmadığı öğrencinin yoluna girerse de 404 "Öğrenci bulunamadı" alır; gövde var olmayan kimlikle aynıdır.
 
 ### 2.2 Durum makinesi (İK-08, İK-36, İK-46)
 
@@ -287,19 +289,20 @@ Yeni hata kodu yoktur. Bu belgeye özgü eşlemeler `src/errors/pg-error-map.ts`
 
 İzolasyon `READ COMMITTED` (PostgreSQL varsayılanı) kalır; çakışmalar satır kilidiyle çözülür. 40001/40P01 `withTransaction` içinde bir kez yeniden denenir, sonra 409 `ESZAMANLI_ISLEM`. `lock_timeout` aşımı 409 `ESZAMANLI_ISLEM` döner (crud-api 5.4). Uzun işlem transaction içinde tutulmaz: transaction içinde yalnızca birkaç sabit SQL çalışır.
 
-## 7. Güvenlik ve yetkilendirme kancası
+## 7. Güvenlik ve yetkilendirme
 
-Tüm SQL sabit ve parametrelidir (crud-api 3.3, 6.1); gövdeler `strict` şemadır (mass assignment engeli: `koordinator_durum`, `firma_durum`, `seviye_id` gövdeden yazılamaz). Kimlik doğrulama #22'dedir; `authorize()` yalnızca kural adını loglar:
+Tüm SQL sabit ve parametrelidir (crud-api 3.3, 6.1); gövdeler `strict` şemadır (mass assignment engeli: `koordinator_durum`, `firma_durum`, `seviye_id` gövdeden yazılamaz). Kimlik doğrulama ve yetkilendirme `docs/api/kimlik-ve-yetki-api.md` ile uygulanmıştır; aktör yalnızca oturumdan gelir:
 
-| Uç nokta | Kural adı | Gerçek kural (#22) |
+| Uç nokta | Kural adı | Uygulanan kural |
 |---|---|---|
 | `GET /seviyeler` | `OTURUM_GEREKLI` | Giriş yapmış kullanıcı |
-| Öğrenci kayıt listesi / tek kayıt (GET) | `OGRENCI_KENDISI_VEYA_KOORDINATORU` | Öğrenci kendisi; koordinatör bağlı öğrencisi (AC-09.4) |
-| Ekleme, silme, onaya gönderme | `OGRENCI_KENDISI` | Yalnızca öğrencinin kendisi (FR-06, FR-08, FR-09) |
-| `bekleyen-onaylar` | `KOORDINATOR_KENDISI` | Koordinatör yalnızca kendi listesini görür |
-| `onayla`, `reddet`, `geri-al`, `tumunu-onayla` | `KOORDINATOR_BAGLI_OGRENCI` | Kayıt/öğrenci oturumdaki koordinatöre bağlı olmalı (İK-09, AC-09.4) |
+| Öğrenci kayıt listesi / tek kayıt (GET) | `OGRENCI_KENDISI_VEYA_KOORDINATORU` | Öğrenci kendisi; koordinatör bağlı öğrencisi (AC-09.4). Kapsam varlık sorgusunda; dışı 404 "Öğrenci bulunamadı" |
+| Ekleme, silme, onaya gönderme | `OGRENCI_KENDISI` | `:ogrenciId` oturumdaki öğrenciyle aynı olmalı (FR-06, FR-08, FR-09); değilse 404 "Öğrenci bulunamadı" |
+| `bekleyen-onaylar` | `KOORDINATOR_KENDISI` | `:koordinatorId` oturumdaki koordinatör olmalı; değilse 404 "Koordinatör bulunamadı"; `ogrenci_id` süzgeci kapsamla kesiştirilir |
+| `onayla`, `reddet`, `geri-al` | `KOORDINATOR_BAGLI_OGRENCI` | Kayıt → öğrenci → `koordinator_id` oturumdaki koordinatörle, kilit ifadesinde (`FOR UPDATE OF`) karşılaştırılır; dışı 404 (kayıt bulunamadı) |
+| `tumunu-onayla` | `KOORDINATOR_BAGLI_OGRENCI` | Öğrenci satırı kapsamla birlikte `FOR NO KEY UPDATE` kilitlenir; bağlı değilse 404 "Öğrenci bulunamadı" |
 
-Karar veren koordinatörün kimliği şemada saklanmadığı için (`ogrenci_yetkinlik` karar veren koordinatör sütunu yoktur) gövde/yol parametresi olarak alınmaz; #22'de oturumdaki koordinatör ile `ogrenci.koordinator_id` karşılaştırılacaktır. Bu uçlar #22 tamamlanmadan üretime alınmaz (crud-api 10.3 riski geçerlidir).
+Karar veren koordinatörün kimliği şemada saklanmadığı için gövde/yol parametresi olarak alınmaz; sahiplik oturumdaki koordinatör ile `ogrenci.koordinator_id` karşılaştırılarak denetlenir.
 
 ## 8. Kabul ölçütü izlenebilirliği
 

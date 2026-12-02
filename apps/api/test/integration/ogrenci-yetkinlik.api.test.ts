@@ -1,10 +1,16 @@
 // Öğrenci yetkinlik kayıtları ve koordinatör onayı (docs/api/ogrenci-yetkinlik-api.md; EKS-01, EKS-02).
 // Gerçek PostgreSQL ve Supertest. Her kabul ölçütü ve hata yolu ayrı testle kanıtlanır.
 import type { Express } from 'express';
-import request from 'supertest';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp } from '../helpers/app.js';
+import {
+  koordinatorOturumu,
+  ogrenciOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku, hataGovdesi } from '../helpers/http.js';
 import {
@@ -64,14 +70,29 @@ interface SatirDurumu {
 
 let havuz: pg.Pool;
 let app: Express;
+// ogr: öğrencinin kendi oturumu (kayıt işlemleri), koord: öğrencinin koordinatörü (kararlar, bekleyenler).
+// dunyaKur oturumları üretir; veri tabanı her testte temizlendiği için istemciler oturumu çağrı anında okur.
+let ogrenciOturum: TestOturumu;
+let koordinatorOturum: TestOturumu;
+let ogr: OturumluIstemci;
+let koord: OturumluIstemci;
 
 beforeAll(() => {
   havuz = createTestPool(8_000);
   app = createTestApp(havuz);
+  ogr = oturumlu(app, () => ogrenciOturum);
+  koord = oturumlu(app, () => koordinatorOturum);
 });
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  // Varsayılan aktörler: fixture'sız testler (olmayan kayıt, biçim hatası) de oturumlu çalışır; dunyaKur ezer.
+  const varsayilanKoordinator = await koordinatorEkle(havuz);
+  koordinatorOturum = await koordinatorOturumu(havuz, varsayilanKoordinator);
+  ogrenciOturum = await ogrenciOturumu(
+    havuz,
+    await ogrenciEkle(havuz, { koordinatorId: varsayilanKoordinator }),
+  );
 });
 
 afterAll(async () => {
@@ -95,6 +116,8 @@ async function dunyaKur(): Promise<Dunya> {
   for (let i = 1; i <= 8; i++) {
     yetkinlikler.push(await yetkinlikEkle(havuz, { kategoriId, ad: `Yetkinlik ${String(i)}` }));
   }
+  ogrenciOturum = await ogrenciOturumu(havuz, ogrenciId);
+  koordinatorOturum = await koordinatorOturumu(havuz, koordinatorId);
   return { koordinatorId, ogrenciId, kategoriId, yetkinlikler };
 }
 
@@ -135,14 +158,14 @@ async function kayitEkleVeIdAl(
 
 describe('GET /seviyeler (AC-04.2)', () => {
   it('seviye tanımlarını seviye_id sırasıyla döner', async () => {
-    const yanit = await request(app).get(`${API}/seviyeler`).expect(200);
+    const yanit = await ogr.get(`${API}/seviyeler`).expect(200);
     const govde = govdeOku<{ veri: { seviye_id: number; ad: string; tanim: string }[] }>(yanit);
     expect(govde.veri.map((s) => s.ad)).toEqual(['Başlangıç', 'Orta', 'İleri']);
     expect(govde.veri.every((s) => s.tanim.length > 0)).toBe(true);
   });
 
   it('POST 405 ve Allow: GET', async () => {
-    const yanit = await request(app).post(`${API}/seviyeler`).send({}).expect(405);
+    const yanit = await ogr.post(`${API}/seviyeler`).send({}).expect(405);
     expect(yanit.headers.allow).toBe('GET');
   });
 });
@@ -151,7 +174,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
   it('kaydı beyan durumuyla ekler; 201, Location ve DTO döner; liste kaydı gösterir (AC-04.1)', async () => {
     const d = await dunyaKur();
 
-    const yanit = await request(app)
+    const yanit = await ogr
       .post(kayitlarYolu(d.ogrenciId))
       .send({
         yetkinlik_id: d.yetkinlikler[0],
@@ -176,7 +199,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
     expect(yanit.headers.location).toBe(tekKayitYolu(d.ogrenciId, kayit.ogrenci_yetkinlik_id));
 
     const liste = govdeOku<ListeYanit<KayitYanit>>(
-      await request(app).get(kayitlarYolu(d.ogrenciId)).expect(200),
+      await ogr.get(kayitlarYolu(d.ogrenciId)).expect(200),
     );
     expect(liste.veri.map((k) => k.ogrenci_yetkinlik_id)).toEqual([kayit.ogrenci_yetkinlik_id]);
   });
@@ -185,13 +208,13 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
     const d = await dunyaKur();
 
     const kanitsiz = govdeOku<KayitYanit>(
-      await request(app)
+      await ogr
         .post(kayitlarYolu(d.ogrenciId))
         .send({ yetkinlik_id: d.yetkinlikler[0], seviye_id: 1 })
         .expect(201),
     );
     const bos = govdeOku<KayitYanit>(
-      await request(app)
+      await ogr
         .post(kayitlarYolu(d.ogrenciId))
         .send({ yetkinlik_id: d.yetkinlikler[1], seviye_id: 1, kanit: '   ' })
         .expect(201),
@@ -204,7 +227,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
   it('serbest metin yetkinlik reddedilir (AC-04.3)', async () => {
     const d = await dunyaKur();
 
-    const yanit = await request(app)
+    const yanit = await ogr
       .post(kayitlarYolu(d.ogrenciId))
       .send({ yetkinlik_id: 'Rust', seviye_id: 1 })
       .expect(422);
@@ -217,7 +240,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
   it('havuzda olmayan yetkinlik 422 yetkinlik_id; kayıt oluşmaz', async () => {
     const d = await dunyaKur();
 
-    const yanit = await request(app)
+    const yanit = await ogr
       .post(kayitlarYolu(d.ogrenciId))
       .send({ yetkinlik_id: 32000, seviye_id: 1 })
       .expect(422);
@@ -242,7 +265,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
     const d = await dunyaKur();
     const govde = { yetkinlik_id: d.yetkinlikler[0], seviye_id: 1, ...degisiklik };
 
-    const yanit = await request(app).post(kayitlarYolu(d.ogrenciId)).send(govde).expect(422);
+    const yanit = await ogr.post(kayitlarYolu(d.ogrenciId)).send(govde).expect(422);
 
     expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty(alan);
     expect(await durumlar(d.ogrenciId)).toHaveLength(0);
@@ -250,20 +273,20 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
 
   it('seviye yükseltmesi eklenir; düşük veya eşit seviye İK-04 ile 422 seviye_id', async () => {
     const d = await dunyaKur();
-    await request(app)
+    await ogr
       .post(kayitlarYolu(d.ogrenciId))
       .send({ yetkinlik_id: d.yetkinlikler[0], seviye_id: 2 })
       .expect(201);
 
     for (const seviye of [1, 2]) {
-      const yanit = await request(app)
+      const yanit = await ogr
         .post(kayitlarYolu(d.ogrenciId))
         .send({ yetkinlik_id: d.yetkinlikler[0], seviye_id: seviye })
         .expect(422);
       expect(hataGovdesi(yanit).hata.kod).toBe('IS_KURALI_IHLALI');
       expect(hataGovdesi(yanit).hata.alanlar.seviye_id).toBe(MESAJ.ik.IK04);
     }
-    await request(app)
+    await ogr
       .post(kayitlarYolu(d.ogrenciId))
       .send({ yetkinlik_id: d.yetkinlikler[0], seviye_id: 3 })
       .expect(201);
@@ -274,16 +297,16 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
     const d = await dunyaKur();
     const retId = await kayitEkleVeIdAl(d, 0, 'reddedildi', 1);
 
-    const yanit = await request(app)
+    const yanit = await ogr
       .post(kayitlarYolu(d.ogrenciId))
       .send({ yetkinlik_id: d.yetkinlikler[0], seviye_id: 1 })
       .expect(409);
     expect(hataGovdesi(yanit).hata.kod).toBe('BENZERSIZ_CAKISMA');
     expect(hataGovdesi(yanit).hata.alanlar.seviye_id).toBe(MESAJ.ogrenciYetkinlik.zatenVar);
 
-    await request(app).delete(tekKayitYolu(d.ogrenciId, retId)).expect(204);
+    await ogr.delete(tekKayitYolu(d.ogrenciId, retId)).expect(204);
     const yeni = govdeOku<KayitYanit>(
-      await request(app)
+      await ogr
         .post(kayitlarYolu(d.ogrenciId))
         .send({ yetkinlik_id: d.yetkinlikler[0], seviye_id: 1 })
         .expect(201),
@@ -296,16 +319,16 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
     const d = await dunyaKur();
     const govde = { yetkinlik_id: d.yetkinlikler[0], seviye_id: 1 };
 
-    const yok = await request(app).post(kayitlarYolu(999999)).send(govde).expect(404);
+    const yok = await ogr.post(kayitlarYolu(999999)).send(govde).expect(404);
     expect(hataGovdesi(yok).hata.mesaj).toBe(MESAJ.ogrenci.bulunamadi);
-    await request(app).post(kayitlarYolu('abc')).send(govde).expect(400);
-    await request(app).post(kayitlarYolu('0')).send(govde).expect(400);
-    await request(app).post(kayitlarYolu('2147483648')).send(govde).expect(404);
+    await ogr.post(kayitlarYolu('abc')).send(govde).expect(400);
+    await ogr.post(kayitlarYolu('0')).send(govde).expect(400);
+    await ogr.post(kayitlarYolu('2147483648')).send(govde).expect(404);
   });
 
   it('JSON olmayan gövde 400', async () => {
     const d = await dunyaKur();
-    const yanit = await request(app)
+    const yanit = await ogr
       .post(kayitlarYolu(d.ogrenciId))
       .set('Content-Type', 'text/plain')
       .send('merhaba')
@@ -318,7 +341,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler (AC-04.1, 04.3, 04.4, İK-04)
     const govde = { yetkinlik_id: d.yetkinlikler[0], seviye_id: 2 };
 
     const yanitlar = await Promise.all(
-      [1, 2, 3, 4].map(() => request(app).post(kayitlarYolu(d.ogrenciId)).send(govde)),
+      [1, 2, 3, 4].map(() => ogr.post(kayitlarYolu(d.ogrenciId)).send(govde)),
     );
 
     expect(yanitlar.filter((y) => y.status === 201)).toHaveLength(1);
@@ -335,23 +358,19 @@ describe('GET /ogrenciler/:ogrenciId/yetkinlikler (liste, FR-32)', () => {
     const sonId = await kayitEkleVeIdAl(d, 2, 'onaylandi');
 
     const tum = govdeOku<ListeYanit<KayitYanit>>(
-      await request(app).get(kayitlarYolu(d.ogrenciId)).expect(200),
+      await ogr.get(kayitlarYolu(d.ogrenciId)).expect(200),
     );
     expect(tum.sayfalama).toEqual({ limit: 20, offset: 0, toplam: 3 });
     expect(tum.veri[0]?.ogrenci_yetkinlik_id).toBe(sonId);
 
     const sayfa = govdeOku<ListeYanit<KayitYanit>>(
-      await request(app)
-        .get(`${kayitlarYolu(d.ogrenciId)}?limit=1&offset=1`)
-        .expect(200),
+      await ogr.get(`${kayitlarYolu(d.ogrenciId)}?limit=1&offset=1`).expect(200),
     );
     expect(sayfa.veri).toHaveLength(1);
     expect(sayfa.sayfalama).toEqual({ limit: 1, offset: 1, toplam: 3 });
 
     const bekleyen = govdeOku<ListeYanit<KayitYanit>>(
-      await request(app)
-        .get(`${kayitlarYolu(d.ogrenciId)}?koordinator_durum=bekliyor`)
-        .expect(200),
+      await ogr.get(`${kayitlarYolu(d.ogrenciId)}?koordinator_durum=bekliyor`).expect(200),
     );
     expect(bekleyen.sayfalama.toplam).toBe(1);
     expect(bekleyen.veri[0]?.koordinator.durum).toBe('bekliyor');
@@ -366,7 +385,7 @@ describe('GET /ogrenciler/:ogrenciId/yetkinlikler (liste, FR-32)', () => {
     });
 
     const liste = govdeOku<ListeYanit<KayitYanit>>(
-      await request(app).get(kayitlarYolu(d.ogrenciId)).expect(200),
+      await ogr.get(kayitlarYolu(d.ogrenciId)).expect(200),
     );
     expect(liste.veri).toEqual([]);
   });
@@ -389,7 +408,7 @@ describe('GET /ogrenciler/:ogrenciId/yetkinlikler (liste, FR-32)', () => {
     });
 
     const liste = govdeOku<ListeYanit<KayitYanit>>(
-      await request(app).get(kayitlarYolu(d.ogrenciId)).expect(200),
+      await ogr.get(kayitlarYolu(d.ogrenciId)).expect(200),
     );
 
     expect(liste.veri[0]?.firma.durum).toBe('reddedildi');
@@ -403,14 +422,10 @@ describe('GET /ogrenciler/:ogrenciId/yetkinlikler (liste, FR-32)', () => {
 
   it('geçersiz filtre 422; olmayan öğrenci 404; POST/GET dışı metot 405', async () => {
     const d = await dunyaKur();
-    await request(app)
-      .get(`${kayitlarYolu(d.ogrenciId)}?koordinator_durum=yok`)
-      .expect(422);
-    await request(app)
-      .get(`${kayitlarYolu(d.ogrenciId)}?limit=0`)
-      .expect(422);
-    await request(app).get(kayitlarYolu(999999)).expect(404);
-    const yanit = await request(app).put(kayitlarYolu(d.ogrenciId)).send({}).expect(405);
+    await ogr.get(`${kayitlarYolu(d.ogrenciId)}?koordinator_durum=yok`).expect(422);
+    await ogr.get(`${kayitlarYolu(d.ogrenciId)}?limit=0`).expect(422);
+    await ogr.get(kayitlarYolu(999999)).expect(404);
+    const yanit = await ogr.put(kayitlarYolu(d.ogrenciId)).send({}).expect(405);
     expect(yanit.headers.allow).toBe('GET, POST');
   });
 });
@@ -421,15 +436,17 @@ describe('GET /ogrenciler/:ogrenciId/yetkinlikler/:id', () => {
     const baskaOgrenci = await ogrenciEkle(havuz, { koordinatorId: d.koordinatorId });
     const id = await kayitEkleVeIdAl(d, 0, 'beyan');
 
-    const kayit = govdeOku<KayitYanit>(
-      await request(app).get(tekKayitYolu(d.ogrenciId, id)).expect(200),
-    );
+    const kayit = govdeOku<KayitYanit>(await ogr.get(tekKayitYolu(d.ogrenciId, id)).expect(200));
     expect(kayit.ogrenci_yetkinlik_id).toBe(id);
 
-    const yanit = await request(app).get(tekKayitYolu(baskaOgrenci, id)).expect(404);
+    // Koordinatör kapsamındaki başka öğrencinin yolundan kayıt aranırsa kaynak varlığı sızmaz.
+    const yanit = await koord.get(tekKayitYolu(baskaOgrenci, id)).expect(404);
     expect(hataGovdesi(yanit).hata.mesaj).toBe(MESAJ.ogrenciYetkinlik.bulunamadi);
-    await request(app).get(tekKayitYolu(d.ogrenciId, 999999)).expect(404);
-    await request(app).get(tekKayitYolu(d.ogrenciId, 'abc')).expect(400);
+    // Öğrenci başkasının yoluna hiç giremez: kapsam dışı öğrenci = olmayan öğrenci.
+    const baskasi = await ogr.get(tekKayitYolu(baskaOgrenci, id)).expect(404);
+    expect(hataGovdesi(baskasi).hata.mesaj).toBe(MESAJ.ogrenci.bulunamadi);
+    await ogr.get(tekKayitYolu(d.ogrenciId, 999999)).expect(404);
+    await ogr.get(tekKayitYolu(d.ogrenciId, 'abc')).expect(400);
   });
 });
 
@@ -440,7 +457,7 @@ describe('DELETE /ogrenciler/:ogrenciId/yetkinlikler/:id (FR-08, AC-06.x, İK-06
       const d = await dunyaKur();
       const id = await kayitEkleVeIdAl(d, 0, durum);
 
-      await request(app).delete(tekKayitYolu(d.ogrenciId, id)).expect(204);
+      await ogr.delete(tekKayitYolu(d.ogrenciId, id)).expect(204);
 
       expect(await durumlar(d.ogrenciId)).toHaveLength(0);
     },
@@ -450,7 +467,7 @@ describe('DELETE /ogrenciler/:ogrenciId/yetkinlikler/:id (FR-08, AC-06.x, İK-06
     const d = await dunyaKur();
     const id = await kayitEkleVeIdAl(d, 0, 'onaylandi');
 
-    const yanit = await request(app).delete(tekKayitYolu(d.ogrenciId, id)).expect(409);
+    const yanit = await ogr.delete(tekKayitYolu(d.ogrenciId, id)).expect(409);
 
     expect(hataGovdesi(yanit).hata.kod).toBe('KULLANIMDA');
     expect(hataGovdesi(yanit).hata.mesaj).toBe(MESAJ.ik.IK06);
@@ -475,7 +492,7 @@ describe('DELETE /ogrenciler/:ogrenciId/yetkinlikler/:id (FR-08, AC-06.x, İK-06
     });
     const id = (await durumlar(d.ogrenciId))[0]?.ogrenci_yetkinlik_id ?? 0;
 
-    await request(app).delete(tekKayitYolu(d.ogrenciId, id)).expect(409);
+    await ogr.delete(tekKayitYolu(d.ogrenciId, id)).expect(409);
 
     expect(await durumlar(d.ogrenciId)).toHaveLength(1);
   });
@@ -498,8 +515,8 @@ describe('DELETE /ogrenciler/:ogrenciId/yetkinlikler/:id (FR-08, AC-06.x, İK-06
     });
     const id = (await durumlar(d.ogrenciId))[0]?.ogrenci_yetkinlik_id ?? 0;
 
-    await request(app).delete(tekKayitYolu(d.ogrenciId, id)).expect(204);
-    await request(app)
+    await ogr.delete(tekKayitYolu(d.ogrenciId, id)).expect(204);
+    await ogr
       .post(kayitlarYolu(d.ogrenciId))
       .send({ yetkinlik_id: d.yetkinlikler[0], seviye_id: 1 })
       .expect(201);
@@ -510,7 +527,7 @@ describe('DELETE /ogrenciler/:ogrenciId/yetkinlikler/:id (FR-08, AC-06.x, İK-06
     const baskaOgrenci = await ogrenciEkle(havuz, { koordinatorId: d.koordinatorId });
     const id = await kayitEkleVeIdAl(d, 0, 'beyan');
 
-    await request(app).delete(tekKayitYolu(baskaOgrenci, id)).expect(404);
+    await ogr.delete(tekKayitYolu(baskaOgrenci, id)).expect(404);
 
     expect(await durumlar(d.ogrenciId)).toHaveLength(1);
   });
@@ -518,23 +535,20 @@ describe('DELETE /ogrenciler/:ogrenciId/yetkinlikler/:id (FR-08, AC-06.x, İK-06
   it('olmayan kayıt 404; olmayan öğrenci 404; bozuk kimlik 400; PATCH 405 (İK-05: düzenleme yok)', async () => {
     const d = await dunyaKur();
     const id = await kayitEkleVeIdAl(d, 0, 'beyan');
-    await request(app).delete(tekKayitYolu(d.ogrenciId, 999999)).expect(404);
-    await request(app).delete(tekKayitYolu(999999, id)).expect(404);
-    await request(app).delete(tekKayitYolu(d.ogrenciId, 'abc')).expect(400);
-    const yanit = await request(app)
-      .patch(tekKayitYolu(d.ogrenciId, id))
-      .send({ seviye_id: 3 })
-      .expect(405);
+    await ogr.delete(tekKayitYolu(d.ogrenciId, 999999)).expect(404);
+    await ogr.delete(tekKayitYolu(999999, id)).expect(404);
+    await ogr.delete(tekKayitYolu(d.ogrenciId, 'abc')).expect(400);
+    const yanit = await ogr.patch(tekKayitYolu(d.ogrenciId, id)).send({ seviye_id: 3 }).expect(405);
     expect(yanit.headers.allow).toBe('GET, DELETE');
   });
 
   it('geri alınmış eski onaylı kayıt silinebilir (AC-37.2, İK-38)', async () => {
     const d = await dunyaKur();
     const id = await kayitEkleVeIdAl(d, 0, 'onaylandi');
-    await request(app).delete(tekKayitYolu(d.ogrenciId, id)).expect(409);
+    await ogr.delete(tekKayitYolu(d.ogrenciId, id)).expect(409);
 
-    await request(app).post(kararYolu(id, 'geri-al')).send({}).expect(200);
-    await request(app).delete(tekKayitYolu(d.ogrenciId, id)).expect(204);
+    await koord.post(kararYolu(id, 'geri-al')).send({}).expect(200);
+    await ogr.delete(tekKayitYolu(d.ogrenciId, id)).expect(204);
 
     expect(await durumlar(d.ogrenciId)).toHaveLength(0);
   });
@@ -545,7 +559,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/onaya-gonder (FR-09, AC-07.x)
     const d = await dunyaKur();
     for (const i of [0, 1, 2]) await kayitEkleVeIdAl(d, i, 'beyan');
 
-    const yanit = await request(app)
+    const yanit = await ogr
       .post(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`)
       .send({})
       .expect(200);
@@ -561,9 +575,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/onaya-gonder (FR-09, AC-07.x)
   it('gövdesiz istek de kabul edilir', async () => {
     const d = await dunyaKur();
     await kayitEkleVeIdAl(d, 0, 'beyan');
-    const yanit = await request(app)
-      .post(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`)
-      .expect(200);
+    const yanit = await ogr.post(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`).expect(200);
     expect(govdeOku<{ gonderilen_sayisi: number }>(yanit).gonderilen_sayisi).toBe(1);
   });
 
@@ -575,7 +587,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/onaya-gonder (FR-09, AC-07.x)
     await kayitEkleVeIdAl(d, 3, 'reddedildi');
     const once = await durumlar(d.ogrenciId);
 
-    const yanit = await request(app)
+    const yanit = await ogr
       .post(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`)
       .send({})
       .expect(200);
@@ -596,7 +608,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/onaya-gonder (FR-09, AC-07.x)
     const d = await dunyaKur();
     await kayitEkleVeIdAl(d, 0, 'onaylandi');
 
-    const yanit = await request(app)
+    const yanit = await ogr
       .post(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`)
       .send({})
       .expect(200);
@@ -616,7 +628,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/onaya-gonder (FR-09, AC-07.x)
       yetkinlikId: d.yetkinlikler[0] ?? 0,
     });
 
-    await request(app)
+    await ogr
       .post(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`)
       .send({})
       .expect(200);
@@ -631,47 +643,49 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/onaya-gonder (FR-09, AC-07.x)
     await kayitEkleVeIdAl(d, 1, 'beyan');
 
     const oncesi = govdeOku<ListeYanit<BekleyenYanit>>(
-      await request(app).get(bekleyenYolu(d.koordinatorId)).expect(200),
+      await koord.get(bekleyenYolu(d.koordinatorId)).expect(200),
     );
     expect(oncesi.veri).toEqual([]);
 
-    await request(app)
+    await ogr
       .post(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`)
       .send({})
       .expect(200);
 
     const sonrasi = govdeOku<ListeYanit<BekleyenYanit>>(
-      await request(app).get(bekleyenYolu(d.koordinatorId)).expect(200),
+      await koord.get(bekleyenYolu(d.koordinatorId)).expect(200),
     );
     expect(sonrasi.sayfalama.toplam).toBe(2);
     expect(sonrasi.veri.every((k) => k.koordinator.durum === 'bekliyor')).toBe(true);
     expect(sonrasi.veri[0]?.ogrenci.ogrenci_id).toBe(d.ogrenciId);
     expect(sonrasi.veri[0]).not.toHaveProperty('ogrenci.eposta');
 
+    // Başka koordinatörün kuyruğu yol kimliğiyle okunamaz (404); o koordinatör kendi kuyruğunda boş görür.
+    const yabanci = await koord.get(bekleyenYolu(digerKoordinator)).expect(404);
+    expect(hataGovdesi(yabanci).hata.mesaj).toBe(MESAJ.koordinator.bulunamadi);
+    koordinatorOturum = await koordinatorOturumu(havuz, digerKoordinator);
     const baskasi = govdeOku<ListeYanit<BekleyenYanit>>(
-      await request(app).get(bekleyenYolu(digerKoordinator)).expect(200),
+      await koord.get(bekleyenYolu(digerKoordinator)).expect(200),
     );
     expect(baskasi.veri).toEqual([]);
   });
 
   it('olmayan öğrenci 404; gövdede alan varsa 422; GET 405 (sabit yol :id yoluna düşmez)', async () => {
     const d = await dunyaKur();
-    await request(app)
+    await ogr
       .post(`${kayitlarYolu(999999)}/onaya-gonder`)
       .send({})
       .expect(404);
-    await request(app)
+    await ogr
       .post(`${kayitlarYolu('abc')}/onaya-gonder`)
       .send({})
       .expect(400);
-    const govdeli = await request(app)
+    const govdeli = await ogr
       .post(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`)
       .send({ koordinator_durum: 'onaylandi' })
       .expect(422);
     expect(hataGovdesi(govdeli).hata.alanlar.koordinator_durum).toBe(MESAJ.alan.kabulEdilmez);
-    const yanit = await request(app)
-      .get(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`)
-      .expect(405);
+    const yanit = await ogr.get(`${kayitlarYolu(d.ogrenciId)}/onaya-gonder`).expect(405);
     expect(yanit.headers.allow).toBe('POST');
   });
 });
@@ -691,21 +705,19 @@ describe('GET /koordinatorler/:koordinatorId/bekleyen-onaylar', () => {
     });
 
     const tum = govdeOku<ListeYanit<BekleyenYanit>>(
-      await request(app).get(bekleyenYolu(d.koordinatorId)).expect(200),
+      await koord.get(bekleyenYolu(d.koordinatorId)).expect(200),
     );
     expect(tum.sayfalama.toplam).toBe(3);
     expect(tum.veri.slice(0, 2).map((k) => k.ogrenci_yetkinlik_id)).toEqual([ilk, ikinci]);
 
     const sayfa = govdeOku<ListeYanit<BekleyenYanit>>(
-      await request(app)
-        .get(`${bekleyenYolu(d.koordinatorId)}?limit=1&offset=2`)
-        .expect(200),
+      await koord.get(`${bekleyenYolu(d.koordinatorId)}?limit=1&offset=2`).expect(200),
     );
     expect(sayfa.veri).toHaveLength(1);
     expect(sayfa.sayfalama.toplam).toBe(3);
 
     const suzulmus = govdeOku<ListeYanit<BekleyenYanit>>(
-      await request(app)
+      await koord
         .get(`${bekleyenYolu(d.koordinatorId)}?ogrenci_id=${String(ikinciOgrenci)}`)
         .expect(200),
     );
@@ -714,15 +726,13 @@ describe('GET /koordinatorler/:koordinatorId/bekleyen-onaylar', () => {
   });
 
   it('olmayan koordinatör 404; bozuk kimlik 400; aralık dışı 404; geçersiz filtre 422; POST 405', async () => {
-    const yok = await request(app).get(bekleyenYolu(999)).expect(404);
+    const yok = await koord.get(bekleyenYolu(999)).expect(404);
     expect(hataGovdesi(yok).hata.mesaj).toBe(MESAJ.koordinator.bulunamadi);
-    await request(app).get(bekleyenYolu('abc')).expect(400);
-    await request(app).get(bekleyenYolu(40000)).expect(404);
+    await koord.get(bekleyenYolu('abc')).expect(400);
+    await koord.get(bekleyenYolu(40000)).expect(404);
     const d = await dunyaKur();
-    await request(app)
-      .get(`${bekleyenYolu(d.koordinatorId)}?ogrenci_id=abc`)
-      .expect(422);
-    const yanit = await request(app).post(bekleyenYolu(d.koordinatorId)).send({}).expect(405);
+    await koord.get(`${bekleyenYolu(d.koordinatorId)}?ogrenci_id=abc`).expect(422);
+    const yanit = await koord.post(bekleyenYolu(d.koordinatorId)).send({}).expect(405);
     expect(yanit.headers.allow).toBe('GET');
   });
 });
@@ -736,7 +746,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/onayla (FR-11, AC-09.1, 09.5)', () => 
     const d = await dunyaKur();
     const id = await kayitEkleVeIdAl(d, 0, 'bekliyor', 2);
 
-    const yanit = await request(app).post(kararYolu(id, 'onayla')).send({}).expect(200);
+    const yanit = await koord.post(kararYolu(id, 'onayla')).send({}).expect(200);
 
     const kayit = govdeOku<KayitYanit>(yanit);
     expect(kayit.koordinator.durum).toBe('onaylandi');
@@ -752,7 +762,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/onayla (FR-11, AC-09.1, 09.5)', () => 
     const id = await kayitEkleVeIdAl(d, 0, 'bekliyor', 1);
 
     for (const yol of ['onayla', 'reddet', 'geri-al']) {
-      const yanit = await request(app)
+      const yanit = await koord
         .post(kararYolu(id, yol))
         .send({ seviye_id: 3, aciklama: 'gerekçe' })
         .expect(422);
@@ -768,7 +778,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/onayla (FR-11, AC-09.1, 09.5)', () => 
     const d = await dunyaKur();
     const id = await kayitEkleVeIdAl(d, 0, 'bekliyor', 3);
 
-    await request(app).post(kararYolu(id, 'onayla')).send({}).expect(200);
+    await koord.post(kararYolu(id, 'onayla')).send({}).expect(200);
 
     const sonuc = await havuz.query<{ seviye_id: number; firma_durum: string }>(
       'SELECT seviye_id, firma_durum FROM ogrenci_yetkinlik WHERE ogrenci_yetkinlik_id = $1',
@@ -784,7 +794,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/onayla (FR-11, AC-09.1, 09.5)', () => 
       const id = await kayitEkleVeIdAl(d, 0, durum);
       const once = await durumlar(d.ogrenciId);
 
-      const yanit = await request(app).post(kararYolu(id, 'onayla')).send({}).expect(409);
+      const yanit = await koord.post(kararYolu(id, 'onayla')).send({}).expect(409);
 
       expect(hataGovdesi(yanit).hata.kod).toBe('DURUM_CAKISMASI');
       expect(hataGovdesi(yanit).hata.mesaj).toContain(durum);
@@ -793,9 +803,9 @@ describe('POST /ogrenci-yetkinlikleri/:id/onayla (FR-11, AC-09.1, 09.5)', () => 
   );
 
   it('olmayan kayıt 404; bozuk kimlik 400; GET 405', async () => {
-    await request(app).post(kararYolu(999999, 'onayla')).send({}).expect(404);
-    await request(app).post(kararYolu('abc', 'onayla')).send({}).expect(400);
-    const yanit = await request(app).get(kararYolu(1, 'onayla')).expect(405);
+    await koord.post(kararYolu(999999, 'onayla')).send({}).expect(404);
+    await koord.post(kararYolu('abc', 'onayla')).send({}).expect(400);
+    const yanit = await koord.get(kararYolu(1, 'onayla')).expect(405);
     expect(yanit.headers.allow).toBe('POST');
   });
 
@@ -804,7 +814,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/onayla (FR-11, AC-09.1, 09.5)', () => 
     const id = await kayitEkleVeIdAl(d, 0, 'bekliyor');
 
     const yanitlar = await Promise.all(
-      [1, 2, 3].map(() => request(app).post(kararYolu(id, 'onayla')).send({})),
+      [1, 2, 3].map(() => koord.post(kararYolu(id, 'onayla')).send({})),
     );
 
     expect(yanitlar.filter((y) => y.status === 200)).toHaveLength(1);
@@ -823,7 +833,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/reddet (AC-09.2, İK-14)', () => {
     const id = await kayitEkleVeIdAl(d, 0, 'bekliyor');
     const once = await durumlar(d.ogrenciId);
 
-    const yanit = await request(app).post(kararYolu(id, 'reddet')).send(govde).expect(422);
+    const yanit = await koord.post(kararYolu(id, 'reddet')).send(govde).expect(422);
 
     expect(hataGovdesi(yanit).hata.kod).toBe('DOGRULAMA_HATASI');
     expect(hataGovdesi(yanit).hata.alanlar).toHaveProperty('aciklama');
@@ -834,7 +844,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/reddet (AC-09.2, İK-14)', () => {
     const d = await dunyaKur();
     const id = await kayitEkleVeIdAl(d, 0, 'bekliyor');
 
-    const yanit = await request(app)
+    const yanit = await koord
       .post(kararYolu(id, 'reddet'))
       .send({ aciklama: '  Kanıt yetersiz  ' })
       .expect(200);
@@ -850,11 +860,11 @@ describe('POST /ogrenci-yetkinlikleri/:id/reddet (AC-09.2, İK-14)', () => {
     const bekleyen = await kayitEkleVeIdAl(d, 0, 'bekliyor');
     const beyan = await kayitEkleVeIdAl(d, 1, 'beyan');
 
-    await request(app)
+    await koord
       .post(kararYolu(bekleyen, 'reddet'))
       .send({ aciklama: 'x'.repeat(2001) })
       .expect(422);
-    const yanit = await request(app)
+    const yanit = await koord
       .post(kararYolu(beyan, 'reddet'))
       .send({ aciklama: 'gerekçe' })
       .expect(409);
@@ -862,7 +872,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/reddet (AC-09.2, İK-14)', () => {
   });
 
   it('olmayan kayıt 404', async () => {
-    await request(app).post(kararYolu(999999, 'reddet')).send({ aciklama: 'x' }).expect(404);
+    await koord.post(kararYolu(999999, 'reddet')).send({ aciklama: 'x' }).expect(404);
   });
 });
 
@@ -872,7 +882,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/geri-al (FR-40, AC-37.1)', () => {
     const id = await kayitEkleVeIdAl(d, 0, 'onaylandi');
 
     const kayit = govdeOku<KayitYanit>(
-      await request(app).post(kararYolu(id, 'geri-al')).send({}).expect(200),
+      await koord.post(kararYolu(id, 'geri-al')).send({}).expect(200),
     );
 
     expect(kayit.koordinator).toEqual({ durum: 'bekliyor', karar_tarihi: null, aciklama: null });
@@ -883,17 +893,17 @@ describe('POST /ogrenci-yetkinlikleri/:id/geri-al (FR-40, AC-37.1)', () => {
     const id = await kayitEkleVeIdAl(d, 0, 'reddedildi');
 
     const kayit = govdeOku<KayitYanit>(
-      await request(app).post(kararYolu(id, 'geri-al')).send({}).expect(200),
+      await koord.post(kararYolu(id, 'geri-al')).send({}).expect(200),
     );
     expect(kayit.koordinator).toEqual({ durum: 'bekliyor', karar_tarihi: null, aciklama: null });
 
-    await request(app).post(kararYolu(id, 'onayla')).send({}).expect(200);
+    await koord.post(kararYolu(id, 'onayla')).send({}).expect(200);
   });
 
   it('karar verilmemiş kayıtta 409; firma alanları geri almada korunur', async () => {
     const d = await dunyaKur();
     const bekleyen = await kayitEkleVeIdAl(d, 0, 'bekliyor');
-    const yanit = await request(app).post(kararYolu(bekleyen, 'geri-al')).send({}).expect(409);
+    const yanit = await koord.post(kararYolu(bekleyen, 'geri-al')).send({}).expect(409);
     expect(hataGovdesi(yanit).hata.kod).toBe('DURUM_CAKISMASI');
 
     const firma = await firmaEkle(havuz);
@@ -913,7 +923,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/geri-al (FR-40, AC-37.1)', () => {
     const firmaliId = (await durumlar(d.ogrenciId)).at(-1)?.ogrenci_yetkinlik_id ?? 0;
 
     const kayit = govdeOku<KayitYanit>(
-      await request(app).post(kararYolu(firmaliId, 'geri-al')).send({}).expect(200),
+      await koord.post(kararYolu(firmaliId, 'geri-al')).send({}).expect(200),
     );
     expect(kayit.koordinator.durum).toBe('bekliyor');
     expect(kayit.firma.durum).toBe('onaylandi');
@@ -924,12 +934,12 @@ describe('POST /ogrenci-yetkinlikleri/:id/geri-al (FR-40, AC-37.1)', () => {
     const d = await dunyaKur();
     const reddedilen = await kayitEkleVeIdAl(d, 0, 'reddedildi', 3);
     // Reddedilen kayıt sayılmadığı için aynı yetkinliğe daha düşük seviye eklenebilir.
-    await request(app)
+    await ogr
       .post(`${API}/ogrenciler/${String(d.ogrenciId)}/yetkinlikler`)
       .send({ yetkinlik_id: d.yetkinlikler[0], seviye_id: 2 })
       .expect(201);
 
-    const yanit = await request(app).post(kararYolu(reddedilen, 'geri-al')).send({}).expect(409);
+    const yanit = await koord.post(kararYolu(reddedilen, 'geri-al')).send({}).expect(409);
     const hata = hataGovdesi(yanit).hata;
     expect(hata.kod).toBe('DURUM_CAKISMASI');
     expect(hata.mesaj).toContain('sayılan başka bir kayıt');
@@ -938,7 +948,7 @@ describe('POST /ogrenci-yetkinlikleri/:id/geri-al (FR-40, AC-37.1)', () => {
   });
 
   it('olmayan kayıt 404', async () => {
-    await request(app).post(kararYolu(999999, 'geri-al')).send({}).expect(404);
+    await koord.post(kararYolu(999999, 'geri-al')).send({}).expect(404);
   });
 });
 
@@ -947,7 +957,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/tumunu-onayla (FR-12, AC-09.3
     const d = await dunyaKur();
     for (const i of [0, 1, 2, 3, 4]) await kayitEkleVeIdAl(d, i, 'bekliyor');
 
-    const yanit = await request(app)
+    const yanit = await koord
       .post(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`)
       .send({})
       .expect(200);
@@ -975,7 +985,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/tumunu-onayla (FR-12, AC-09.3
     const once = await durumlar(d.ogrenciId);
     const baskaOnce = await durumlar(baskaOgrenci);
 
-    const yanit = await request(app)
+    const yanit = await koord
       .post(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`)
       .send({})
       .expect(200);
@@ -991,7 +1001,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/tumunu-onayla (FR-12, AC-09.3
     const d = await dunyaKur();
     await kayitEkleVeIdAl(d, 0, 'beyan');
 
-    const yanit = await request(app)
+    const yanit = await koord
       .post(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`)
       .send({})
       .expect(200);
@@ -1022,7 +1032,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/tumunu-onayla (FR-12, AC-09.3
         FOR EACH ROW EXECUTE FUNCTION test_toplu_onay_hatasi()`);
     const once = await durumlar(d.ogrenciId);
     try {
-      const yanit = await request(app)
+      const yanit = await koord
         .post(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`)
         .send({})
         .expect(500);
@@ -1039,7 +1049,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/tumunu-onayla (FR-12, AC-09.3
     }
 
     // Hata giderilince aynı istek başarılı olur: bağlantı/kilit sızıntısı kalmamıştır.
-    const yeniden = await request(app)
+    const yeniden = await koord
       .post(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`)
       .send({})
       .expect(200);
@@ -1051,11 +1061,7 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/tumunu-onayla (FR-12, AC-09.3
     for (const i of [0, 1, 2, 3, 4]) await kayitEkleVeIdAl(d, i, 'bekliyor');
 
     const yanitlar = await Promise.all(
-      [1, 2].map(() =>
-        request(app)
-          .post(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`)
-          .send({}),
-      ),
+      [1, 2].map(() => koord.post(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`).send({})),
     );
 
     expect(yanitlar.every((y) => y.status === 200)).toBe(true);
@@ -1068,21 +1074,19 @@ describe('POST /ogrenciler/:ogrenciId/yetkinlikler/tumunu-onayla (FR-12, AC-09.3
 
   it('olmayan öğrenci 404; bozuk kimlik 400; gövdede alan 422; GET 405', async () => {
     const d = await dunyaKur();
-    await request(app)
+    await koord
       .post(`${kayitlarYolu(999999)}/tumunu-onayla`)
       .send({})
       .expect(404);
-    await request(app)
+    await koord
       .post(`${kayitlarYolu('abc')}/tumunu-onayla`)
       .send({})
       .expect(400);
-    await request(app)
+    await koord
       .post(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`)
       .send({ seviye_id: 3 })
       .expect(422);
-    const yanit = await request(app)
-      .get(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`)
-      .expect(405);
+    const yanit = await koord.get(`${kayitlarYolu(d.ogrenciId)}/tumunu-onayla`).expect(405);
     expect(yanit.headers.allow).toBe('POST');
   });
 });
@@ -1095,7 +1099,7 @@ describe('yol düzeni: mevcut uçlarla çakışma yok', () => {
   it('GET /ogrenciler (liste) aynen çalışır ve öğrenciyi içerir', async () => {
     const d = await dunyaKur();
 
-    const yanit = await request(app).get(`${API}/ogrenciler`).expect(200);
+    const yanit = await koord.get(`${API}/ogrenciler`).expect(200);
 
     const govde = govdeOku<ListeYanit<{ ogrenci_id: number }>>(yanit);
     expect(govde.veri.map((o) => o.ogrenci_id)).toContain(d.ogrenciId);
@@ -1113,11 +1117,11 @@ describe('yol düzeni: mevcut uçlarla çakışma yok', () => {
     const yol = (o: number | string, s: number | string): string =>
       `${API}/ogrenciler/${String(o)}/sektorler/${String(s)}/karsilastirma`;
 
-    await request(app).get(yol(d.ogrenciId, sektorId)).expect(200);
-    const yok = await request(app).get(yol(999999, sektorId)).expect(404);
+    await ogr.get(yol(d.ogrenciId, sektorId)).expect(200);
+    const yok = await ogr.get(yol(999999, sektorId)).expect(404);
     expect(hataGovdesi(yok).hata.kod).toBe('KAYIT_BULUNAMADI');
     expect(hataGovdesi(yok).hata.mesaj).toBe(MESAJ.ogrenci.bulunamadi);
-    const yontem = await request(app).delete(yol(d.ogrenciId, sektorId)).expect(405);
+    const yontem = await ogr.delete(yol(d.ogrenciId, sektorId)).expect(405);
     expect(yontem.headers.allow).toBe('GET');
   });
 
@@ -1131,22 +1135,20 @@ describe('yol düzeni: mevcut uçlarla çakışma yok', () => {
       `${API}/ogrenci-yetkinlikleri/1/bilinmeyen`,
       `${API}/koordinatorler/1`,
     ]) {
-      const yanit = await request(app).get(yol).expect(404);
+      const yanit = await ogr.get(yol).expect(404);
       expect(hataGovdesi(yanit).hata.kod).toBe('YOL_BULUNAMADI');
     }
   });
 
   it('GET /ogrenciler kök yolunda 405 davranışı korunur (metot tablosu)', async () => {
-    const yanit = await request(app).put(`${API}/ogrenciler`).send({}).expect(405);
+    const yanit = await koord.put(`${API}/ogrenciler`).send({}).expect(405);
     expect(yanit.headers.allow).toContain('GET');
   });
 
   it('sabit yollar kayıt kimliği sanılmaz: onaya-gonder ve tumunu-onayla için 400 değil 405 döner', async () => {
     const d = await dunyaKur();
     for (const alt of ['onaya-gonder', 'tumunu-onayla']) {
-      const yanit = await request(app)
-        .delete(`${kayitlarYolu(d.ogrenciId)}/${alt}`)
-        .expect(405);
+      const yanit = await ogr.delete(`${kayitlarYolu(d.ogrenciId)}/${alt}`).expect(405);
       expect(yanit.headers.allow).toBe('POST');
     }
   });

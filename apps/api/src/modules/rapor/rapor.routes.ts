@@ -4,6 +4,7 @@ import { MESAJ } from '../../errors/messages.js';
 import { authorize } from '../../middleware/authorize.js';
 import { yontemDesteklenmez } from '../../middleware/not-found.js';
 import { sorguAl, validateIdParam, validateQuery } from '../../middleware/validate.js';
+import { aktorZorunlu } from '../oturum/aktor.js';
 import type { RaporServisi } from './rapor.service.js';
 import { talepRaporuSorgusu, type TalepRaporuSorgusu } from './rapor.schemas.js';
 
@@ -26,7 +27,7 @@ function sektorKimligiBicimi(istek: Request, _yanit: Response, sonraki: NextFunc
 // /api/v1 köküne TAM YOLLARLA bağlanır (app.ts'de /sektorler ve /ogrenciler router'larından sonra).
 // Neden çakışma olmaz? O router'lar yalnızca '/' yolunu tanımlar; /sektorler/1/beklenti isteği
 // onlarda eşleşmeden geçer ve buraya düşer. Yalnızca okuma: diğer metotlar 405 (Allow: GET).
-// Yetkilendirme (#22'de ele alınacak): şimdilik yalnızca kural adı loglanır.
+// Yetkilendirme: karşılaştırmada kapsam (öğrenci kendisi / koordinatör bağlı öğrencisi) serviste SQL ile.
 export function createRaporRouter(servis: RaporServisi): Router {
   const router = Router();
 
@@ -49,7 +50,11 @@ export function createRaporRouter(servis: RaporServisi): Router {
       yanit
         .status(200)
         .json(
-          await servis.karsilastirma(Number(istek.params.ogrenciId), Number(istek.params.sektorId)),
+          await servis.karsilastirma(
+            aktorZorunlu(yanit),
+            Number(istek.params.ogrenciId),
+            Number(istek.params.sektorId),
+          ),
         );
     },
   );

@@ -9,6 +9,13 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { query } from '../../src/db/query.js';
 import { createTestApp } from '../helpers/app.js';
+import {
+  koordinatorOturumu,
+  oturumlu,
+  type OturumluIstemci,
+  type TestOturumu,
+} from '../helpers/oturum.js';
+import { koordinatorEkle } from '../setup/fixtures.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku } from '../helpers/http.js';
 import { seedliVeritabaniKur, type GeciciVeritabani } from '../helpers/seedli-veritabani.js';
@@ -19,16 +26,21 @@ const KOK = fileURLToPath(new URL('../../../../', import.meta.url));
 
 let havuz: Pool;
 let app: Express;
+// Firma kaydı oturumsuzdur (HERKESE_ACIK); okuma/güncelleme/pasifleştirme koordinatör oturumuyla yapılır.
+let koordinatorOturum: TestOturumu;
+let koordinator: OturumluIstemci;
 let seedDb: GeciciVeritabani;
 
 beforeAll(async () => {
   havuz = createTestPool();
   app = createTestApp(havuz);
+  koordinator = oturumlu(app, () => koordinatorOturum);
   seedDb = await seedliVeritabaniKur('verimin');
 }, 120_000);
 
 beforeEach(async () => {
   await veriTabaniniTemizle(havuz);
+  koordinatorOturum = await koordinatorOturumu(havuz, await koordinatorEkle(havuz));
 });
 
 afterAll(async () => {
@@ -143,12 +155,10 @@ describe('TC-N09.5: API yanıtları hesap bilgisi sızdırmaz (sözleşme 4.0.4)
 
     const yanitlar = [
       olustur,
-      await request(app).get(API),
-      await request(app).get(`${API}/${String(firmaId)}`),
-      await request(app)
-        .patch(`${API}/${String(firmaId)}`)
-        .send({ sehir: 'İzmir' }),
-      await request(app).delete(`${API}/${String(firmaId)}`),
+      await koordinator.get(API),
+      await koordinator.get(`${API}/${String(firmaId)}`),
+      await koordinator.patch(`${API}/${String(firmaId)}`).send({ sehir: 'İzmir' }),
+      await koordinator.delete(`${API}/${String(firmaId)}`),
     ];
 
     for (const yanit of yanitlar) {

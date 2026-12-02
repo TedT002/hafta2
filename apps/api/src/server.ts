@@ -29,7 +29,7 @@ function ayarlariYukle(): UygulamaAyarlari {
 async function baslat(): Promise<void> {
   const ayarlar = ayarlariYukle();
 
-  // Fail-closed: yetkilendirme uygulanana kadar production veya loopback dışı HOST ile başlatılmaz.
+  // Fail-closed: üretim önkoşulları tamamlanana kadar production veya loopback dışı HOST ile başlatılmaz.
   const engel = baslatmaEngeli(ayarlar);
   if (engel !== null) {
     // stderr'e SENKRON yazılır: log hedefi asenkron bir transport olursa process.exit() mesajı

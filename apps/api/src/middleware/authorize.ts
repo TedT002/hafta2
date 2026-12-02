@@ -1,5 +1,4 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { logger } from '../config/logger.js';
 import {
   kimlikDogrulanmadi,
   sifreDegistirilmeli,
@@ -59,28 +58,12 @@ export function yetkiKarari(
   return null;
 }
 
-// Zorlama bayrağı createApp({ yetkiZorlamasi }) ile app ayarı olarak taşınır. Kapalıyken (geçiş dönemi)
-// karar yalnızca "reddedilirdi" olarak loglanır ve istek geçer; mevcut rotalar oturumsuz çalışmaya devam eder.
-// Bayrak, tüm rotalar oturumlu hale geldiğinde kaldırılacaktır.
+// Varsayılan red: karar HER ZAMAN uygulanır (kapatma anahtarı yoktur). Ret, hata zincirine AppError
+// olarak verilir; handler hiç çalışmaz.
 export function authorize(kural: YetkiKurali, secenek: YetkiSecenekleri = {}): RequestHandler {
-  return (istek: Request, yanit: Response, sonraki: NextFunction): void => {
+  return (_istek: Request, yanit: Response, sonraki: NextFunction): void => {
     // yetki-zorunlu.ts bu işarete bakar: authorize() çalışmadan 2xx üretilemez.
     yanit.locals.yetkiKurali = kural;
-
-    const ret = yetkiKarari(kural, yanit.locals.aktor, secenek);
-    if (ret === null) {
-      sonraki();
-      return;
-    }
-
-    if (istek.app.get('yetkiZorlamasi') === true) {
-      sonraki(ret);
-      return;
-    }
-    logger.debug(
-      { yetkiKurali: kural, hataKodu: ret.kod },
-      'Yetkilendirme reddedilirdi (zorlama kapalı)',
-    );
-    sonraki();
+    sonraki(yetkiKarari(kural, yanit.locals.aktor, secenek) ?? undefined);
   };
 }

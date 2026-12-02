@@ -37,6 +37,7 @@ async function firmaOlustur(
 test.describe('Firma kaydı (FR-04)', () => {
   test('TC-04.50 [P] geçerli gövdeyle firma kaydı 201, Location ve sektörsüz DTO döner (AC-25.2)', async ({
     request,
+    girisYapanBaglam,
   }) => {
     const { govde, firma, yanit } = await firmaOlustur(request);
 
@@ -53,8 +54,12 @@ test.describe('Firma kaydı (FR-04)', () => {
       expect(firma, `${yasakli} yanıtta bulunmamalı`).not.toHaveProperty(yasakli);
     }
 
-    // Location adresi aynı kaynağı döner.
-    const getir = await request.get(yanit.headers().location ?? '');
+    // Location adresi aynı kaynağı döner (okuma oturum ister: kayıttaki bilgilerle giriş yapılır).
+    const firmaIst = await girisYapanBaglam({
+      kullaniciAdi: govde.kullanici_adi,
+      sifre: govde.sifre,
+    });
+    const getir = await firmaIst.get(yanit.headers().location ?? '');
     expect(getir.status()).toBe(200);
     expect(await getir.json()).toEqual(firma);
   });
@@ -156,8 +161,13 @@ test.describe('Firma kaydı (FR-04)', () => {
 test.describe('Firma profili ve sektör (FR-17)', () => {
   test('TC-17.50 [P] profil alanları güncellenir ve GET güncel değerleri döner (AC-14.1)', async ({
     request,
+    girisYapanBaglam,
   }) => {
-    const { firma } = await firmaOlustur(request);
+    const { firma, govde: kayit } = await firmaOlustur(request);
+    const firmaIst = await girisYapanBaglam({
+      kullaniciAdi: kayit.kullanici_adi,
+      sifre: kayit.sifre,
+    });
     const guncel = {
       ad: `${firma.ad} Güncel`,
       sehir: 'İzmir',
@@ -165,28 +175,33 @@ test.describe('Firma profili ve sektör (FR-17)', () => {
       aciklama: 'Uçtan uca testte güncellenen açıklama',
     };
 
-    const yanit = await request.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
+    const yanit = await firmaIst.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
       data: guncel,
     });
 
     expect(yanit.status()).toBe(200);
     expect(await yanit.json()).toMatchObject(guncel);
-    const getir = await request.get(`/api/v1/firmalar/${String(firma.firma_id)}`);
+    const getir = await firmaIst.get(`/api/v1/firmalar/${String(firma.firma_id)}`);
     expect(await getir.json()).toMatchObject(guncel);
   });
 
   test('TC-17.51 [P] sektör listesinden seçilen sektör firmaya atanır, sektor_ad dolar (AC-14.2)', async ({
     request,
+    girisYapanBaglam,
   }) => {
-    const { firma } = await firmaOlustur(request);
-    const sektorler = (await (await request.get('/api/v1/sektorler')).json()) as {
+    const { firma, govde: kayit } = await firmaOlustur(request);
+    const firmaIst = await girisYapanBaglam({
+      kullaniciAdi: kayit.kullanici_adi,
+      sifre: kayit.sifre,
+    });
+    const sektorler = (await (await firmaIst.get('/api/v1/sektorler')).json()) as {
       veri: { sektor_id: number; ad: string }[];
     };
     const ilk = sektorler.veri[0];
     expect(ilk, 'sektör listesi seed ile dolu olmalı').toBeDefined();
     if (ilk === undefined) return;
 
-    const yanit = await request.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
+    const yanit = await firmaIst.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
       data: { sektor_id: ilk.sektor_id },
     });
 
@@ -196,10 +211,15 @@ test.describe('Firma profili ve sektör (FR-17)', () => {
 
   test('TC-17.52 [N] var olmayan sektör 422: Seçilen sektör bulunamadı (AC-14.2)', async ({
     request,
+    girisYapanBaglam,
   }) => {
-    const { firma } = await firmaOlustur(request);
+    const { firma, govde: kayit } = await firmaOlustur(request);
+    const firmaIst = await girisYapanBaglam({
+      kullaniciAdi: kayit.kullanici_adi,
+      sifre: kayit.sifre,
+    });
 
-    const yanit = await request.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
+    const yanit = await firmaIst.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
       data: { sektor_id: 32000 },
     });
 
@@ -210,10 +230,17 @@ test.describe('Firma profili ve sektör (FR-17)', () => {
     });
   });
 
-  test('TC-17.53 [N] başka firmanın adı 409 ad (AC-14.3)', async ({ request }) => {
-    const { firma } = await firmaOlustur(request);
+  test('TC-17.53 [N] başka firmanın adı 409 ad (AC-14.3)', async ({
+    request,
+    girisYapanBaglam,
+  }) => {
+    const { firma, govde: kayit } = await firmaOlustur(request);
+    const firmaIst = await girisYapanBaglam({
+      kullaniciAdi: kayit.kullanici_adi,
+      sifre: kayit.sifre,
+    });
 
-    const yanit = await request.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
+    const yanit = await firmaIst.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
       data: { ad: SEED_FIRMA_AD },
     });
 
@@ -224,10 +251,17 @@ test.describe('Firma profili ve sektör (FR-17)', () => {
     });
   });
 
-  test('TC-17.54 [N] sektör kaldırılamaz (sektor_id null): 422 (İK-39)', async ({ request }) => {
-    const { firma } = await firmaOlustur(request);
+  test('TC-17.54 [N] sektör kaldırılamaz (sektor_id null): 422 (İK-39)', async ({
+    request,
+    girisYapanBaglam,
+  }) => {
+    const { firma, govde: kayit } = await firmaOlustur(request);
+    const firmaIst = await girisYapanBaglam({
+      kullaniciAdi: kayit.kullanici_adi,
+      sifre: kayit.sifre,
+    });
 
-    const yanit = await request.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
+    const yanit = await firmaIst.patch(`/api/v1/firmalar/${String(firma.firma_id)}`, {
       data: { sektor_id: null },
     });
 
@@ -241,13 +275,13 @@ test.describe('Firma profili ve sektör (FR-17)', () => {
 
 test.describe('Firma pasifleştirme ve yeniden aktifleştirme (FR-38, NFR-05, NFR-06)', () => {
   test('TC-38.50 [P] aktif pozisyonlu firma pasifleşir; pozisyonlar kapanır, bekleyen başvurular reddedilir (DB kontrolü, İK-48/49)', async ({
-    request,
+    koordinator,
     veri,
   }) => {
     // Arrange: aktif pozisyonu ve beklemede başvurusu olan bir firma seçilir.
     const secilen = await veri.pasiflestirilebilirFirmaSec();
 
-    const yanit = await request.delete(`/api/v1/firmalar/${String(secilen.firmaId)}`);
+    const yanit = await koordinator.delete(`/api/v1/firmalar/${String(secilen.firmaId)}`);
 
     expect(yanit.status()).toBe(200);
     const govde = (await yanit.json()) as PasiflestirmeYaniti;
@@ -271,16 +305,16 @@ test.describe('Firma pasifleştirme ve yeniden aktifleştirme (FR-38, NFR-05, NF
   });
 
   test('TC-38.51 [P] yeniden aktifleştirme hesabı açar ama pozisyonları otomatik açmaz (DB kontrolü, İK-49)', async ({
-    request,
+    koordinator,
     veri,
   }) => {
     const secilen = await veri.pasiflestirilebilirFirmaSec();
     // Arrange: önce API ile pasifleştir (pozisyonlar kapanır).
-    expect((await request.delete(`/api/v1/firmalar/${String(secilen.firmaId)}`)).status()).toBe(
+    expect((await koordinator.delete(`/api/v1/firmalar/${String(secilen.firmaId)}`)).status()).toBe(
       200,
     );
 
-    const yanit = await request.post(`/api/v1/firmalar/${String(secilen.firmaId)}/aktiflestir`);
+    const yanit = await koordinator.post(`/api/v1/firmalar/${String(secilen.firmaId)}/aktiflestir`);
 
     expect(yanit.status()).toBe(200);
     expect(((await yanit.json()) as FirmaDto).aktif_mi).toBe(true);
@@ -293,14 +327,14 @@ test.describe('Firma pasifleştirme ve yeniden aktifleştirme (FR-38, NFR-05, NF
   });
 
   test('TC-38.52 [P] ikinci DELETE idempotenttir: 200 ve etkilenen 0/0', async ({
-    request,
+    koordinator,
     veri,
   }) => {
     const secilen = await veri.pasiflestirilebilirFirmaSec();
     const yol = `/api/v1/firmalar/${String(secilen.firmaId)}`;
-    expect((await request.delete(yol)).status(), 'arrange: ilk pasifleştirme').toBe(200);
+    expect((await koordinator.delete(yol)).status(), 'arrange: ilk pasifleştirme').toBe(200);
 
-    const yanit = await request.delete(yol);
+    const yanit = await koordinator.delete(yol);
 
     expect(yanit.status()).toBe(200);
     const govde = (await yanit.json()) as PasiflestirmeYaniti;
@@ -309,16 +343,16 @@ test.describe('Firma pasifleştirme ve yeniden aktifleştirme (FR-38, NFR-05, NF
   });
 
   test('TC-N06.50 [P] pasifleştirilen firma silinmez: GET 200 aktif_mi false ve aktif=false listesinde (NFR-06)', async ({
-    request,
+    koordinator,
     veri,
   }) => {
     const secilen = await veri.pasiflestirilebilirFirmaSec();
-    expect((await request.delete(`/api/v1/firmalar/${String(secilen.firmaId)}`)).status()).toBe(
+    expect((await koordinator.delete(`/api/v1/firmalar/${String(secilen.firmaId)}`)).status()).toBe(
       200,
     );
 
-    const tekil = await request.get(`/api/v1/firmalar/${String(secilen.firmaId)}`);
-    const liste = await request.get('/api/v1/firmalar?aktif=false&limit=100');
+    const tekil = await koordinator.get(`/api/v1/firmalar/${String(secilen.firmaId)}`);
+    const liste = await koordinator.get('/api/v1/firmalar?aktif=false&limit=100');
 
     expect(tekil.status()).toBe(200);
     expect(((await tekil.json()) as FirmaDto).aktif_mi).toBe(false);

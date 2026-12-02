@@ -2,6 +2,7 @@
 // (bilgi tablosu, ozet) ve çağrı sırasını (sayı 0 iken ana sorgu çalışmaz) doğrulamaktır.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
+import type { Aktor } from '../../../src/modules/oturum/aktor.js';
 import * as repo from '../../../src/modules/rapor/rapor.repository.js';
 import * as ogrenciRepo from '../../../src/modules/ogrenci/ogrenci.repository.js';
 import {
@@ -25,6 +26,15 @@ vi.mock('../../../src/modules/ogrenci/ogrenci.repository.js', () => ({
 }));
 
 const SEKTOR = { sektor_id: 1, ad: 'Yazılım' };
+const KOORDINATOR: Aktor = {
+  kullanici_id: 1,
+  rol: 'koordinator',
+  ogrenci_id: null,
+  firma_id: null,
+  koordinator_id: 1,
+  sifre_degistirilmeli: false,
+};
+
 const OGRENCI = {
   ogrenci_id: 7,
   ogrenci_no: '20240007',
@@ -160,7 +170,7 @@ describe('createRaporService', () => {
     vi.mocked(repo.findSektorById).mockResolvedValue(SEKTOR);
     vi.mocked(repo.sektorAktifPozisyonSayisi).mockResolvedValue(0);
 
-    const sonuc = await createRaporService(havuz).karsilastirma(7, 1);
+    const sonuc = await createRaporService(havuz).karsilastirma(KOORDINATOR, 7, 1);
 
     expect(repo.ogrenciSektorKarsilastirma).not.toHaveBeenCalled();
     expect(sonuc.ozet.toplam).toBe(0);
@@ -174,7 +184,7 @@ describe('createRaporService', () => {
     vi.mocked(repo.sektorAktifPozisyonSayisi).mockResolvedValue(3);
     vi.mocked(repo.ogrenciSektorKarsilastirma).mockResolvedValue([]);
 
-    const sonuc = await createRaporService(havuz).karsilastirma(7, 1);
+    const sonuc = await createRaporService(havuz).karsilastirma(KOORDINATOR, 7, 1);
 
     expect(sonuc.bilgi?.kod).toBe('ESIK_GECEN_YETKINLIK_YOK');
     expect(sonuc.esik_yuzde).toBe(30);
@@ -190,7 +200,7 @@ describe('createRaporService', () => {
       satir('Eksik'),
     ]);
 
-    const sonuc = await createRaporService(havuz).karsilastirma(7, 1);
+    const sonuc = await createRaporService(havuz).karsilastirma(KOORDINATOR, 7, 1);
 
     expect(sonuc.ozet).toEqual({ toplam: 2, karsilanan: 1, seviye_yetersiz: 0, eksik: 1 });
     expect(sonuc.bilgi).toBeNull();
@@ -200,7 +210,7 @@ describe('createRaporService', () => {
     const { havuz } = sahteHavuz();
     vi.mocked(ogrenciRepo.findOgrenciOzetById).mockResolvedValue(null);
 
-    await expect(createRaporService(havuz).karsilastirma(7, 1)).rejects.toMatchObject({
+    await expect(createRaporService(havuz).karsilastirma(KOORDINATOR, 7, 1)).rejects.toMatchObject({
       httpDurum: 404,
       message: MESAJ.ogrenci.bulunamadi,
     });
@@ -211,7 +221,9 @@ describe('createRaporService', () => {
     const { havuz } = sahteHavuz();
     vi.mocked(ogrenciRepo.findOgrenciOzetById).mockResolvedValue(OGRENCI);
 
-    await expect(createRaporService(havuz).karsilastirma(7, 40000)).rejects.toMatchObject({
+    await expect(
+      createRaporService(havuz).karsilastirma(KOORDINATOR, 7, 40000),
+    ).rejects.toMatchObject({
       httpDurum: 404,
       message: MESAJ.sektor.bulunamadi,
     });

@@ -2,12 +2,14 @@
 
 | Alan | Değer |
 |---|---|
-| Belge sürümü | v1.0 |
+| Belge sürümü | v1.1 |
 | Hazırlayan | Geliştirici — Tarık Kılıç |
 | Tarih | 02.12.2026 |
 | İlgili işler | EKS-03 (#44) pozisyon oluşturma, güncelleme, pasifleştirme; EKS-04 (#45) pozisyon yetkinlik beklentisi |
 | Gereksinimler | FR-18, FR-19 · AC-15.1, 15.2, 15.3, 15.4, 15.5 · İK-18, İK-39, İK-48 |
 | Bağlayıcı kaynaklar | `db/schema.sql`, `docs/06-veri-sozlugu.md`, `docs/api/crud-api.md` (zarf, hata modeli, hata kodları), `docs/api/sorgu-ve-rapor-api.md` (okuma uçları) |
+
+**v1.1 değişiklik notu (#22 PR-3).** KIRICI DEĞİŞİKLİK: `POST /pozisyonlar` gövdesinden `firma_id` kaldırıldı; pozisyon her zaman oturumdaki firmaya açılır ve alan gönderilirse 422 "Bu alan kabul edilmez" döner. Tüm yazma uçları yalnızca pozisyonun sahibi firmaya açıktır; başka firmanın pozisyonu (pasif olsa da) 404 "Pozisyon bulunamadı" döner, durumu (409) sızmaz.
 
 Bu belge `GET /pozisyonlar`, `GET /pozisyonlar/sehirler` ve `GET /pozisyonlar/:id` uçlarına (P2-11) yazma uçlarını ekler. Okuma uçlarının sözleşmesi değişmez. Yeni hata kodu eklenmemiştir; `crud-api.md` 5.2 listesi geçerlidir. Hata zarfı, sayfalama ve doğrulama kuralları `crud-api.md` ile aynıdır.
 
@@ -34,9 +36,9 @@ Tutarlılık: firma uçlarında olduğu gibi pasifleştirme `DELETE`, kısmi gü
 
 Pozisyonun yeniden aktifleştirilmesi bu sözleşmenin kapsamında değildir; `aktif_mi` gövdede gönderilemez (422).
 
-### Kimlik ve yetki (açık not)
+### Kimlik ve yetki
 
-Kimlik doğrulama henüz yoktur (#22). Her uçta `authorize('FIRMA_SAHIBI')` yer tutucusu vardır ve istek olduğu gibi geçer. Sahiplik denetimi (AC-15.5: başka firmanın pozisyonu düzenlenemez, başka firma adına pozisyon açılamaz) #22 ile birlikte uygulanacaktır. `POST /pozisyonlar` gövdesindeki `firma_id` #22'de oturumdan gelecek ve gövdeden kaldırılacaktır. Bu nedenle bu uçlar kimlik doğrulaması gelene kadar üretimde açılmamalıdır.
+Her yazma ucu `authorize('FIRMA_SAHIBI')` taşır (rol firma değilse 403, oturumsuz 401; `docs/api/kimlik-ve-yetki-api.md` 6.6). Sahiplik (AC-15.5) servis içinde, pozisyon satırı kilitlendikten SONRA `pozisyon.firma_id` ile oturumdaki firma karşılaştırılarak denetlenir; eşleşmezse 404 "Pozisyon bulunamadı" döner ve gövde var olmayan kimlikle birebir aynıdır. Sahiplik denetimi pasiflik (409) denetiminden önce yapılır. `POST /pozisyonlar` firmayı oturumdan alır. Okuma uçları (`GET`) her rolde açıktır (`OTURUM_GEREKLI`).
 
 ## 2. Yanıt nesneleri
 
@@ -79,11 +81,10 @@ Pozisyon detayındaki `beklentiler[]` öğesiyle aynıdır:
 
 ### 3.1 POST /pozisyonlar
 
-Gövde (`strict`, bilinmeyen alan 422):
+Gövde (`strict`, bilinmeyen alan 422). `firma_id` gövdede YOKTUR; firma oturumdan gelir ve gönderilirse 422 `firma_id`: "Bu alan kabul edilmez".
 
 | Alan | Kural |
 |---|---|
-| `firma_id` | zorunlu, tam sayı 1..2147483647 (#22'de oturumdan) |
 | `baslik` | zorunlu, trim, 1..150 karakter |
 | `pozisyon_turu` | zorunlu, `staj` \| `giris_seviyesi` |
 | `calisma_sekli` | zorunlu, `yerinde` \| `uzaktan` \| `hibrit` |
@@ -92,7 +93,7 @@ Gövde (`strict`, bilinmeyen alan 422):
 
 Davranış (tek transaction):
 
-1. `firma` ve `kullanici` satırı `FOR SHARE` ile kilitlenir. Firma yoksa 422 (`alanlar.firma_id`). Hesap pasifse 409 `DURUM_CAKISMASI`. Neden kilit? Eşzamanlı firma pasifleştirmesi (`FOR UPDATE`) ile yarışta pasif firma adına aktif pozisyon doğmasın.
+1. Oturumdaki firmanın `firma` ve `kullanici` satırı `FOR SHARE` ile kilitlenir. Hesap pasifse 409 `DURUM_CAKISMASI` (pratikte pasif hesabın oturumu düşer, İK-45; bu yol yarış koşulu içindir). Neden kilit? Eşzamanlı firma pasifleştirmesi (`FOR UPDATE`) ile yarışta pasif firma adına aktif pozisyon doğmasın.
 2. Pozisyon `aktif_mi = TRUE` olarak eklenir. Veri tabanı tetikleyicisi İK-39'u uygular: firmanın sektörü boşsa 422 `IS_KURALI_IHLALI` ("Sektörü seçilmemiş firma pozisyon açamaz.", `alanlar.sektor_id`).
 3. Aynı firmada aynı başlık: 409 `BENZERSIZ_CAKISMA` (`alanlar.baslik`, `uq_pozisyon_firma_baslik`).
 
@@ -153,12 +154,13 @@ Beklenti yoksa 404; varsa silinir, 204 (gövdesiz). Pozisyon ve yetkinlik kayıt
 | Durum | Kod | Ne zaman |
 |---|---|---|
 | 400 | `GECERSIZ_ISTEK` | `:id` / `:yetkinlikId` biçimi geçersiz (abc, 0, 1.5) |
-| 404 | `KAYIT_BULUNAMADI` | pozisyon veya beklenti yok (tip aralığı dışı kimlik dahil) |
+| 404 | `KAYIT_BULUNAMADI` | pozisyon veya beklenti yok; pozisyon başka firmaya ait (tip aralığı dışı kimlik dahil) |
+| 401 / 403 | `KIMLIK_DOGRULANMADI` / `YETKISIZ` | oturumsuz / rol firma değil |
 | 405 | `YONTEM_DESTEKLENMIYOR` | 1. bölümdeki tablo dışı yöntem |
 | 409 | `BENZERSIZ_CAKISMA` | aynı firmada aynı başlık; aynı yetkinlik ikinci kez |
-| 409 | `DURUM_CAKISMASI` | pasif firma pozisyon açıyor; pasif pozisyon değiştiriliyor |
+| 409 | `DURUM_CAKISMASI` | pasif firma pozisyon açıyor (yarış); sahibi olduğu pasif pozisyon değiştiriliyor |
 | 409 | `ESZAMANLI_ISLEM` | kilit zaman aşımı / çıkmaz (yeniden denenebilir) |
-| 422 | `DOGRULAMA_HATASI` | gövde kuralı, bilinmeyen alan, boş PATCH, olmayan firma/yetkinlik/seviye/onay düzeyi |
+| 422 | `DOGRULAMA_HATASI` | gövde kuralı, bilinmeyen alan, boş PATCH, olmayan yetkinlik/seviye/onay düzeyi; gövdede `firma_id` |
 | 422 | `IS_KURALI_IHLALI` | sektörü boş firma pozisyon açıyor (İK-39) |
 
 Hata gövdesi `crud-api.md` 5.1 zarfıdır; veri tabanı iç ayrıntısı hiçbir yanıtta yer almaz.
@@ -181,7 +183,7 @@ Kilit beklemesi `lock_timeout` ile sınırlıdır (55P03 → 409 `ESZAMANLI_ISLE
 | FR-18, AC-15.1 | 3.1 (oluşturma, aramada hemen görünme) |
 | AC-15.4, İK-18, İK-48 | 3.3 (tek transaction, ret açıklaması, aramadan düşme) |
 | İK-39 | 3.1 adım 2 |
-| AC-15.5 | 1. bölüm "Kimlik ve yetki" notu; #22 ile |
+| AC-15.5 | 1. bölüm "Kimlik ve yetki" (kilit sonrası sahiplik, 404) |
 | FR-19, AC-15.2 | 4.1 (beklenti eklenir, detayda görünür) |
 | AC-15.3 | 4.1 (409 `BENZERSIZ_CAKISMA`) |
 

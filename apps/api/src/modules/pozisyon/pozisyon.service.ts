@@ -30,6 +30,8 @@ import {
   type PozisyonListeRow,
   type PozisyonYetkinlikOzetRow,
 } from './pozisyon.repository.js';
+import type { Aktor } from '../oturum/aktor.js';
+import { firmaKimligi } from '../yetki/kapsam.js';
 import type {
   BeklentiEkleGovde,
   BeklentiGuncellemeGovde,
@@ -98,30 +100,41 @@ export interface PozisyonPasiflestirSonucu {
 }
 
 export interface PozisyonServisi {
-  olustur(girdi: PozisyonOlusturGovde): Promise<PozisyonYonetimDTO>;
-  guncelle(id: number, girdi: PozisyonGuncellemeGovde): Promise<PozisyonYonetimDTO>;
-  pasiflestir(id: number): Promise<PozisyonPasiflestirSonucu>;
-  beklentiEkle(pozisyonId: number, girdi: BeklentiEkleGovde): Promise<PozisyonBeklentiRow>;
+  olustur(aktor: Aktor, girdi: PozisyonOlusturGovde): Promise<PozisyonYonetimDTO>;
+  guncelle(aktor: Aktor, id: number, girdi: PozisyonGuncellemeGovde): Promise<PozisyonYonetimDTO>;
+  pasiflestir(aktor: Aktor, id: number): Promise<PozisyonPasiflestirSonucu>;
+  beklentiEkle(
+    aktor: Aktor,
+    pozisyonId: number,
+    girdi: BeklentiEkleGovde,
+  ): Promise<PozisyonBeklentiRow>;
   beklentiGuncelle(
+    aktor: Aktor,
     pozisyonId: number,
     yetkinlikId: number,
     girdi: BeklentiGuncellemeGovde,
   ): Promise<PozisyonBeklentiRow>;
-  beklentiSil(pozisyonId: number, yetkinlikId: number): Promise<void>;
+  beklentiSil(aktor: Aktor, pozisyonId: number, yetkinlikId: number): Promise<void>;
   ara(sorgu: PozisyonAramaSorgusu): Promise<SayfaliYanit<PozisyonOzetDTO>>;
   sehirleriListele(): Promise<{ veri: string[] }>;
   getir(id: number): Promise<PozisyonDetayDTO>;
 }
 
 export function createPozisyonService(pool: Pool): PozisyonServisi {
-  // Pozisyon kilitlenir; yoksa 404, pasifse 409. Aynı transaction içinde çağrılır.
-  async function aktifPozisyonuKilitle(
+  // Pozisyon kilitlenir; yoksa VEYA aktörün firmasına ait değilse 404, pasifse 409. Aynı transaction içinde
+  // çağrılır. Sahiplik KİLİTTEN SONRA karşılaştırılır ve pasiflik denetiminden ÖNCE yapılır: başka firmanın
+  // pasif pozisyonu 409 ile varlığını sızdırmaz.
+  async function sahipPozisyonuKilitle(
     db: Queryable,
+    aktor: Aktor,
     id: number,
     mod: 'GUNCELLE' | 'PAYLASIMLI',
   ): Promise<void> {
+    const firmaId = firmaKimligi(aktor);
     const kilit = await kilitlePozisyon(db, id, mod);
-    if (kilit === null) throw kayitBulunamadi(MESAJ.pozisyon.bulunamadi);
+    if (kilit?.firma_id !== firmaId) {
+      throw kayitBulunamadi(MESAJ.pozisyon.bulunamadi);
+    }
     if (!kilit.aktif_mi) throw durumCakismasi(MESAJ.pozisyon.pasifDegistirilemez);
   }
 
@@ -142,17 +155,18 @@ export function createPozisyonService(pool: Pool): PozisyonServisi {
   }
 
   return {
-    async olustur(girdi) {
+    async olustur(aktor, girdi) {
+      const firmaId = firmaKimligi(aktor);
       return islemde('ekleme', () =>
         withTransaction(pool, async (client) => {
-          const firma = await kilitleFirmaPaylasimli(client, girdi.firma_id);
+          const firma = await kilitleFirmaPaylasimli(client, firmaId);
           if (firma === null) {
             throw dogrulamaHatasi({ firma_id: MESAJ.pozisyon.firmaBulunamadi });
           }
           if (!firma.aktif_mi) throw durumCakismasi(MESAJ.pozisyon.firmaPasif);
           // Sektörsüz firma (İK-39) tetikleyicide 422 olarak reddedilir; kural tek yerde kalır.
           const id = await insertPozisyon(client, {
-            firma_id: girdi.firma_id,
+            firma_id: firmaId,
             baslik: girdi.baslik,
             aciklama: girdi.aciklama ?? null,
             pozisyon_turu: girdi.pozisyon_turu,
@@ -164,22 +178,26 @@ export function createPozisyonService(pool: Pool): PozisyonServisi {
       );
     },
 
-    async guncelle(id, girdi) {
+    async guncelle(aktor, id, girdi) {
       return islemde('guncelleme', () =>
         withTransaction(pool, async (client) => {
-          await aktifPozisyonuKilitle(client, id, 'GUNCELLE');
+          await sahipPozisyonuKilitle(client, aktor, id, 'GUNCELLE');
           await updatePozisyon(client, id, girdi);
           return yonetimSatiri(client, id);
         }),
       );
     },
 
-    async pasiflestir(id) {
+    async pasiflestir(aktor, id) {
       // Tek transaction: kapanış ve toplu ret birlikte kalıcı olur ya da hiç olmaz (AC-15.4).
       return islemde('guncelleme', () =>
         withTransaction(pool, async (client): Promise<PozisyonPasiflestirSonucu> => {
+          const firmaId = firmaKimligi(aktor);
           const kilit = await kilitlePozisyon(client, id, 'GUNCELLE');
-          if (kilit === null) throw kayitBulunamadi(MESAJ.pozisyon.bulunamadi);
+          // Sahiplik kilit sonrası; başkasının pozisyonu = yok ile aynı 404.
+          if (kilit?.firma_id !== firmaId) {
+            throw kayitBulunamadi(MESAJ.pozisyon.bulunamadi);
+          }
 
           // Idempotent: zaten pasif pozisyonda işlem yapılmaz.
           let reddedilen = 0;
@@ -195,20 +213,20 @@ export function createPozisyonService(pool: Pool): PozisyonServisi {
       );
     },
 
-    async beklentiEkle(pozisyonId, girdi) {
+    async beklentiEkle(aktor, pozisyonId, girdi) {
       return islemde('ekleme', () =>
         withTransaction(pool, async (client) => {
-          await aktifPozisyonuKilitle(client, pozisyonId, 'PAYLASIMLI');
+          await sahipPozisyonuKilitle(client, aktor, pozisyonId, 'PAYLASIMLI');
           await insertBeklenti(client, pozisyonId, girdi);
           return beklentiSatiri(client, pozisyonId, girdi.yetkinlik_id);
         }),
       );
     },
 
-    async beklentiGuncelle(pozisyonId, yetkinlikId, girdi) {
+    async beklentiGuncelle(aktor, pozisyonId, yetkinlikId, girdi) {
       return islemde('guncelleme', () =>
         withTransaction(pool, async (client) => {
-          await aktifPozisyonuKilitle(client, pozisyonId, 'PAYLASIMLI');
+          await sahipPozisyonuKilitle(client, aktor, pozisyonId, 'PAYLASIMLI');
           const adet = await updateBeklenti(client, pozisyonId, yetkinlikId, girdi);
           if (adet === 0) throw kayitBulunamadi(MESAJ.pozisyon.beklentiBulunamadi);
           return beklentiSatiri(client, pozisyonId, yetkinlikId);
@@ -216,10 +234,10 @@ export function createPozisyonService(pool: Pool): PozisyonServisi {
       );
     },
 
-    async beklentiSil(pozisyonId, yetkinlikId) {
+    async beklentiSil(aktor, pozisyonId, yetkinlikId) {
       await islemde('silme', () =>
         withTransaction(pool, async (client) => {
-          await aktifPozisyonuKilitle(client, pozisyonId, 'PAYLASIMLI');
+          await sahipPozisyonuKilitle(client, aktor, pozisyonId, 'PAYLASIMLI');
           const adet = await deleteBeklenti(client, pozisyonId, yetkinlikId);
           if (adet === 0) throw kayitBulunamadi(MESAJ.pozisyon.beklentiBulunamadi);
         }),

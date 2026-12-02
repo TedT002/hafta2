@@ -2,14 +2,16 @@
 
 | Alan | Değer |
 |---|---|
-| Belge sürümü | v1.0 |
+| Belge sürümü | v1.1 |
 | Hazırlayan | Geliştirici — Tarık Kılıç |
 | Tarih | 01.12.2026 |
 | İlgili görevler | P2-11 (#11) — Çoklu tablo sorguları ve filtreleme · P2-12 (#12) — Yetkinlik eşleştirme ve rapor ekranı |
 | Bağlayıcı kaynaklar | `db/schema.sql` (doğruluk kaynağı), `db/queries/*.sql`, `docs/api/crud-api.md`, `docs/06-veri-sozlugu.md`, `docs/05-gereksinimler.md`, `docs/03-kullanici-hikayeleri.md` |
 | Kapsam dizini | `apps/api/` |
 
-> Bu belge `docs/api/crud-api.md` (v1.3) sözleşmesinin devamıdır. Yol biçimi, kimlik doğrulama kuralları (4.0.1), liste zarfı ve sayfalama (4.0.2), durum kodu politikası (4.0.3), yanıt gizliliği (4.0.4), `HataDTO` (4.0.5), hata modeli (Bölüm 5), dinamik SQL kuralları (3.3) ve güvenlik (Bölüm 6) burada **aynen** geçerlidir ve tekrar edilmez. Yalnızca farklılıklar ve eklemeler yazılmıştır.
+**v1.1 değişiklik notu (#22 PR-3).** KIRICI DEĞİŞİKLİK: tüm uçlar oturum ister. `GET /ogrenciler` yalnızca koordinatöre açıktır (diğer roller 403) ve `koordinator_id` sorgu parametresi doğrulanır ama YOK SAYILIR; liste her zaman oturumdaki koordinatörün öğrencilerini döner. Karşılaştırma ucunda kapsam (öğrenci kendisi, koordinatör bağlı öğrencisi) öğrenci sorgusundadır; kapsam dışı 404 "Öğrenci bulunamadı" döner ve gövde var olmayan öğrenciyle aynıdır. Ayrıntı: `docs/api/kimlik-ve-yetki-api.md` 6.
+
+> Bu belge `docs/api/crud-api.md` (v1.4) sözleşmesinin devamıdır. Yol biçimi, kimlik doğrulama kuralları (4.0.1), liste zarfı ve sayfalama (4.0.2), durum kodu politikası (4.0.3), yanıt gizliliği (4.0.4), `HataDTO` (4.0.5), hata modeli (Bölüm 5), dinamik SQL kuralları (3.3) ve güvenlik (Bölüm 6) burada **aynen** geçerlidir ve tekrar edilmez. Yalnızca farklılıklar ve eklemeler yazılmıştır.
 > Çelişki durumunda öncelik sırası: `db/schema.sql` > `db/queries/*.sql` > `docs/api/crud-api.md` > bu belge > sözlük > gereksinim belgeleri.
 
 ---
@@ -34,7 +36,7 @@ Tüm uçlar **yalnızca okuma** yapar (`GET`). Kaynakta tanımsız metotlar 405 
 
 | Konu | Not |
 |---|---|
-| Kimlik doğrulama ve rol bazlı kapsam (FR-01, FR-02) | Kimlik doğrulama görevi (#22). Bu belgede yalnızca kural adları tanımlanır (Bölüm 6). |
+| Kimlik doğrulama ve rol bazlı kapsam (FR-01, FR-02) | Sonradan `docs/api/kimlik-ve-yetki-api.md` ile uygulandı; bu belgedeki kurallar Bölüm 6'dadır. |
 | Pozisyon CRUD, pasif pozisyonun firmaya gösterilmesi | Ayrı görev. Bu belgedeki pozisyon uçları yalnızca **aktif** pozisyonları döndürür. |
 | Öğrenci–pozisyon boşluk analizi (FR-24), grup boşluk raporu (FR-28), profil özeti (FR-29) | Ayrı görevler. |
 | Öğrenci tam profili (FR-34) | `GET /ogrenciler/:id` bu belgede tanımlı değildir. |
@@ -307,7 +309,7 @@ Koordinatörün öğrencilerini yetkinlik, minimum seviye ve minimum onay düzey
 | Parametre | Tip | Kural | Açıklama | İz |
 |---|---|---|---|---|
 | `limit`, `offset` | — | crud-api 4.0.2 | | |
-| `koordinator_id` | integer | 1..32767 | Yalnızca bu koordinatöre bağlı öğrenciler | AC-22.2 |
+| `koordinator_id` | integer | 1..32767 | Doğrulanır ama YOK SAYILIR: liste her zaman oturumdaki koordinatörün öğrencileridir (kesişim değil, oturumla ezme) | AC-22.2 |
 | `yetkinlik_id` | integer | 1..32767 | Bu yetkinlikte koşulu sağlayan sayılan kaydı olan öğrenciler | AC-22.1 |
 | `min_seviye_id` | integer | 1..3; yalnızca `yetkinlik_id` ile | Kayıt seviyesi `>=` | AC-22.1 |
 | `min_onay_duzeyi_id` | integer | 1..3; yalnızca `yetkinlik_id` ile | Kaydın onay düzeyi `>=` (sözlük 3.5) | AC-22.1 |
@@ -365,13 +367,13 @@ Seed verisinde bu istek 5 öğrenci döner (soyada göre: Demirkol, Kocabaş, Ta
 | 422 | `DOGRULAMA_HATASI` | Parametre doğrulaması (2.2) |
 | 422 | `DOGRULAMA_HATASI` | `min_seviye_id` / `min_onay_duzeyi_id`: "Seviye ve onay düzeyi filtresi için önce bir yetkinlik seçilmelidir" |
 
-Var olmayan `koordinator_id` veya `yetkinlik_id` boş liste döndürür.
+Var olmayan `yetkinlik_id` boş liste döndürür; `koordinator_id` her değerde yok sayılır.
 
 ### 4.2 Filtre senaryosu (kabul)
 
 | No | İstek | Beklenen | İz |
 |---|---|---|---|
-| F-5 | `?koordinator_id=2&yetkinlik_id=17&min_seviye_id=2&min_onay_duzeyi_id=2` | Emre Taşdelen listededir; listedeki herkesin `koordinator.koordinator_id` değeri 2'dir; yalnızca beyan düzeyinde SQL kaydı olan öğrenci listede yoktur | AC-22.1, AC-22.2 |
+| F-5 | `?yetkinlik_id=17&min_seviye_id=2&min_onay_duzeyi_id=2` (koordinatör 2 oturumuyla) | Emre Taşdelen listededir; listedeki herkesin `koordinator.koordinator_id` değeri 2'dir; yalnızca beyan düzeyinde SQL kaydı olan öğrenci listede yoktur | AC-22.1, AC-22.2 |
 | F-6 | `?yetkinlik_id=39` (Docker) | Ece Yalçınkaya listede **yoktur**: tek Docker kaydı koordinatör onaylı ama firma tarafından reddedilmiştir | İK-47, AC-10.5 |
 
 ---
@@ -539,21 +541,21 @@ Aktif pozisyonlarda en çok talep edilen yetkinlikler (FR-27, US-23). Kaynak sor
 
 ---
 
-## 6. Yetkilendirme kancası
+## 6. Yetkilendirme
 
-Kimlik doğrulama görevi (#22) tamamlanana kadar `authorize()` yalnızca kural adını loglar ve isteği geçirir (crud-api 6.4). Zincir sırası: `authorize(...)` → `validateIdParam` / `validateQuery` → handler.
+`authorize()` kimlik, İK-32 ve rol denetimini her zaman uygular (varsayılan red; `docs/api/kimlik-ve-yetki-api.md` 6). Zincir sırası: `authorize(...)` → `validateIdParam` / `validateQuery` → handler. Kapsam servis SQL'indedir.
 
-| Uç nokta | Kural adı | Gerçek kural (#22) |
+| Uç nokta | Kural adı | Uygulanan kural |
 |---|---|---|
 | `GET /pozisyonlar`, `/pozisyonlar/sehirler`, `/pozisyonlar/:id` | `OTURUM_GEREKLI` | Giriş yapmış her rol (FR-33) |
-| `GET /ogrenciler` | `KOORDINATOR` | Yalnızca koordinatör; `koordinator_id` oturumdan zorlanır, istemcinin gönderdiği değer yok sayılır (AC-22.2, FR-02) |
+| `GET /ogrenciler` | `KOORDINATOR` | Yalnızca koordinatör; `koordinator_id` oturumdan zorlanır, istemcinin gönderdiği değer yok sayılır (AC-22.2, FR-02); diğer roller 403 |
 | `GET /sektorler/:id/beklenti` | `OTURUM_GEREKLI` | Giriş yapmış her rol |
-| `GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma` | `OGRENCI_KENDISI_VEYA_KOORDINATORU` | Öğrenci yalnızca kendisi; koordinatör yalnızca bağlı öğrencisi (FR-02, US-26 notu) |
+| `GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma` | `OGRENCI_KENDISI_VEYA_KOORDINATORU` | Öğrenci yalnızca kendisi; koordinatör yalnızca bağlı öğrencisi; kapsam dışı 404 "Öğrenci bulunamadı" (FR-02, US-26 notu) |
 | `GET /raporlar/en-cok-talep-edilen-yetkinlikler` | `OTURUM_GEREKLI` | Tüm roller (US-23) |
 
-`OGRENCI_KENDISI_VEYA_KOORDINATORU` kural adı `YetkiKurali` tipine eklenir; gövde değişmez.
+Karşılaştırmada öğrenci sorgusu kapsam koşulunu aynı ifadede taşır; öğrenci denetimi sektör denetiminden önce yapıldığı için kapsam dışı öğrenci her zaman öğrenci mesajını alır.
 
-**Açık risk:** Kimlik doğrulama gelene kadar öğrenci listesi ve karşılaştırma uçları kimliksiz erişilebilirdir; yanıtlar yalnızca 2.7'deki asgari alanları içerir. Sunucu yalnızca loopback'te dinler (crud-api 7.1 `HOST`) ve `production` modunda başlamaz.
+**Açık risk:** Üretim önkoşulları (en az yetkili veri tabanı rolü, TLS, paylaşılan hız sınırı deposu) tamamlanana kadar sunucu yalnızca loopback'te dinler (crud-api 7.1 `HOST`) ve `production` modunda başlamaz. Rapor uçları için hız sınırı ve önbellek bu turda yoktur.
 
 ---
 
@@ -641,7 +643,7 @@ crud-api Bölüm 8 aynen geçerlidir (Supertest + gerçek PostgreSQL, `_test` ve
 | Şema | Değişiklik yok | 9.3 |
 | Tüm sektörlerde aktif pozisyon sayısı | Rapor modülünde, `sektor-aktif-pozisyon-sayisi.sql` ile aynı aktif pozisyon tanımını kullanan ayrı bir sayım sorgusu (`$1` NULL ise tüm sektörler). Analistin dosyası değiştirilmez | Tek sektör için mevcut dosya kullanılır; iki tanım 2.1 ile birebir aynıdır |
 | AC-27.4 örneği | Seed verisinde aktif pozisyonu olmayan sektör bulunmadığından aşağıdaki örnek biçim örneğidir; davranış entegrasyon testinde fixture ile doğrulanır | Seed değiştirilmez |
-| Koordinatör filtresi | `koordinator_id` yalnızca sorgu parametresiyle verilir; ayrı koordinatör listesi ucu eklenmez | Kimlik doğrulama ile birlikte oturumdan gelecek (#22) |
+| Koordinatör filtresi | Koordinatör oturumdan gelir; `koordinator_id` sorgu parametresi yok sayılır; ayrı koordinatör listesi ucu eklenmez | #22 (uygulandı) |
 | Oran gösterimi | API sayı döndürür; istemci bir ondalık basamak ve Türkçe virgülle gösterir (`%70,0`) | Türkçe arayüz standardı |
 
 ---

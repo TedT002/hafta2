@@ -798,7 +798,6 @@ describe('görünen metinlerde kontrol (Cc) ve biçim (Cf) karakterleri', () => 
 
 describe('pozisyon yazma şemaları (pozisyon-yonetimi-api.md)', () => {
   const GECERLI_POZISYON = {
-    firma_id: 1,
     baslik: 'Backend Stajyeri',
     pozisyon_turu: 'staj',
     calisma_sekli: 'hibrit',
@@ -807,7 +806,6 @@ describe('pozisyon yazma şemaları (pozisyon-yonetimi-api.md)', () => {
   it('pozisyonOlusturSemasi: zorunlu alanlarla geçerli; eksikler "zorunlu" döner', () => {
     expect(gecerliMi(pozisyonOlusturSemasi, GECERLI_POZISYON)).toBe(true);
     expect(hatalar(pozisyonOlusturSemasi, {})).toEqual({
-      firma_id: MESAJ.alan.zorunlu,
       baslik: MESAJ.alan.zorunlu,
       pozisyon_turu: MESAJ.alan.zorunlu,
       calisma_sekli: MESAJ.alan.zorunlu,
@@ -833,9 +831,10 @@ describe('pozisyon yazma şemaları (pozisyon-yonetimi-api.md)', () => {
     expect(
       Object.keys(hatalar(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, aktif_mi: true })),
     ).toEqual(['aktif_mi']);
-    expect(hatalar(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, firma_id: 0 })).toHaveProperty(
-      'firma_id',
-    );
+    // Aktör alanı (sözleşme 6.7): firma oturumdan gelir; gövdede gönderilirse "kabul edilmez".
+    expect(hatalar(pozisyonOlusturSemasi, { ...GECERLI_POZISYON, firma_id: 1 })).toEqual({
+      firma_id: MESAJ.alan.kabulEdilmez,
+    });
   });
 
   it('pozisyonGuncellemeSemasi: boş gövde ve firma_id/aktif_mi reddedilir; null temizleme kabul', () => {
