@@ -78,6 +78,9 @@ export default defineConfig({
       BCRYPT_ROUNDS: '10',
       LOG_LEVEL: 'warn',
       LOCK_TIMEOUT_MS: '5000',
+      // E2E aynı IP'den çok sayıda firma/öğrenci kaydı yapar; varsayılan sınırlar (5/saat) uçtan uca koşuyu kırardı.
+      GIRIS_HIZ_SINIRI: '100000',
+      KAYIT_HIZ_SINIRI: '100000',
       // Başlatıcı betik (kapı + hazırlık + DATABASE_URL ataması) bunu okur.
       E2E_DATABASE_URL: ayarlar.e2eDatabaseUrl,
     },

@@ -6,7 +6,17 @@ import { logger } from './config/logger.js';
 import { createHealthRouter } from './health.routes.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { hostIzinListesi } from './middleware/host-izin-listesi.js';
+import { csrfDenetimi } from './middleware/csrf.js';
+import {
+  VARSAYILAN_HIZ_SINIRLARI,
+  hizSiniriAraKatmanlariOlustur,
+  type HizSinirlari,
+} from './middleware/hiz-siniri.js';
 import { notFound } from './middleware/not-found.js';
+import { oturumCozumle } from './middleware/oturum-cozumle.js';
+import { yetkiZorunlu } from './middleware/yetki-zorunlu.js';
+import { createOturumRouter } from './modules/oturum/oturum.routes.js';
+import { createOturumService } from './modules/oturum/oturum.service.js';
 import { requestId } from './middleware/request-id.js';
 import { createFirmaService } from './modules/firma/firma.service.js';
 import { createFirmaRouter } from './modules/firma/firma.routes.js';
@@ -36,6 +46,19 @@ export interface AppBagimliliklari {
   bcryptRounds: number;
   /** Kabul edilen Host başlığı adları; verilmezse yalnızca loopback. */
   izinliHostlar?: readonly string[];
+  /** true: Secure çerez ve __Host- öneki (production). Varsayılan false. */
+  guvenliCerez?: boolean;
+  /** true: demo (ortak parola özetli) hesapla girişi reddet (production). Varsayılan false. */
+  demoHesapKorumasi?: boolean;
+  /** Hız sınırı kovaları; varsayılan sözleşme 4.8 değerleri. Testler yüksek değer verir. */
+  hizSinirlari?: HizSinirlari;
+  /** Yalnızca hız sınırı penceresi için; oturum süreleri veri tabanı now() ile hesaplanır. */
+  saat?: () => Date;
+  /**
+   * true: authorize() kimlik/rol kararını UYGULAR (401/403). false (varsayılan): yalnızca
+   * "reddedilirdi" olarak loglanır, istek geçer. Geçiş dönemi bayrağı; rotalar oturumlu hale gelince kalkar.
+   */
+  yetkiZorlamasi?: boolean;
 }
 
 // Yalnızca yöntemler sözleşme 6.5'teki listeyle sınırlıdır.
@@ -56,6 +79,9 @@ function erisimLoglayici(istek: Request, yanit: Response, sonraki: NextFunction)
         yol,
         durum: yanit.statusCode,
         sureMs: Math.round(sureMs),
+        // Aktör varsa kimlik ve rol; kullanıcı adı ASLA yazılmaz.
+        kullaniciId: yanit.locals.aktor?.kullanici_id,
+        rol: yanit.locals.aktor?.rol,
         hataKodu: yanit.locals.hataKodu,
         sqlstate: yanit.locals.sqlstate,
         constraint: yanit.locals.constraint,
@@ -72,8 +98,14 @@ export function createApp({
   corsOrigins,
   bcryptRounds,
   izinliHostlar,
+  guvenliCerez = false,
+  demoHesapKorumasi = false,
+  hizSinirlari = VARSAYILAN_HIZ_SINIRLARI,
+  saat = () => new Date(),
+  yetkiZorlamasi = false,
 }: AppBagimliliklari): express.Express {
   const app = express();
+  app.set('yetkiZorlamasi', yetkiZorlamasi);
 
   // trust proxy kapalıdır (sözleşme 6.5): istemci IP başlıkları güvenilmez.
   app.set('trust proxy', false);
@@ -96,6 +128,13 @@ export function createApp({
   app.use(erisimLoglayici);
   // Gövde boyutu sınırı (sözleşme 6.3): 100 KB üstü 413.
   app.use(express.json({ limit: '100kb' }));
+  // Kuralsız rotanın başarılı yanıtını 500'e çevirir (cors'tan SONRA: ön kontrol yanıtları kapsam dışı).
+  app.use(yetkiZorunlu);
+  // Çerez → aktör, sonra CSRF (aktör varsa token + her yazma isteğinde Origin denetimi).
+  app.use(oturumCozumle(pool, guvenliCerez));
+  app.use(csrfDenetimi(corsOrigins));
+
+  const hizAraKatmanlari = hizSiniriAraKatmanlariOlustur(hizSinirlari, () => saat().getTime());
 
   const firmaServisi = createFirmaService({ pool, bcryptTurSayisi: bcryptRounds });
   const yetkinlikServisi = createYetkinlikService(pool);
@@ -106,16 +145,25 @@ export function createApp({
   const basvuruServisi = createBasvuruService(pool);
   const ogrenciYetkinlikServisi = createOgrenciYetkinlikService(pool);
   const raporServisi = createRaporService(pool);
+  const oturumServisi = createOturumService({
+    pool,
+    bcryptTurSayisi: bcryptRounds,
+    demoHesapKorumasi,
+  });
 
   const api = express.Router();
   api.use(createHealthRouter(pool));
   api.use('/sektorler', createSektorRouter(firmaServisi));
-  api.use('/firmalar', createFirmaRouter(firmaServisi));
+  api.use('/oturum', createOturumRouter(oturumServisi, hizAraKatmanlari, guvenliCerez));
+  api.use('/firmalar', createFirmaRouter(firmaServisi, hizAraKatmanlari.kayit));
   api.use('/yetkinlik-kategorileri', createKategoriRouter(yetkinlikServisi));
   api.use('/yetkinlikler', createYetkinlikRouter(yetkinlikServisi));
   api.use('/stajlar', createStajRouter(stajServisi));
   api.use('/pozisyonlar', createPozisyonRouter(pozisyonServisi));
-  api.use('/ogrenciler', createOgrenciRouter(ogrenciServisi, ogrenciKayitServisi));
+  api.use(
+    '/ogrenciler',
+    createOgrenciRouter(ogrenciServisi, ogrenciKayitServisi, hizAraKatmanlari.kayit),
+  );
   api.use('/basvurular', createBasvuruRouter(basvuruServisi));
   // Öğrenci yetkinlik ve koordinatör onay router'ı da kökte TAM YOLLARLA çalışır
   // (/ogrenciler/:id/yetkinlikler..., /koordinatorler/:id/bekleyen-onaylar, /ogrenci-yetkinlikleri/:id/...).

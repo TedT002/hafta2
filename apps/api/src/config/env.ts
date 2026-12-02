@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { VARSAYILAN_IZINLI_HOSTLAR } from '../middleware/host-izin-listesi.js';
+import { loopbackMu } from './baslatma-korumasi.js';
+import { VARSAYILAN_HIZ_SINIRLARI } from '../middleware/hiz-siniri.js';
 import {
   EN_AZ_KILIT_ZAMAN_ASIMI_MS,
   EN_FAZLA_KILIT_ZAMAN_ASIMI_MS,
@@ -22,6 +24,9 @@ export interface UygulamaAyarlari {
   logLevel: LogSeviyesi;
   lockTimeoutMs: number;
   izinliHostlar: string[];
+  girisHizSiniri: number;
+  kayitHizSiniri: number;
+  guvenliCerez: boolean;
 }
 
 export interface TestAyarlari {
@@ -116,6 +121,11 @@ const uygulamaSemasi = z.object({
     EN_AZ_KILIT_ZAMAN_ASIMI_MS,
     EN_FAZLA_KILIT_ZAMAN_ASIMI_MS,
   ).optional(),
+  // Hız sınırı adetleri (pencere süreleri sabittir; docs/api/kimlik-ve-yetki-api.md 4.8).
+  GIRIS_HIZ_SINIRI: tamSayiDizgisi(1, 100000).optional(),
+  KAYIT_HIZ_SINIRI: tamSayiDizgisi(1, 100000).optional(),
+  // Secure çerez + __Host- öneki. Verilmezse: production VEYA loopback dışı HOST ise true.
+  COOKIE_SECURE: z.enum(['true', 'false']).optional(),
 });
 
 const testSemasi = z.object({
@@ -135,6 +145,13 @@ export function loadConfig(ortam: Ortam = process.env): UygulamaAyarlari {
     throw new KonfigurasyonHatasi(anahtarlariTopla(sonuc.error));
   }
   const veri = sonuc.data;
+  const nodeEnv = veri.NODE_ENV ?? 'development';
+  const host = veri.HOST ?? '127.0.0.1';
+  // Varsayılan güvenli yöndedir: ağa açık (loopback dışı) veya production dağıtımda çerez Secure olur.
+  const guvenliCerez =
+    veri.COOKIE_SECURE !== undefined
+      ? veri.COOKIE_SECURE === 'true'
+      : nodeEnv === 'production' || !loopbackMu(host);
   return {
     databaseUrl: veri.DATABASE_URL,
     port: veri.PORT ?? 3000,
@@ -145,6 +162,9 @@ export function loadConfig(ortam: Ortam = process.env): UygulamaAyarlari {
     logLevel: veri.LOG_LEVEL ?? 'info',
     izinliHostlar: veri.IZINLI_HOSTLAR ?? [...VARSAYILAN_IZINLI_HOSTLAR],
     lockTimeoutMs: veri.LOCK_TIMEOUT_MS ?? VARSAYILAN_KILIT_ZAMAN_ASIMI_MS,
+    girisHizSiniri: veri.GIRIS_HIZ_SINIRI ?? VARSAYILAN_HIZ_SINIRLARI.giris.adet,
+    kayitHizSiniri: veri.KAYIT_HIZ_SINIRI ?? VARSAYILAN_HIZ_SINIRLARI.kayit.adet,
+    guvenliCerez,
   };
 }
 

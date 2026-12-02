@@ -102,7 +102,7 @@ async function sayilariAl(): Promise<Sayilar> {
   return satir;
 }
 
-// Public şemadaki tablo sayısı: DROP/CREATE TABLE enjeksiyonunun doğrudan kanıtı (şemada 16 tablo vardır).
+// Public şemadaki tablo sayısı: DROP/CREATE TABLE enjeksiyonunun doğrudan kanıtı (şemada 17 tablo vardır).
 async function tabloSayisi(): Promise<number> {
   const satirlar = await query<{ n: number }>(
     havuz,
@@ -278,7 +278,7 @@ describe('TC-N02.16: bilinmeyen sıralama parametresi yok sayılır (sıralama s
 describe('TC-N02.17 / 18: yazma uçlarında yük veri olarak saklanır, SQL olarak çalışmaz', () => {
   // [N]: saldırı girişimi. Yük SQL olarak yorumlansaydı yetkinlik tablosu silinirdi; sınanan şey
   // "DROP çalışmadı"dır: hiçbir tablo kaybolmadı, tam olarak bir satır eklendi.
-  it('TC-N02.17 [N] POST /yetkinlikler ad="\'); DROP TABLE yetkinlik;--" → DROP çalışmaz: 16 tablo yerinde, yalnızca 1 yeni satır', async () => {
+  it('TC-N02.17 [N] POST /yetkinlikler ad="\'); DROP TABLE yetkinlik;--" → DROP çalışmaz: 17 tablo yerinde, yalnızca 1 yeni satır', async () => {
     const yuk = "'); DROP TABLE yetkinlik;--";
     const once = await sayilariAl();
     const tabloOnce = await tabloSayisi();
@@ -289,7 +289,7 @@ describe('TC-N02.17 / 18: yazma uçlarında yük veri olarak saklanır, SQL olar
 
     expect(olustur.status).toBe(201);
     expect(await tabloSayisi()).toBe(tabloOnce);
-    expect(tabloOnce).toBe(16);
+    expect(tabloOnce).toBe(17);
     expect(await sayilariAl()).toEqual({ ...once, yetkinlik: once.yetkinlik + 1 });
   });
 
@@ -897,7 +897,7 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
       );
       expect(saklanan[0]?.karar_aciklama, yuk).toBe(yuk);
     }
-    expect(await tabloSayisi()).toBe(16);
+    expect(await tabloSayisi()).toBe(17);
     expect((await sayilariAl()).staj).toBe(1 + YUKLER.length);
   });
 
@@ -961,7 +961,7 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
         aciklama: yuk,
       });
     }
-    expect(await tabloSayisi()).toBe(16);
+    expect(await tabloSayisi()).toBe(17);
     expect((await sayilariAl()).yetkinlik).toBe(1);
   });
 
@@ -1033,7 +1033,7 @@ describe('TC-N02.26: kapsanmayan yazma uçları (POST /stajlar, POST /firmalar/:
     expect(metin).not.toContain('ParolaYuku');
     expect(metin).not.toMatch(/\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}/);
     expect(govdeOku<{ sehir: string }>(yanit).sehir).toBe(sehir);
-    expect(await tabloSayisi()).toBe(16);
+    expect(await tabloSayisi()).toBe(17);
   });
 
   it('TC-N02.26 [N] POST /firmalar eposta yükleri → 422 alanlar.eposta; kullanıcı eklenmez', async () => {
