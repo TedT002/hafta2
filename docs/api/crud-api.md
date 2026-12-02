@@ -698,12 +698,15 @@ Girdi: SQLSTATE, `constraint`, `message`, işlem bağlamı (`ekleme`, `guncellem
 | 23505 | `uq_kullanici_eposta` | 409 | `BENZERSIZ_CAKISMA` | `eposta`: "Bu e-posta adresi zaten kayıtlı" |
 | 23505 | `uq_yetkinlik_ad` | 409 | `BENZERSIZ_CAKISMA` | `ad`: "Bu yetkinlik zaten mevcut" |
 | 23505 | `uq_staj_basvuru` | 409 | `BENZERSIZ_CAKISMA` | `basvuru_id`: "Bu başvuru için zaten bir staj kaydı var" |
+| 23505 | `uq_ogrenci_yetkinlik_seviye` | 409 | `BENZERSIZ_CAKISMA` | `seviye_id`: "Bu yetkinlik bu seviyede zaten kayıtlı; reddedilen kaydı silip yeniden ekleyebilirsiniz" |
 | 23505 | diğer | 409 | `BENZERSIZ_CAKISMA` | `{}`: "Kayıt zaten mevcut" |
 | 23503 | `silme` bağlamı, `fk_pozisyon_yetkinlik_yetkinlik`, `fk_ogrenci_yetkinlik_yetkinlik`, `fk_yetkinlik_talebi_yetkinlik` | 409 | `KULLANIMDA` | `{}`: "Bu yetkinlik kullanımda olduğu için silinemez." |
 | 23503 | `silme` bağlamı, diğer | 409 | `KULLANIMDA` | `{}`: "Bu kayıt kullanımda olduğu için silinemez." |
 | 23503 | `fk_firma_sektor` | 422 | `DOGRULAMA_HATASI` | `sektor_id`: "Seçilen sektör bulunamadı" |
 | 23503 | `fk_yetkinlik_kategori` | 422 | `DOGRULAMA_HATASI` | `kategori_id`: "Seçilen kategori bulunamadı" |
 | 23503 | `fk_staj_basvuru` | 422 | `DOGRULAMA_HATASI` | `basvuru_id`: "Seçilen başvuru bulunamadı" |
+| 23503 | `fk_ogrenci_yetkinlik_yetkinlik` (ekleme) | 422 | `DOGRULAMA_HATASI` | `yetkinlik_id`: "Seçilen yetkinlik bulunamadı" |
+| 23503 | `fk_ogrenci_yetkinlik_seviye` (ekleme) | 422 | `DOGRULAMA_HATASI` | `seviye_id`: "Seçilen seviye bulunamadı" |
 | 23503 | `ekleme`/`guncelleme`, diğer | 422 | `DOGRULAMA_HATASI` | `{}`: "İlişkili kayıt bulunamadı." |
 | 23001 | İK-06 trigger'ı (`trg_ogrenci_yetkinlik_ik06_silme`) | 409 | `KULLANIMDA` | `{}`: "Onaylanmış yetkinlik kaydı silinemez." Bu kapsamda erişilmez; eşleme ileride kullanım için tanımlıdır. |
 | 23514 | mesaj `İK-(\d+):` ile başlar | 422 | `IS_KURALI_IHLALI` | Bkz. 5.5 |
@@ -727,7 +730,7 @@ Trigger'lar `RAISE EXCEPTION` ile `check_violation` (23514) üretir ancak `const
 
 | İK | Trigger / kaynak | Alan | Kullanıcı mesajı |
 |---|---|---|---|
-| İK-04 | `trg_ogrenci_yetkinlik_ik04_seviye` | — | "Yeni seviye, mevcut en yüksek seviyeden yüksek olmalıdır." (bu kapsamda erişilmez) |
+| İK-04 | `trg_ogrenci_yetkinlik_ik04_seviye` | `seviye_id` | "Yeni seviye, mevcut en yüksek seviyeden yüksek olmalıdır." (öğrenci yetkinlik ekleme ucunda erişilir, bkz. `ogrenci-yetkinlik-api.md` 3.3) |
 | İK-06 | `trg_ogrenci_yetkinlik_ik06_silme` (23001) | — | bkz. 5.4 |
 | İK-11 | `trg_ogrenci_yetkinlik_ik11_firma_karar` | — | "Firma yalnızca stajı devam eden veya tamamlanan öğrenciye karar verebilir." (bu kapsamda erişilmez) |
 | İK-18 | `trg_basvuru_ik18_aktif_pozisyon` | `pozisyon_id` | "Pasif pozisyona başvuru yapılamaz." (bu kapsamda erişilmez) |
