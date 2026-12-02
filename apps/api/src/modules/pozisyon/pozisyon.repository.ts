@@ -337,11 +337,11 @@ export function kilitlePozisyon(
   id: number,
   mod: 'GUNCELLE' | 'PAYLASIMLI',
 ): Promise<{ pozisyon_id: number; aktif_mi: boolean } | null> {
-  return queryOne(
-    db,
-    mod === 'GUNCELLE' ? KILIT_POZISYON_GUNCELLE_SQL : KILIT_POZISYON_PAYLASIMLI_SQL,
-    [id],
-  );
+  // İki ayrı çağrı: statik SQL denetimi (TC-N02.1) her query çağrısında doğrudan sabit bekler.
+  if (mod === 'GUNCELLE') {
+    return queryOne(db, KILIT_POZISYON_GUNCELLE_SQL, [id]);
+  }
+  return queryOne(db, KILIT_POZISYON_PAYLASIMLI_SQL, [id]);
 }
 
 export async function updatePozisyon(
