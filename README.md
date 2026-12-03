@@ -342,6 +342,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── 07-iliskisel-sema.md       İlişkisel şema özeti
 │   ├── 08-normalizasyon.md        Normalizasyon analizi (1NF–3NF)
 │   ├── 09-izlenebilirlik.md       Gereksinim–test izlenebilirlik matrisi
+│   ├── 11-nihai-teslim-kontrolu.md  GitHub ve LMS nihai teslim kontrol listesi
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
 │   ├── api/                       API sözleşmeleri (CRUD, sorgu ve rapor, pozisyon, başvuru, öğrenci yetkinlik, kimlik ve yetki)
@@ -389,6 +390,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/api/kimlik-ve-yetki-api.md](docs/api/kimlik-ve-yetki-api.md) | Kimlik doğrulama ve yetkilendirme sözleşmesi: oturum, CSRF, hız sınırı, rol ve sahiplik kuralları (#22) |
 | [docs/web/ekranlar-ve-akis.md](docs/web/ekranlar-ve-akis.md) | Temel web ekranları, uçtan uca öğrenci akışı ve hata yönetimi (P2-10) |
 | [docs/09-izlenebilirlik.md](docs/09-izlenebilirlik.md) | Gereksinim–test izlenebilirlik matrisi: FR → AC → TC → sonuç (P2-16) |
+| [docs/11-nihai-teslim-kontrolu.md](docs/11-nihai-teslim-kontrolu.md) | GitHub ve LMS nihai teslim kontrol listesi, sürüm etiketi prosedürü, bireysel katkı kanıtı (P2-20) |
 | [docs/test/00-test-plani.md](docs/test/00-test-plani.md) | Test planı, TC kimlik düzeni ve test ortamı |
 | [docs/test/01-p2-13-butunluk-test-kayitlari.md](docs/test/01-p2-13-butunluk-test-kayitlari.md) | Veri bütünlüğü test kayıtları (P2-13) |
 | [docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md](docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md) | Güvenli sorgu ve veri minimizasyonu denetimi (P2-14) |
