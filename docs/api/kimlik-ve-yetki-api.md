@@ -31,11 +31,11 @@
 
 | Konu | Not |
 |---|---|
-| En az yetkili veri tabanı rolü, TLS doğrulaması, bağımlılık taraması | Üretime çıkış turu (#22 Bölüm 1). `config/baslatma-korumasi.ts` production ve loopback dışı başlatmayı bu tur sonunda da engellemeye devam eder (bkz. 8.3). |
+| En az yetkili veri tabanı rolü, TLS doğrulaması, bağımlılık taraması | Tamamlandı (#22 son tur): `db/roller.sql` (`staj_app`), `DATABASE_SSL`, `.github/dependabot.yml`; production başlatma denetimleri 8.3'te. |
 | Denetim izi (pasifleştirme, staj kabulü, yetkinlik silme kimin tarafından) | Üretime çıkış turu. |
 | Ad normalleştirme (NFKC, görünmez/yön değiştiren karakter reddi) | Üretime çıkış turu. |
 | Eşzamanlı bcrypt sınırı, ters proxy istek sınırı, CAPTCHA, e-posta doğrulama | Üretime çıkış turu. |
-| Rapor uçlarında kullanıcı başına hız sınırı ve önbellek | Üretime çıkış turu. |
+| Rapor uçlarında önbellek | Üretime çıkış turu. Kullanıcı başına hız sınırı tamamlandı (4.8 `rapor` kovası). |
 | Parola sıfırlama ("şifremi unuttum") | Gereksinimlerde yok. |
 | Koordinatör hesabı oluşturma (FR-37), hesap pasifleştirme ekranları (FR-38) | Ayrı görev. Bu belge yalnızca oturumların bu işlemlerle birlikte düşmesini garanti eder (4.6). |
 | Kayıt ucunda alan belirten çakışma mesajları | AC-25.3 gereği korunur; risk hız sınırıyla azaltılır (bkz. 11). |
@@ -192,12 +192,13 @@ Seçilen yöntem: **oturuma bağlı başlık token'ı + Origin denetimi**.
 | `giris-kullanici` | `POST /oturum/giris` | küçük harfli `kullanici_adi` | 5 istek / 15 dk | — |
 | `kayit` | `POST /firmalar`, `POST /ogrenciler` (ortak kova) | istemci IP | 5 istek / 60 dk | `KAYIT_HIZ_SINIRI` (adet) |
 | `sifre` | `POST /oturum/sifre-degistir` | `kullanici_id` | 10 istek / 15 dk | — |
+| `rapor` | `GET /sektorler/:id/beklenti`, `GET /ogrenciler/:ogrenciId/sektorler/:sektorId/karsilastirma`, `GET /raporlar/en-cok-talep-edilen-yetkinlikler` (ortak kova) | `kullanici_id` | 60 istek / 1 dk | `RAPOR_HIZ_SINIRI` (adet) |
 
 - Sabit pencere; başarılı ve başarısız tüm denemeler sayılır. Sınır aşılınca bcrypt çalıştırılmadan 429 `COK_FAZLA_ISTEK` ve `Retry-After` (saniye) döner.
-- IP, `istek.socket.remoteAddress` değeridir (`trust proxy` kapalı). IPv4-mapped (`::ffff:a.b.c.d`) adresler IPv4 sayılır; diğer IPv6 adresleri `/64` önekine indirgenir. Giriş ucunda iki kova birlikte uygulanır; yanıt metni ve süresi aynıdır.
+- IP, Express'in `istek.ip` değeridir. `TRUST_PROXY` verilmezse (varsayılan) `trust proxy` kapalıdır ve değer `istek.socket.remoteAddress`'tir; `X-Forwarded-For` yok sayılır. **Ters vekil (reverse proxy) arkasında çalışma gereksinimi:** vekil arkasında `TRUST_PROXY` (hop sayısı veya vekil IP/CIDR listesi) AYRICA verilmelidir; verilmezse tüm istekler vekilin IP'sinden gelmiş görünür ve IP anahtarlı kovalar (`giris`, `kayit`) bütün kullanıcılar için tek kovaya düşer. Tersine, vekil olmadan `TRUST_PROXY` açmak istemcinin başlıkla IP uydurmasına izin verir; bu yüzden `true` kabul edilmez. IPv4-mapped (`::ffff:a.b.c.d`) adresler IPv4 sayılır; diğer IPv6 adresleri `/64` önekine indirgenir. Giriş ucunda iki kova birlikte uygulanır; yanıt metni ve süresi aynıdır.
 - Bellek sınırı: kova başına en fazla 10 000 anahtar. Dolduğunda süresi geçmiş anahtarlar temizlenir; yine doluysa en eski anahtar atılır (anahtar çeşitliliğiyle meşru kullanıcıları 429'a mahkûm etmek mümkün olmasın).
-- **Tek süreç varsayımı:** Sayaçlar süreç belleğindedir. Birden fazla süreç veya yeniden başlatma sayaçları böler/sıfırlar. Çok süreçli dağıtımda paylaşılan depo gerekir (üretime çıkış turu).
-- Hız sınırı ara katmanı, ilgili uçta `authorize()`'dan önce ve gövde doğrulamasından önce çalışır.
+- **Tek süreç dağıtımı (karar):** Sayaçlar süreç belleğindedir. Birden fazla süreç veya yeniden başlatma sayaçları böler/sıfırlar; bu nedenle desteklenen dağıtım **tek API sürecidir**. Paylaşılan depo (ör. veri tabanı tablosu) şema değişikliği gerektirirdi ve bu turda kapsam dışıdır; Redis gibi ek bir altyapı da aşırı mühendislik sayıldı. Çok süreçli dağıtıma geçileceği gün tek noktada değişiklik yeterlidir: sayaç sınıfı `HizDeposu` arayüzünü (`dene(anahtar) → { izinli, beklemeSaniye }`) gerçekler, `hizSiniri()` ara katmanı yalnızca bu arayüzü bilir.
+- Giriş, kayıt ve şifre kovalarında hız sınırı ara katmanı ilgili uçta `authorize()`'dan önce ve gövde doğrulamasından önce çalışır. **`rapor` kovası istisnadır:** anahtar aktör kimliği olduğundan `authorize()`'dan SONRA çalışır; oturumsuz (401) veya yetkisiz (403/404) istek kovayı tüketmez. Sınır aşılınca yanıt aynı 429 `COK_FAZLA_ISTEK` + `Retry-After` biçimindedir.
 
 ### 4.9 Demo hesap koruması
 
@@ -448,7 +449,7 @@ crud-api 5.2 tablosundaki ayrılmış kodlar kullanıma alınır ve yeni kodlar 
 |---|---|---|---|
 | `guvenliCerez` | boolean | `false` | `true` iken `Secure` ve `__Host-` öneki |
 | `demoHesapKorumasi` | boolean | `false` | `true` iken 4.9 giriş denetimi |
-| `hizSinirlari` | `{ giris, kayit, sifre: { adet, pencereMs } }` | 4.8 değerleri | Test uygulaması yüksek değer verir |
+| `hizSinirlari` | `{ giris, girisKullanici, kayit, sifre, rapor: { adet, pencereMs } }` | 4.8 değerleri | Test uygulaması yüksek değer verir |
 | `saat` | `() => Date` | `() => new Date()` | Yalnızca hız sınırı penceresi için; oturum süreleri veri tabanı `now()` ile hesaplanır |
 
 `server.ts`: `guvenliCerez = demoHesapKorumasi = (nodeEnv === 'production')`.
@@ -459,14 +460,40 @@ crud-api 5.2 tablosundaki ayrılmış kodlar kullanıma alınır ve yeni kodlar 
 |---|---|---|---|
 | `GIRIS_HIZ_SINIRI` | tam sayı | 10 | 1..100000 |
 | `KAYIT_HIZ_SINIRI` | tam sayı | 5 | 1..100000 |
+| `RAPOR_HIZ_SINIRI` | tam sayı | 60 | 1..100000 |
+| `DATABASE_SSL` | `disable` / `require` / `verify-full` | `disable` | Production'da `verify-full` zorunlu (8.3) |
+| `DATABASE_SSL_CA` | dosya yolu (PEM) | — | Yalnızca `verify-full` ile; development'ta verilmezse Node sistem CA deposu, **production'da zorunlu** (8.3) |
+| `TRUST_PROXY` | hop sayısı (0..10) veya virgüllü IP/CIDR listesi | kapalı | `true` ve önceden tanımlı adlar (`loopback` vb.) reddedilir; `0` = kapalı |
 | `COOKIE_SECURE` | `true`/`false` | verilmezse `NODE_ENV=production` veya loopback dışı `HOST` ise `true` | — |
 
 Pencere süreleri sabittir (4.8). Oturum süreleri sabittir (4.4).
 
+TLS modları: `disable` TLS kullanmaz (yerel geliştirme); `require` şifreler ancak sertifikayı doğrulamaz (ortadaki adam riski kalır, yalnızca geçiş/iç ağ); `verify-full` sertifika zincirini ve sunucu adını doğrular (`rejectUnauthorized: true`, `DATABASE_SSL_CA` ile CA). `DATABASE_SSL_CA` verilip mod `verify-full` değilse yapılandırma reddedilir (CA'nın sessizce yok sayılmaması için). `DATABASE_URL` içinde `ssl`, `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, `sslnegotiation`, `uselibpqcompat`, `options` sorgu parametreleri **tüm ortamlarda** reddedilir (yalnızca anahtar adı `DATABASE_URL` raporlanır): `pg` bu parametrelerden TLS ayarı türetip `DATABASE_SSL` ayarını sessizce ezebilir (ör. `sslmode=disable`). Havuza sabit `idle_in_transaction_session_timeout = 30 sn` eklenir (`config/zaman-asimlari.ts`): açık transaction'da takılı kalan bağlantı sunucu tarafından koparılır ve havuz tükenmez.
+
+**Uygulama veri tabanı rolü.** API şema sahibi (süper kullanıcı) ile DEĞİL `staj_app` rolüyle bağlanır. `db/roller.sql` rolü oluşturur: `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`, tüm tablolarda yalnızca `SELECT/INSERT/UPDATE/DELETE`, sequence'lerde `USAGE/SELECT`; `TRUNCATE` ve DDL yoktur. Yetkiler `apps/api/src` ve trigger fonksiyonlarındaki gerçek yazma hedeflerinden çıkarılmış TABLO BAŞINA minimumdur (matris `db/roller.sql` başlığında): `kullanici` için yalnızca `INSERT` ve sütun düzeyinde `UPDATE(aktif_mi, sifre_hash, sifre_degistirilmeli)`; sözlük tablolarında (`sektor`, `yetkinlik_kategori`, `seviye`, `onay_duzeyi`, `yetkinlik_talebi`, `sektor_talebi`) ve `koordinator`'da yalnızca `SELECT`; `basvuru`, `staj`, `firma`, `pozisyon` için `INSERT/UPDATE` (silme yok). `SELECT … FOR UPDATE/SHARE` kilitleri tabloda en az bir sütunda `UPDATE` ister; salt kilitlenen `ogrenci`/`koordinator` için yalnızca elle değiştirilemeyen `GENERATED ALWAYS` kimlik sütununda `UPDATE` verilir. `ALTER DEFAULT PRIVILEGES` bilerek yoktur: ileride eklenen tablolara otomatik yazma yetkisi sızmaz, yeni yazma ihtiyacı `roller.sql`'e açıkça eklenir. `PUBLIC`'ten `CREATE` (şema) ve `TEMPORARY` (veri tabanı) geri alınır. Rol adı `app_rol` psql değişkeniyle değiştirilebilir (varsayılan `staj_app`). Betik parolayı `\getenv` ile ortamdan okur, işlem içinde `log_statement='none'` ve `log_min_error_statement='panic'` ayarlar (parola sunucu günlüğüne düşmez) ve parola yoksa gerçek bir SQL hatasıyla (çıkış kodu ≠ 0) durur. `NOINHERIT`: sonradan başka bir role üye yapılsa bile yetki devralmaz; `CONNECTION LIMIT 20`: kaçak istemci tüm sunucu bağlantılarını tüketemez. Parola dosyada yoktur: `psql -c '\getenv app_sifre APP_DB_PASSWORD' -f db/roller.sql` (`APP_DB_PASSWORD` ortamdan); betik idempotenttir (rol varsa `ALTER`; parola döndürme için de kullanılır) ve değişken verilmezse hata ile durur. Tetikleyici fonksiyonları `SECURITY INVOKER` olduğundan `staj_app` yetkileriyle çalışır. Docker'da `db/roller.sh` (`03-roller.sh`) `APP_DB_PASSWORD` ile aynı işi ilk kurulumda yapar. Şema/seed ve test veri tabanı kurulumu süper kullanıcıyla kalır (`TEST_DATABASE_URL`, `E2E_DATABASE_URL`).
+
 ### 8.3 Başlatma koruması
 
-- `baslatmaEngeli()` davranışı değişmez: production ve loopback dışı `HOST` reddedilmeye devam eder. Kalan gerekçe artık kimlik doğrulama değil üretim önkoşullarıdır (en az yetkili veri tabanı rolü, TLS); sabit ve mesaj buna göre yeniden adlandırılır.
-- `demoHesapEngeli(nodeEnv, ortakOzetVar)` saf fonksiyondur; `server.ts` veri tabanı açılış kontrolünden sonra çağırır.
+`URETIM_ONKOSULLARI_TAMAM` sabiti kaldırıldı; önkoşullar artık her başlatmada **denetlenir** (fail-closed).
+
+| Denetim | Koşul | Sonuç | Yer |
+|---|---|---|---|
+| TLS | `production` ve `DATABASE_SSL ≠ verify-full` | Başlatma reddedilir | `baslatmaEngeli()` (saf) |
+| CA | `production` ve `DATABASE_SSL_CA` yok | Başlatma reddedilir | `baslatmaEngeli()` |
+| Çerez | `production` ve `COOKIE_SECURE=false` (Secure olmayan çerez) | Başlatma reddedilir | `baslatmaEngeli()` |
+| Host listesi | `production` ve `IZINLI_HOSTLAR` verilmemiş veya yalnızca loopback | Başlatma reddedilir (DNS rebinding savunması) | `baslatmaEngeli()` |
+| CORS | `production` ve `CORS_ORIGIN` içinde `https://` ile başlamayan origin | Başlatma reddedilir | `baslatmaEngeli()` |
+| Loopback | `development`/`test` ve `HOST` loopback değil | Başlatma reddedilir; TLS modu fark etmez | `baslatmaEngeli()` (saf) |
+| Rol yetkisi | `production` ve aşağıdakilerden biri doğru ya da bilgi okunamadı | Başlatma reddedilir | `rolEngeli()` (saf) + `db/rol-denetimi.ts` |
+| Demo hesap | `production` ve ortak `sifre_hash` var (4.9) | Başlatma reddedilir | `demoHesapEngeli()` (saf) |
+
+`baslatmaEngeli` production'da tüm eksikleri birlikte (satır satır) raporlar. Rol yetkisi denetimi tek sorguyla şunlara bakar: `current_user` için `rolsuper`, `rolcreaterole`, `rolcreatedb`, `rolreplication`, `rolbypassrls`; `session_user <> current_user` (SET ROLE ile kimlik değişimi); `session_user`'ın yetkili bir role (yukarıdaki bayraklardan biri veya `pg_execute_server_program`, `pg_write_server_files`, `pg_read_server_files`) üyeliği; `public` şemada (tablo, fonksiyon, şemanın kendisi) nesne sahipliği (`pg_has_role(session_user, sahip, 'MEMBER')`); `public` şemada veya veri tabanında `CREATE` yetkisi. `staj_app` bu denetimden geçer, şema sahibi/süper kullanıcı kalır (entegrasyon testi: `db-rolu.integration.test.ts`).
+
+**Ters vekil gereksinimi (production).** Production TLS'i vekilde sonlandırır; API'nin önünde vekil bulunması beklenir. Vekil arkasında `TRUST_PROXY` verilmeli (4.8), `IZINLI_HOSTLAR` vekilin ilettiği genel alan adlarını içermeli, `CORS_ORIGIN` `https://` olmalı ve çerez `Secure` kalmalıdır. Vekil `X-Forwarded-For` başlığını istemciden gelen değeri EZEREK/EKLEYEREK iletmelidir.
+
+- Karar: development/test'te loopback dışı `HOST` hiçbir koşulda kabul edilmez; yalnızca production (yukarıdaki denetimler geçerek) ağa açılabilir. Gerekçe: `NODE_ENV` yazılmazsa varsayılan `development` olur; `HOST=0.0.0.0` ile korumasız ağ açılımı engellenir.
+- Rol denetimi veri tabanı bağlantısı kurulduktan sonra, demo hesap denetiminden önce yapılır. Mesajlar Türkçedir ve stderr'e senkron yazılır. Rol yetkisi denetimi development'ta uygulanmaz (yerel kurulum süper kullanıcı kullanabilir).
+- `demoHesapEngeli(nodeEnv, ortakOzetVar)` saf fonksiyondur; `server.ts` çağırır.
 
 ### 8.4 Log
 
@@ -546,5 +573,5 @@ Her test dosyasında `request(app)` çağrısı, uçun kuralına uygun aktörün
 | Demo hesaplarında `sifre_degistirilmeli` | Mevcut değerler korunur (yalnızca `gakinci` TRUE) | Hepsi TRUE olursa her demo oturumunda şifre değişimi gerekir ve belgedeki demo şifresi geçersizleşir; üretim riski 4.9 korumasıyla kapatılır |
 | Kayıt ucunda alan belirten çakışma mesajı | Korunur | AC-25.3; hesap varlığı sızıntısı `kayit` hız sınırıyla azaltılır |
 | Firma yanıtındaki `kullanici_id` | Bu turda korunur | Kaldırmak kırıcı değişikliktir; ayrı değerlendirilecektir |
-| Hız sınırı deposu | Süreç belleği | Tek süreç varsayımı; çok süreçli dağıtımda paylaşılan depo gerekir (açık risk) |
-| Üretime çıkış | Hâlâ engelli | 1.2'deki üretim önkoşulları tamamlanmadan production başlatılamaz |
+| Hız sınırı deposu | Süreç belleği, tek süreç dağıtımı | Şema değişikliği yasak; `HizDeposu` arayüzü ileride Redis'e geçişi tek noktaya indirir. Çok süreçli dağıtım desteklenmez (açık risk) |
+| Üretime çıkış | Önkoşullar denetlenerek açıldı | TLS (`verify-full`), yetkisiz DB rolü ve demo hesapsız veri her başlatmada doğrulanır (8.3). Kalan: ters proxy/istek sınırı, eşzamanlı bcrypt sınırı |

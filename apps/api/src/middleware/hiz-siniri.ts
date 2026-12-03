@@ -4,8 +4,10 @@ import { aktorAl } from '../modules/oturum/aktor.js';
 
 // Bellek içi sabit pencere hız sınırı (docs/api/kimlik-ve-yetki-api.md 4.8).
 //
-// TEK SÜREÇ VARSAYIMI: sayaçlar süreç belleğindedir. Birden fazla süreç veya yeniden başlatma
-// sayaçları böler/sıfırlar; çok süreçli dağıtımda paylaşılan depo (ör. Redis) gerekir.
+// TEK SÜREÇ DAĞITIMI (bilinçli karar, #22): sayaçlar süreç belleğindedir. Birden fazla süreç veya yeniden
+// başlatma sayaçları böler/sıfırlar. Paylaşılan depo şema değişikliği (yeni tablo) gerektirirdi, o da kapsam
+// dışı; bu yüzden desteklenen dağıtım TEK süreçtir (bkz. docs/api/kimlik-ve-yetki-api.md 4.8). Çok süreçli
+// dağıtıma geçilirse yalnızca HizDeposu'nun yeni bir gerçeklemesi (ör. Redis) yazılır; ara katman değişmez.
 
 export const EN_FAZLA_ANAHTAR = 10_000;
 
@@ -20,6 +22,8 @@ export interface HizSinirlari {
   girisKullanici: KovaAyari;
   kayit: KovaAyari;
   sifre: KovaAyari;
+  // Rapor ve karşılaştırma uçları: kullanıcı başına (aktör kimliği) tek kova.
+  rapor: KovaAyari;
 }
 
 export const VARSAYILAN_HIZ_SINIRLARI: HizSinirlari = {
@@ -27,11 +31,18 @@ export const VARSAYILAN_HIZ_SINIRLARI: HizSinirlari = {
   girisKullanici: { adet: 5, pencereMs: 15 * 60 * 1000 },
   kayit: { adet: 5, pencereMs: 60 * 60 * 1000 },
   sifre: { adet: 10, pencereMs: 15 * 60 * 1000 },
+  rapor: { adet: 60, pencereMs: 60 * 1000 },
 };
 
 export interface SayacSonucu {
   izinli: boolean;
   beklemeSaniye: number;
+}
+
+// Sayaç deposu sözleşmesi: ara katman yalnızca bunu bilir. Bellek içi gerçekleme SabitPencereSayaci'dır;
+// ileride paylaşılan bir depo (Redis) aynı arayüzü gerçekleyerek tek noktadan takılır.
+export interface HizDeposu {
+  dene(anahtar: string): SayacSonucu;
 }
 
 interface Pencere {
@@ -40,7 +51,7 @@ interface Pencere {
 }
 
 // Saf sayaç (Express'ten bağımsız): birim testte sahte saatle sınanır.
-export class SabitPencereSayaci {
+export class SabitPencereSayaci implements HizDeposu {
   private readonly pencereler = new Map<string, Pencere>();
 
   constructor(
@@ -127,9 +138,10 @@ export function ipAnahtari(adres: string): string {
     .join(':')}::/64`;
 }
 
-// İstemci IP'si: trust proxy KAPALI olduğundan X-Forwarded-For güvenilmez; doğrudan soket adresi.
+// İstemci IP'si: Express'in istek.ip değeri. trust proxy KAPALI iken soket adresidir (X-Forwarded-For
+// güvenilmez); TRUST_PROXY ile yapılandırıldıysa yalnızca güvenilen vekillerden sonraki ilk istemci adresidir.
 export function istemciIpsi(istek: Request): string {
-  return ipAnahtari(istek.socket.remoteAddress ?? 'bilinmiyor');
+  return ipAnahtari(istek.ip ?? 'bilinmiyor');
 }
 
 // Giriş gövdesindeki kullanıcı adı (ikinci kova anahtarı). Gövde henüz doğrulanmadığından tip denetlenir;
@@ -150,8 +162,8 @@ export function hizSiniri(
   ayar: KovaAyari,
   anahtarUretici: AnahtarUretici,
   saat: () => number = Date.now,
+  sayac: HizDeposu = new SabitPencereSayaci(ayar, saat),
 ): RequestHandler {
-  const sayac = new SabitPencereSayaci(ayar, saat);
   return (istek: Request, yanit: Response, sonraki: NextFunction): void => {
     const anahtar = anahtarUretici(istek, yanit);
     if (anahtar === null) {
@@ -175,6 +187,8 @@ export interface HizSiniriAraKatmanlari {
   // İki kayıt ucu (POST /firmalar, POST /ogrenciler) AYNI nesneyi paylaşır: ortak kova.
   kayit: RequestHandler;
   sifre: RequestHandler;
+  // Rapor/karşılaştırma uçları: aktör gerekir, bu yüzden authorize'DAN SONRA bağlanır.
+  rapor: RequestHandler;
 }
 
 export function hizSiniriAraKatmanlariOlustur(
@@ -191,6 +205,14 @@ export function hizSiniriAraKatmanlariOlustur(
     kayit: hizSiniri(ayarlar.kayit, (istek) => istemciIpsi(istek), saat),
     sifre: hizSiniri(
       ayarlar.sifre,
+      (_istek, yanit) => {
+        const aktor = aktorAl(yanit);
+        return aktor === undefined ? null : String(aktor.kullanici_id);
+      },
+      saat,
+    ),
+    rapor: hizSiniri(
+      ayarlar.rapor,
       (_istek, yanit) => {
         const aktor = aktorAl(yanit);
         return aktor === undefined ? null : String(aktor.kullanici_id);

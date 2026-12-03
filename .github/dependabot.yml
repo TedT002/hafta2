@@ -1,0 +1,53 @@
+# Bağımlılık güncelleme taraması (haftalık, gruplu). CI'daki `npm audit` güvenlik açığı denetimidir;
+# Dependabot ise sürüm güncellemesi PR'ları açar. Tüm paketler sürüme sabitlenmiştir (package.json),
+# bu yüzden güncelleme yalnızca incelenebilir PR ile gelir.
+version: 2
+updates:
+  # Kök ve workspaces (apps/*, tests/*): tek package-lock.json olduğundan kök dizin yeterlidir.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Istanbul
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore(deps)'
+      prefix-development: 'chore(deps-dev)'
+    groups:
+      # Küçük ve yama sürümleri tek PR'da; büyük sürümler ayrı incelensin diye gruba girmez.
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Istanbul
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: 'chore(deps)'
+    groups:
+      github-actions:
+        patterns: ['*']
+
+  # docker-compose.yml içindeki postgres imajı (etiket + digest). Dependabot'ta compose dosyaları için
+  # ayrı `docker-compose` ekosistemi vardır (`docker` yalnızca Dockerfile tarar).
+  # DİKKAT: .github/workflows/ci.yml içindeki `services.postgres` imajı Dependabot tarafından
+  # izlenmez; compose'taki imaj güncellenince CI imajı ELLE aynı sürüme getirilmelidir.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Istanbul
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: 'chore(deps)'
+    groups:
+      docker:
+        patterns: ['*']

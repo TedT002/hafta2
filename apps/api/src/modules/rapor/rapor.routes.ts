@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { gecersizIstek } from '../../errors/app-error.js';
 import { MESAJ } from '../../errors/messages.js';
 import { authorize } from '../../middleware/authorize.js';
+import type { HizSiniriAraKatmanlari } from '../../middleware/hiz-siniri.js';
 import { yontemDesteklenmez } from '../../middleware/not-found.js';
 import { sorguAl, validateIdParam, validateQuery } from '../../middleware/validate.js';
 import { aktorZorunlu } from '../oturum/aktor.js';
@@ -27,13 +28,18 @@ function sektorKimligiBicimi(istek: Request, _yanit: Response, sonraki: NextFunc
 // /api/v1 köküne TAM YOLLARLA bağlanır (app.ts'de /sektorler ve /ogrenciler router'larından sonra).
 // Neden çakışma olmaz? O router'lar yalnızca '/' yolunu tanımlar; /sektorler/1/beklenti isteği
 // onlarda eşleşmeden geçer ve buraya düşer. Yalnızca okuma: diğer metotlar 405 (Allow: GET).
+// Hız sınırı: her uçta authorize'DAN SONRA (kova anahtarı aktör kimliğidir; yetkisiz istek kovayı tüketmez).
 // Yetkilendirme: karşılaştırmada kapsam (öğrenci kendisi / koordinatör bağlı öğrencisi) serviste SQL ile.
-export function createRaporRouter(servis: RaporServisi): Router {
+export function createRaporRouter(
+  servis: RaporServisi,
+  hizSinirlari: Pick<HizSiniriAraKatmanlari, 'rapor'>,
+): Router {
   const router = Router();
 
   router.get(
     BEKLENTI_YOLU,
     authorize('OTURUM_GEREKLI'),
+    hizSinirlari.rapor,
     validateIdParam('id', 'SMALLINT', MESAJ.sektor.bulunamadi),
     async (istek: Request<{ id: string }>, yanit: Response) => {
       yanit.status(200).json(await servis.sektorBeklentisi(Number(istek.params.id)));
@@ -44,6 +50,7 @@ export function createRaporRouter(servis: RaporServisi): Router {
   router.get(
     KARSILASTIRMA_YOLU,
     authorize('OGRENCI_KENDISI_VEYA_KOORDINATORU'),
+    hizSinirlari.rapor,
     validateIdParam('ogrenciId', 'INTEGER', MESAJ.ogrenci.bulunamadi),
     sektorKimligiBicimi,
     async (istek: Request<{ ogrenciId: string; sektorId: string }>, yanit: Response) => {
@@ -63,6 +70,7 @@ export function createRaporRouter(servis: RaporServisi): Router {
   router.get(
     TALEP_YOLU,
     authorize('OTURUM_GEREKLI'),
+    hizSinirlari.rapor,
     validateQuery(talepRaporuSorgusu),
     async (_istek: Request, yanit: Response) => {
       yanit.status(200).json(await servis.talepRaporu(sorguAl<TalepRaporuSorgusu>(yanit)));
