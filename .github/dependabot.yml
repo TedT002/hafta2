@@ -1,6 +1,11 @@
 # Bağımlılık güncelleme taraması (haftalık, gruplu). CI'daki `npm audit` güvenlik açığı denetimidir;
 # Dependabot ise sürüm güncellemesi PR'ları açar. Tüm paketler sürüme sabitlenmiştir (package.json),
 # bu yüzden güncelleme yalnızca incelenebilir PR ile gelir.
+#
+# Büyük (major) sürümler yok sayılır. Neden? Büyük sürüm kırıcı değişiklik getirir ve bilinçli bir
+# geçiş kararı ister (ör. PostgreSQL 16 proje gereksinimidir; TypeScript/Vite/Vitest büyük sürümleri
+# yapılandırma değişikliği gerektirir). Güvenlik açığı yamaları bu kuraldan etkilenmez: CI'daki
+# `npm audit` ve Dependabot güvenlik uyarıları ayrıca çalışır.
 version: 2
 updates:
   # Kök ve workspaces (apps/*, tests/*): tek package-lock.json olduğundan kök dizin yeterlidir.
@@ -15,6 +20,9 @@ updates:
     commit-message:
       prefix: 'chore(deps)'
       prefix-development: 'chore(deps-dev)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
     groups:
       # Küçük ve yama sürümleri tek PR'da; büyük sürümler ayrı incelensin diye gruba girmez.
       npm-minor-patch:
@@ -30,6 +38,9 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: 'chore(deps)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
     groups:
       github-actions:
         patterns: ['*']
@@ -48,6 +59,9 @@ updates:
     open-pull-requests-limit: 2
     commit-message:
       prefix: 'chore(deps)'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
     groups:
       docker:
         patterns: ['*']
