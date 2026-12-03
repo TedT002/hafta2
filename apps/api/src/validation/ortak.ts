@@ -21,8 +21,18 @@ export function nulIcermez(deger: string): boolean {
 // Ek sınıflar: Zl/Zp (U+2028/2029) satır/paragraf ayırıcıdır (log ve JSON tüketicilerinde satır
 // bölme); Cs eşlenmemiş (yalnız) surrogate'tır, geçersiz Unicode'dur; Co özel kullanım alanıdır.
 // Cn (atanmamış) bilerek EKLENMEZ: motorun Unicode sürümüne bağlıdır, yeni emojileri yanlışlıkla reddederdi.
-const YASAKLI_TEK_SATIR = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Co}]/u;
-const YASAKLI_COK_SATIR = /(?![\t\n\r])\p{Cc}|[\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Co}]/u;
+// Default_Ignorable_Code_Point: Cf dışında kalan GÖRÜNMEZ karakterleri de kapsar (U+034F birleştirici
+// grafem birleştirici, U+115F/U+1160/U+3164/U+FFA0 Hangul dolgu, U+FE00-FE0F varyasyon seçicileri vb.).
+// U+2800 (Braille boş desen, kategori So) boşluk gibi görünür ama boşluk sınıfında DEĞİLDİR; ayrıca eklenir.
+const GORUNMEZ = '\\p{Default_Ignorable_Code_Point}\\u2800';
+const YASAKLI_TEK_SATIR = new RegExp(
+  `[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}\\p{Co}${GORUNMEZ}]`,
+  'u',
+);
+const YASAKLI_COK_SATIR = new RegExp(
+  `(?![\\t\\n\\r])\\p{Cc}|[\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}\\p{Co}${GORUNMEZ}]`,
+  'u',
+);
 
 export function gorunenMetinTemizMi(deger: string, cokSatirli = false): boolean {
   return !(cokSatirli ? YASAKLI_COK_SATIR : YASAKLI_TEK_SATIR).test(deger);
@@ -63,6 +73,37 @@ export function zorunluMetin(maksimum: number, secenek?: MetinSecenekleri) {
   return temizMetin(secenek)
     .min(1, { error: MESAJ.alan.bosOlamaz })
     .max(maksimum, { error: enFazlaKarakter(maksimum) });
+}
+
+// Ad normalleştirme (firma adı, yetkinlik adı gibi BENZERSİZ olması gereken adlar).
+// Neden? uq_*_ad kısıtları bayt eşitliğine bakar: "Acme  A.Ş." (çift boşluk), "Acme\u00a0A.Ş." (bölünmez
+// boşluk) ve tam genişlikli "Ａcme" görsel olarak aynı ama veri tabanı için ayrı değerlerdir; sahte
+// "ikiz" kayıt açılabilir. Çözüm: kaydetmeden ÖNCE tek kanonik biçime indirmek. Saklanan değer
+// normalleştirilmiş olduğundan mevcut UNIQUE kısıtı çakışmayı normalleştirilmiş değer üzerinden yakalar.
+//  1) NFKC: uyumluluk eşdeğerlerini (tam genişlik, ligatür, üst simge) ve bileşik/ayrık aksanları birleştirir.
+//  2) Tüm boşluk türleri (NBSP, ince boşluk, ideografik boşluk vb.) tek U+0020 olur, uçlar kırpılır.
+// Görünmez/biçim (Cf) karakterleri BURADA temizlenmez, doğrulama katmanında reddedilir (sessizce silmek
+// girilen değerin kaydedilenden farklı olması demektir).
+// Bilinen sınır: homoglif (Kiril "а" ≈ Latin "a") tespiti yapılmaz; NFKC bunları birleştirmez.
+export function adNormallestir(deger: string): string {
+  return deger.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+}
+
+// Benzersiz ad alanı: ham değer önce kontrol/biçim karakterleri için denetlenir, sonra normalleştirilir;
+// uzunluk sınırı NORMALLEŞTİRİLMİŞ değere uygulanır (NFKC bazı karakterleri uzatabilir, DB sınırı sonuca bakar).
+export function adMetni(maksimum: number) {
+  return z
+    .string({ error: metinHatasi })
+    .trim()
+    .refine(nulIcermez, { error: MESAJ.alan.gecersizKarakter })
+    .refine((deger) => gorunenMetinTemizMi(deger), { error: MESAJ.alan.gecersizKarakter })
+    .transform(adNormallestir)
+    .pipe(
+      z
+        .string()
+        .min(1, { error: MESAJ.alan.bosOlamaz })
+        .max(maksimum, { error: enFazlaKarakter(maksimum) }),
+    );
 }
 
 // Trim edilmiş, opsiyonel ve null kabul eden metin alanı. Boş → null.

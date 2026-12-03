@@ -40,12 +40,14 @@ const FIRMA_DTO_ANAHTARLARI = [
   'ad',
   'aktif_mi',
   'firma_id',
-  'kullanici_id',
   'sehir',
   'sektor_ad',
   'sektor_id',
   'web_sitesi',
 ];
+
+// Kayıt yanıtı (POST /firmalar) ayrıca kayıt olanın kendi kullanici_id'sini taşır; diğer yanıtlarda yoktur.
+const FIRMA_KAYIT_DTO_ANAHTARLARI = [...FIRMA_DTO_ANAHTARLARI, 'kullanici_id'].sort();
 
 interface FirmaYanit {
   firma_id: number;
@@ -114,7 +116,7 @@ describe('POST /api/v1/firmalar (firma kaydı, AK-02, AK-03)', () => {
   it('yanıt yalnızca sözleşmedeki FirmaDTO alanlarını içerir: sifre, sifre_hash, eposta, kullanici_adi yoktur (AK-03)', async () => {
     const yanit = await firmaOlustur();
 
-    expect(Object.keys(govdeOku<object>(yanit)).sort()).toEqual(FIRMA_DTO_ANAHTARLARI);
+    expect(Object.keys(govdeOku<object>(yanit)).sort()).toEqual(FIRMA_KAYIT_DTO_ANAHTARLARI);
   });
 
   it('kullanıcı ve firma satırlarını birlikte oluşturur: rol firma, aktif, şifre değişimi zorunlu değil (AK-02)', async () => {
@@ -1044,5 +1046,62 @@ describe('NUL karakter ile gelen girdi (422, veri tabanına ulaşmaz)', () => {
 
     expect(yanit.status).toBe(422);
     expect(hataGovdesi(yanit).hata.alanlar).toEqual({ sifre: MESAJ.alan.gecersizKarakter });
+  });
+});
+
+describe('kullanici_id yalnızca firmanın kendi yanıtlarında döner (#22)', () => {
+  it('firmanın kendi GET yanıtında kullanici_id vardır ve kayıt (201) yanıtıyla birebir aynıdır (TC-04.50 mantığı)', async () => {
+    const kayit = await firmaOlustur();
+    const kayitGovdesi = govdeOku<FirmaYanit>(kayit);
+    const firmaIstemcisi = oturumlu(app, await firmaOturumu(havuz, kayitGovdesi.firma_id));
+
+    const detay = await firmaIstemcisi.get(`${YOL}/${String(kayitGovdesi.firma_id)}`);
+
+    expect(detay.status).toBe(200);
+    expect(govdeOku<FirmaYanit>(detay).kullanici_id).toBe(kayitGovdesi.kullanici_id);
+    expect(govdeOku<FirmaYanit>(detay)).toEqual(kayitGovdesi);
+  });
+
+  it('firmanın kendi PATCH yanıtında kullanici_id vardır', async () => {
+    const kayitGovdesi = govdeOku<FirmaYanit>(await firmaOlustur());
+    const firmaIstemcisi = oturumlu(app, await firmaOturumu(havuz, kayitGovdesi.firma_id));
+
+    const yanit = await firmaIstemcisi
+      .patch(`${YOL}/${String(kayitGovdesi.firma_id)}`)
+      .send({ sehir: 'Bursa' });
+
+    expect(yanit.status).toBe(200);
+    expect(govdeOku<FirmaYanit>(yanit).kullanici_id).toBe(kayitGovdesi.kullanici_id);
+  });
+
+  it('koordinatörün GET ve PATCH yanıtında kullanici_id anahtarı bulunmaz', async () => {
+    const kayitGovdesi = govdeOku<FirmaYanit>(await firmaOlustur());
+
+    const detay = await koordinator.get(`${YOL}/${String(kayitGovdesi.firma_id)}`);
+    const guncelle = await koordinator
+      .patch(`${YOL}/${String(kayitGovdesi.firma_id)}`)
+      .send({ sehir: 'Izmir' });
+
+    expect(detay.status).toBe(200);
+    expect(Object.keys(govdeOku<object>(detay)).sort()).toEqual(FIRMA_DTO_ANAHTARLARI);
+    expect(guncelle.status).toBe(200);
+    expect(Object.keys(govdeOku<object>(guncelle)).sort()).toEqual(FIRMA_DTO_ANAHTARLARI);
+  });
+
+  it('başka bir firmanın detayında kullanici_id anahtarı bulunmaz', async () => {
+    const birinci = govdeOku<FirmaYanit>(await firmaOlustur());
+    const ikinci = govdeOku<FirmaYanit>(
+      await firmaOlustur({
+        kullanici_adi: 'ikinci.firma',
+        eposta: 'ikinci@ornek.example',
+        ad: 'İkinci Firma A.Ş.',
+      }),
+    );
+    const ikinciIstemci = oturumlu(app, await firmaOturumu(havuz, ikinci.firma_id));
+
+    const yanit = await ikinciIstemci.get(`${YOL}/${String(birinci.firma_id)}`);
+
+    expect(yanit.status).toBe(200);
+    expect(Object.keys(govdeOku<object>(yanit)).sort()).toEqual(FIRMA_DTO_ANAHTARLARI);
   });
 });

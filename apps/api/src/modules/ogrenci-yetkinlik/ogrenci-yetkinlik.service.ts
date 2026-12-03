@@ -1,4 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
+import { denetimAktoru, denetimTamponuOlustur } from '../../config/denetim.js';
+import type { Logger } from 'pino';
 import { withTransaction } from '../../db/query.js';
 import { sayfaliYanitOlustur, type SayfaliYanit } from '../../db/sql-helpers.js';
 import { durumCakismasi, kayitBulunamadi, sunucuHatasi } from '../../errors/app-error.js';
@@ -154,7 +156,10 @@ export interface OgrenciYetkinlikServisi {
   tumunuOnayla(aktor: Aktor, ogrenciId: number): Promise<TopluOnaySonucu>;
 }
 
-export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServisi {
+export function createOgrenciYetkinlikService(
+  pool: Pool,
+  denetimLogger?: Pick<Logger, 'info'>,
+): OgrenciYetkinlikServisi {
   // Okuma kapsamı: öğrenci kendini, koordinatör bağlı öğrencisini görür (6.6). Kapsam dışı = yok = 404.
   async function ogrenciOkumaKapsaminda(aktor: Aktor, ogrenciId: number): Promise<void> {
     const kapsam = {
@@ -187,11 +192,17 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
     gecerliMi: (durum: KoordinatorDurum) => boolean,
     hataMesaji: (durum: string) => string,
     yaz: (client: PoolClient) => Promise<void>,
+    olay:
+      | 'ogrenci_yetkinlik.koordinator_onay'
+      | 'ogrenci_yetkinlik.koordinator_ret'
+      | 'ogrenci_yetkinlik.koordinator_geri_alma',
     onKontrol?: (client: PoolClient, eskiDurum: KoordinatorDurum) => Promise<void>,
   ): Promise<OgrenciYetkinlikDTO> {
     const koordinatorId = koordinatorKimligi(aktor);
+    const tampon = denetimTamponuOlustur(denetimLogger);
     await islemde('guncelleme', () =>
       withTransaction(pool, async (client) => {
+        tampon.sifirla();
         // Sahiplik kilitle aynı ifadede (kayıt → öğrenci → koordinatör); kapsam dışı = 404.
         const kayit = await lockKayit(client, id, koordinatorId);
         if (kayit === null) throw kayitBulunamadi(MESAJ.ogrenciYetkinlik.bulunamadi);
@@ -200,8 +211,15 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
         }
         await onKontrol?.(client, kayit.koordinator_durum);
         await yaz(client);
+        // Gerekçe/açıklama metni denetim kaydına YAZILMAZ (serbest metin PII içerebilir).
+        tampon.ekle(olay, {
+          aktor: denetimAktoru(aktor),
+          hedef: { ogrenci_yetkinlik_id: id, koordinator_id: koordinatorId },
+        });
       }),
     );
+    // COMMIT sonrası: geri alınan işlem loglanmaz.
+    tampon.yaz();
     return kayitDtoZorunlu(id);
   }
 
@@ -253,15 +271,22 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
 
     async sil(aktor, ogrenciId, id) {
       kendisiMi(aktor, ogrenciId);
+      const tampon = denetimTamponuOlustur(denetimLogger);
       await islemde('silme', () =>
         withTransaction(pool, async (client) => {
+          tampon.sifirla();
           const kayit = await lockOgrencininKaydi(client, id, ogrenciId);
           if (kayit === null) throw kayitBulunamadi(MESAJ.ogrenciYetkinlik.bulunamadi);
           // Silinebilirlik (İK-06) tek kaynaktan, veri tabanı trigger'ından gelir; servis kuralı
           // kopyalamaz. İhlalde 23001 → 409 KULLANIMDA (pg-error-map).
           await deleteKayit(client, id);
+          tampon.ekle('ogrenci_yetkinlik.silme', {
+            aktor: denetimAktoru(aktor),
+            hedef: { ogrenci_yetkinlik_id: id, ogrenci_id: ogrenciId },
+          });
         }),
       );
+      tampon.yaz();
     },
 
     async onayaGonder(aktor, ogrenciId) {
@@ -300,6 +325,7 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
         (durum) => durum === 'bekliyor',
         onaylanamazMesaji,
         (client) => kayitOnayla(client, id),
+        'ogrenci_yetkinlik.koordinator_onay',
       );
     },
 
@@ -310,6 +336,7 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
         (durum) => durum === 'bekliyor',
         reddedilemezMesaji,
         (client) => kayitReddet(client, id, aciklama),
+        'ogrenci_yetkinlik.koordinator_ret',
       );
     },
 
@@ -320,6 +347,7 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
         (durum) => durum === 'onaylandi' || durum === 'reddedildi',
         geriAlinamazMesaji,
         (client) => kararGeriAl(client, id),
+        'ogrenci_yetkinlik.koordinator_geri_alma',
         async (client, eskiDurum) => {
           // İK-04 trigger'ı yalnızca ogrenci/yetkinlik/seviye değişince çalışır; durum geri alma
           // tetiklemez. Reddedilen kayıt sayılmadığı için öğrenci aynı yetkinliğe yeni kayıt
@@ -334,8 +362,10 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
     async tumunuOnayla(aktor, ogrenciId) {
       const koordinatorId = koordinatorKimligi(aktor);
       // Tek transaction (NFR-05): kilitle → toplu güncelle. Aradaki herhangi bir hata geri alınır.
+      const tampon = denetimTamponuOlustur(denetimLogger);
       const sayi = await islemde('guncelleme', () =>
         withTransaction(pool, async (client) => {
+          tampon.sifirla();
           // Öğrenci kilidi + bağlı-öğrenci kapsamı tek ifade: başka koordinatörün öğrencisi 404.
           if (
             !(await lockOgrenci(client, ogrenciId, {
@@ -347,9 +377,16 @@ export function createOgrenciYetkinlikService(pool: Pool): OgrenciYetkinlikServi
           }
           const idler = await lockBekleyenler(client, ogrenciId);
           if (idler.length === 0) return 0;
-          return topluOnayla(client, idler);
+          const onaylanan = await topluOnayla(client, idler);
+          tampon.ekle('ogrenci_yetkinlik.toplu_onay', {
+            aktor: denetimAktoru(aktor),
+            hedef: { ogrenci_id: ogrenciId, koordinator_id: koordinatorId },
+            ayrinti: { onaylanan_sayisi: onaylanan },
+          });
+          return onaylanan;
         }),
       );
+      tampon.yaz();
       if (sayi === 0) {
         return {
           onaylanan_sayisi: 0,

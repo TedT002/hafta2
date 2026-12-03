@@ -1,4 +1,6 @@
 import type { Pool } from 'pg';
+import { denetimAktoru, denetimTamponuOlustur } from '../../config/denetim.js';
+import type { Logger } from 'pino';
 import { withTransaction } from '../../db/query.js';
 import { sayfaliYanitOlustur, type SayfaliYanit } from '../../db/sql-helpers.js';
 import {
@@ -72,7 +74,7 @@ export interface StajServisi {
   guncelle(aktor: Aktor, id: number, girdi: StajGuncellemeGovde): Promise<StajDTO>;
 }
 
-export function createStajService(pool: Pool): StajServisi {
+export function createStajService(pool: Pool, denetimLogger?: Pick<Logger, 'info'>): StajServisi {
   // Kapsam varlık sorgusunun aynı SQL'indedir: yok ve kapsam dışı aynı 404'tür.
   async function stajGetirZorunlu(aktor: Aktor, id: number): Promise<StajDetayRow> {
     const satir = await findStajDetay(pool, id, okumaKapsami(aktor));
@@ -111,8 +113,10 @@ export function createStajService(pool: Pool): StajServisi {
       //    409 DURUM_CAKISMASI döner.
       // Tek transaction (FR-21, İK-22, İK-23). Sıra zorunludur: başvuru 'kabul' yapılmadan
       // staj eklenemez (fn_ik23 kontrolü). İK-22 ertelenmiş kontrolü COMMIT anında çalışır.
+      const tampon = denetimTamponuOlustur(denetimLogger);
       const stajId = await islemde('ekleme', () =>
         withTransaction(pool, async (client) => {
+          tampon.sifirla();
           const basvuru = await lockBasvuru(client, girdi.basvuru_id);
           // Başvuru → pozisyon → firma zinciri kilit sonrası karşılaştırılır (İK-20). Başka firmanın başvurusu,
           // var olmayan başvuruyla AYNI 422 yanıtını alır: gövdedeki kimlik üzerinden varlık sızmaz.
@@ -129,9 +133,21 @@ export function createStajService(pool: Pool): StajServisi {
             baslangic_tarihi: girdi.baslangic_tarihi,
             bitis_tarihi: girdi.bitis_tarihi ?? null,
           });
+          // Kabul ve staj oluşturma aynı transaction'da gerçekleşir; iki olay birlikte yazılır.
+          const aktorBilgisi = denetimAktoru(aktor);
+          tampon.ekle('basvuru.kabul', {
+            aktor: aktorBilgisi,
+            hedef: { basvuru_id: girdi.basvuru_id, firma_id: firmaId },
+          });
+          tampon.ekle('staj.olusturma', {
+            aktor: aktorBilgisi,
+            hedef: { staj_id: staj.staj_id, basvuru_id: girdi.basvuru_id },
+          });
           return staj.staj_id;
         }),
       );
+      // COMMIT sonrası: geri alınan işlem loglanmaz.
+      tampon.yaz();
 
       const satir = await findStajDetay(pool, stajId, okumaKapsami(aktor));
       if (satir === null) {
@@ -142,8 +158,10 @@ export function createStajService(pool: Pool): StajServisi {
 
     async guncelle(aktor, id, girdi) {
       const firmaId = firmaKimligi(aktor);
+      const tampon = denetimTamponuOlustur(denetimLogger);
       await islemde('guncelleme', () =>
         withTransaction(pool, async (client) => {
+          tampon.sifirla();
           const mevcut = await lockStaj(client, id);
           // Sahiplik kilit sonrası ve durum denetiminden ÖNCE: başkasının stajı 409 ile sızmaz.
           if (mevcut?.firma_id !== firmaId) {
@@ -174,8 +192,17 @@ export function createStajService(pool: Pool): StajServisi {
           }
 
           await updateStaj(client, id, girdi);
+          if (girdi.durum !== undefined && girdi.durum !== mevcut.durum) {
+            tampon.ekle('staj.durum_degisikligi', {
+              aktor: denetimAktoru(aktor),
+              hedef: { staj_id: id, firma_id: firmaId },
+              // Durum değerleri sabit sözcüklerdir (kişisel veri değil).
+              ayrinti: { eski_durum: mevcut.durum, yeni_durum: girdi.durum },
+            });
+          }
         }),
       );
+      tampon.yaz();
       return stajDtoOlustur(await stajGetirZorunlu(aktor, id));
     },
   };

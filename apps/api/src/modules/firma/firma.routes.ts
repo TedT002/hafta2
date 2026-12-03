@@ -61,7 +61,7 @@ export function createFirmaRouter(
     authorize('OTURUM_GEREKLI'),
     validateIdParam('id', 'INTEGER', MESAJ.firma.bulunamadi),
     async (istek: Request<{ id: string }>, yanit: Response) => {
-      const firma = await servis.getir(Number(istek.params.id));
+      const firma = await servis.getir(aktorZorunlu(yanit), Number(istek.params.id));
       yanit.status(200).json(firma);
     },
   );

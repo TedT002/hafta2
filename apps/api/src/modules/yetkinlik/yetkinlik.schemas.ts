@@ -3,11 +3,11 @@ import '../../config/zod.js';
 import { guncellemeGovdesi } from '../../validation/ortak.js';
 import { MESAJ, aralikMesaji } from '../../errors/messages.js';
 import {
+  adMetni,
   aramaMetni,
   opsiyonelMetin,
   sayfalamaSorgusu,
   tamSayiSorgu,
-  zorunluMetin,
 } from '../../validation/ortak.js';
 
 // Sözleşme 4.2.2: liste sorgusu. kategori_id 1..32767; ara trim sonrası 1..100 karakter.
@@ -35,7 +35,7 @@ function kategoriIdAlani() {
 
 // Sözleşme 4.2.4: yetkinlik oluşturma. Bilinmeyen alan 422.
 export const yetkinlikOlusturSemasi = z.strictObject({
-  ad: zorunluMetin(100),
+  ad: adMetni(100),
   kategori_id: kategoriIdAlani(),
   aciklama: opsiyonelMetin(5000, { cokSatirli: true }),
 });
@@ -45,7 +45,7 @@ export type YetkinlikOlusturGovde = z.infer<typeof yetkinlikOlusturSemasi>;
 // Sözleşme 4.2.5: tüm alanlar opsiyonel, en az biri gerekli. null yalnızca aciklama'da.
 export const yetkinlikGuncellemeSemasi = guncellemeGovdesi(
   z.strictObject({
-    ad: zorunluMetin(100).optional(),
+    ad: adMetni(100).optional(),
     kategori_id: kategoriIdAlani().optional(),
     aciklama: opsiyonelMetin(5000, { cokSatirli: true }),
   }),

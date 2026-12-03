@@ -501,6 +501,27 @@ TLS modları: `disable` TLS kullanmaz (yerel geliştirme); `require` şifreler a
 - Erişim log'una `kullaniciId` ve `rol` eklenir (aktör varsa). Kullanıcı adı yazılmaz.
 - Başarısız giriş `info` seviyesinde yalnızca `hataKodu` ile loglanır; girilen kullanıcı adı yazılmaz.
 
+#### 8.4.1 Denetim izi
+
+Şema değişikliği olmadan, log tabanlı denetim izi tutulur (`apps/api/src/config/denetim.ts`). Kayıtlar `kanal: "denetim"` alanlı pino alt logger'ıyla `info` seviyesinde yazılır; log toplayıcıda bu alanla ayrıştırılıp daha uzun saklanmalıdır.
+
+| Alan | Anlam |
+|---|---|
+| `olay` | Sabit olay adı (TS birleşimi `DenetimOlayi`) |
+| `aktorKullaniciId`, `aktorRol` | İşlemi yapan oturum aktörü |
+| `hedef` | Yalnızca sayısal kimlikler (ör. `{ "firma_id": 3 }`) |
+| `ayrinti` | Sayısal özetler / sabit durum sözcükleri (ör. `eski_durum`, `yeni_durum`, `basvuru_reddedilen`) |
+| `sonuc` | `basarili` (yalnızca başarılı işlemler loglanır) |
+
+Olaylar: `firma.pasiflestirme`, `firma.aktiflestirme`, `pozisyon.pasiflestirme`, `basvuru.kabul`, `staj.olusturma`, `staj.durum_degisikligi`, `ogrenci_yetkinlik.silme`, `ogrenci_yetkinlik.koordinator_onay`, `ogrenci_yetkinlik.koordinator_ret`, `ogrenci_yetkinlik.koordinator_geri_alma`, `ogrenci_yetkinlik.toplu_onay`. (Öğrenci ve koordinatör hesabını pasifleştiren bir uç bu sürümde yoktur.)
+
+- **Kişisel veri yazılmaz:** ad, e-posta, kullanıcı adı, IP ve serbest metin (karar gerekçesi/açıklama) kayda girmez; `hedef` tip düzeyinde yalnızca `number` kabul eder.
+- **Yalnızca COMMIT sonrası:** servisler kaydı transaction içinde tampona (`denetimTamponuOlustur`) ekler, `withTransaction` başarıyla dönünce yazar. Geri alınan işlem iz bırakmaz; 40001/40P01 yeniden denemesinde tampon sıfırlanır (çift kayıt olmaz).
+- Idempotent tekrar (zaten pasif/aktif firma, zaten pasif pozisyon, aynı staj durumu) durum değişmediği için kaydedilmez. Firma aktifleştirmede repository, UPDATE'ten önceki değeri aynı ifadede (`FOR UPDATE` alt sorgusu) döndürür.
+- **Seviye:** denetim alt logger'ı `info` seviyesine sabitlenmiştir ve kök logger'ın `LOG_LEVEL` değerinden etkilenmez; `LOG_LEVEL=warn` veya `error` iken de denetim kayıtları yazılır (birim testle doğrulanır).
+- **Belirsiz COMMIT:** COMMIT sonucu belirsiz kalırsa (bağlantı COMMIT sırasında koparsa) `withTransaction` hata fırlattığı için kayıt atılmaz; işlem gerçekte kalıcı olmuş olabilir. Bu durumda denetim izinde eksik kayıt olabilir, kaybı yerine yanlış kayıt tercih edilmemiştir.
+- Sınırlama: log tabanlı izdir; süreç COMMIT ile log yazımı arasında çökerse kayıt kaybolabilir (aynı transaction'lı tablo tabanlı iz şema değişikliği gerektirir; ayrı iş).
+
 ---
 
 ## 9. Test stratejisi

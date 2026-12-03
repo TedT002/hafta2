@@ -2,6 +2,7 @@ import { z } from 'zod';
 import '../../config/zod.js';
 import { MESAJ, aralikMesaji, enFazlaKarakter } from '../../errors/messages.js';
 import {
+  adMetni,
   bosIseNull,
   gorunenMetinTemizMi,
   guncellemeGovdesi,
@@ -10,7 +11,6 @@ import {
   nulIcermez,
   opsiyonelMetin,
   sayfalamaSorgusu,
-  zorunluMetin,
 } from '../../validation/ortak.js';
 
 // Parola: düz metin olarak alınır, trim EDİLMEZ (baştaki/sondaki boşluk parolanın parçasıdır).
@@ -73,7 +73,7 @@ export const firmaKayitSemasi = z.strictObject({
   kullanici_adi: kullaniciAdiAlani(),
   eposta: epostaAlani,
   sifre: sifreAlani,
-  ad: zorunluMetin(150),
+  ad: adMetni(150),
   sehir: opsiyonelMetin(50),
   web_sitesi: webSitesiAlani,
   aciklama: opsiyonelMetin(5000, { cokSatirli: true }),
@@ -85,7 +85,7 @@ export type FirmaKayitGovde = z.infer<typeof firmaKayitSemasi>;
 // sektor_id null kabul edilmez; kaldırma API'de bir senaryo değildir (İK-39 ters yön).
 export const firmaGuncellemeSemasi = guncellemeGovdesi(
   z.strictObject({
-    ad: zorunluMetin(150).optional(),
+    ad: adMetni(150).optional(),
     sehir: opsiyonelMetin(50),
     web_sitesi: webSitesiAlani,
     aciklama: opsiyonelMetin(5000, { cokSatirli: true }),
