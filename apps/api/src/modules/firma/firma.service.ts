@@ -32,6 +32,8 @@ import type { FirmaGuncellemeGovde, FirmaKayitGovde, FirmaListeSorgusu } from '.
 // gereksizdir (numaralandırma yüzeyi). Yalnızca kayıt yanıtında (FirmaKayitDTO) kayıt olanın kendi hesabı için döner.
 export interface FirmaDTO {
   firma_id: number;
+  // YALNIZCA firmanın kendi hesabıyla yapılan isteklerde (kayıt, kendi detayı, kendi PATCH) bulunur.
+  kullanici_id?: number;
   ad: string;
   sehir: string | null;
   web_sitesi: string | null;
@@ -39,10 +41,6 @@ export interface FirmaDTO {
   sektor_id: number | null;
   sektor_ad: string | null;
   aktif_mi: boolean;
-}
-
-export interface FirmaKayitDTO extends FirmaDTO {
-  kullanici_id: number;
 }
 
 export interface SektorDTO {
@@ -56,9 +54,12 @@ export interface FirmaPasiflestirSonucu {
   etkilenen: { pozisyon_pasiflesen: number; basvuru_reddedilen: number };
 }
 
-export function firmaDtoOlustur(satir: FirmaRow): FirmaDTO {
+// kendisiMi: istek firmanın kendi hesabından geliyorsa iç hesap kimliği eklenir; liste, koordinatör ve
+// diğer roller için alan HİÇ yer almaz (anahtar bile yok). Karar aktörün kimliğinden verilir, gövdeden değil.
+export function firmaDtoOlustur(satir: FirmaRow, kendisiMi = false): FirmaDTO {
   return {
     firma_id: satir.firma_id,
+    ...(kendisiMi ? { kullanici_id: satir.kullanici_id } : {}),
     ad: satir.ad,
     sehir: satir.sehir,
     web_sitesi: satir.web_sitesi,
@@ -84,8 +85,8 @@ export interface FirmaServisAyarlari {
 
 export interface FirmaServisi {
   listele(sorgu: FirmaListeSorgusu): Promise<SayfaliYanit<FirmaDTO>>;
-  getir(id: number): Promise<FirmaDTO>;
-  kaydet(girdi: FirmaKayitGovde): Promise<FirmaKayitDTO>;
+  getir(aktor: Aktor, id: number): Promise<FirmaDTO>;
+  kaydet(girdi: FirmaKayitGovde): Promise<FirmaDTO>;
   guncelle(aktor: Aktor, id: number, girdi: FirmaGuncellemeGovde): Promise<FirmaDTO>;
   pasiflestir(aktor: Aktor, id: number): Promise<FirmaPasiflestirSonucu>;
   aktiflestir(aktor: Aktor, id: number): Promise<FirmaDTO>;
@@ -112,11 +113,17 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
         offset: sorgu.offset,
         aktif: sorgu.aktif,
       });
-      return sayfaliYanitOlustur(rows.map(firmaDtoOlustur), sorgu.limit, sorgu.offset, toplam);
+      return sayfaliYanitOlustur(
+        rows.map((satir) => firmaDtoOlustur(satir)),
+        sorgu.limit,
+        sorgu.offset,
+        toplam,
+      );
     },
 
-    async getir(id) {
-      return firmaDtoOlustur(await firmaGetirZorunlu(id));
+    async getir(aktor, id) {
+      const satir = await firmaGetirZorunlu(id);
+      return firmaDtoOlustur(satir, satir.kullanici_id === aktor.kullanici_id);
     },
 
     async kaydet(girdi) {
@@ -149,7 +156,8 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
       if (satir === null) {
         throw sunucuHatasi();
       }
-      return { ...firmaDtoOlustur(satir), kullanici_id: satir.kullanici_id };
+      // Kayıt olan kendi yeni hesabının sahibidir.
+      return firmaDtoOlustur(satir, true);
     },
 
     async guncelle(aktor, id, girdi) {
@@ -160,7 +168,8 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
       if (!guncellendi) {
         throw kayitBulunamadi(MESAJ.firma.bulunamadi);
       }
-      return firmaDtoOlustur(await firmaGetirZorunlu(id));
+      const satir = await firmaGetirZorunlu(id);
+      return firmaDtoOlustur(satir, satir.kullanici_id === aktor.kullanici_id);
     },
 
     async pasiflestir(aktor, id) {

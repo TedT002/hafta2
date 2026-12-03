@@ -291,7 +291,7 @@ Sayfalanan listeler:
 #### 4.0.4 Yanıt gizliliği (zorunlu)
 
 - Hiçbir yanıtta `sifre`, `sifre_hash` alanı bulunmaz.
-- Firma yanıtlarında `kullanici_adi` ve `eposta` bulunmaz (kişisel veri minimizasyonu, NFR-09). Firma yanıtları (listeleme, detay, güncelleme, pasifleştirme, aktifleştirme) iç hesap kimliğini (`kullanici_id`) DÖNDÜRMEZ: web arayüzü bu alanı kullanmaz, istemciye yararı yoktur ve hesap kimliği numaralandırma/IDOR denemelerine zemin hazırlar (#22). **İstisna:** `POST /firmalar` (201) yanıtı `FirmaKayitDTO` (= `FirmaDTO` + `kullanici_id`) döner; bu, kaydı yapanın kendi yeni hesabının kimliğidir. Alan repository satır tipinde de içeride kalır.
+- Firma yanıtlarında `kullanici_adi` ve `eposta` bulunmaz (kişisel veri minimizasyonu, NFR-09). `kullanici_id` (iç hesap kimliği) yalnızca **firmanın kendi hesabıyla** yapılan isteklerin yanıtında döner: kayıt (`POST /firmalar` 201), firmanın kendi `GET /firmalar/{id}` yanıtı ve kendi `PATCH` yanıtı. Koordinatör ve diğer roller için detayda, tüm liste yanıtlarında ve pasifleştirme/aktifleştirme yanıtlarında alan yer almaz (anahtar hiç bulunmaz); numaralandırma/IDOR yüzeyi bu yolla daraltılır (#22). Karar `kullanici_id`'nin aktördeki `kullanici_id` ile eşleşmesine bakılarak verilir. `FirmaDTO`'da alan bu yüzden opsiyoneldir. Aynı firmanın kayıt yanıtı ile kendi detay yanıtı birebir aynıdır.
 - Yanıt yalnızca bu sözleşmede listelenen alanları içerir. Ham satır (`SELECT *`) döndürülmez.
 
 #### 4.0.5 Ortak yanıt nesneleri

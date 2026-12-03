@@ -82,13 +82,10 @@ export interface SektorDTO {
   aciklama: string | null;
 }
 
-/** `POST /firmalar` yanıtı: kayıt olanın kendi hesabı için `kullanici_id` de döner (diğer firma yanıtlarında yok). */
-export interface FirmaKayitDTO extends FirmaDTO {
-  kullanici_id: number;
-}
-
 export interface FirmaDTO {
   firma_id: number;
+  /** Yalnızca firmanın kendi hesabıyla yapılan yanıtlarda (kayıt, kendi detayı, kendi PATCH) bulunur. */
+  kullanici_id?: number;
   ad: string;
   sehir: string | null;
   web_sitesi: string | null;
