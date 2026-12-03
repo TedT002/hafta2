@@ -32,6 +32,7 @@ export function createTestApp(havuz: Pool, secenek: TestAppSecenekleri = {}): Ex
         girisKullanici: YUKSEK_KOVA,
         kayit: YUKSEK_KOVA,
         sifre: YUKSEK_KOVA,
+        rapor: YUKSEK_KOVA,
       },
       ...secenek,
     }),

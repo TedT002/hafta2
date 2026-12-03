@@ -98,6 +98,7 @@ jobs:
           psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE kurulum_dogrulama TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER icu ICU_LOCALE 'tr-TR' LOCALE 'C.UTF-8'"
           psql -d kurulum_dogrulama -v ON_ERROR_STOP=1 -f db/schema.sql
           psql -d kurulum_dogrulama -v ON_ERROR_STOP=1 -f db/seed.sql
+          psql -d kurulum_dogrulama -v ON_ERROR_STOP=1 -v app_sifre=ci-gecici-uygulama-sifresi -f db/roller.sql
           psql -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE kurulum_dogrulama"
 
       # NEGATİF atomiklik: schema.sql tek işlemde (all-or-nothing) uygulanmalı. Boş, ayrı bir veri

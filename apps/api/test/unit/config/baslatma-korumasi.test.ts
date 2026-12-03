@@ -1,7 +1,12 @@
-// Başlatma koruması: üretim önkoşulları tamamlanmadan loopback dışı HOST ve production reddedilir.
+// Başlatma koruması (sözleşme 8.3): production'da TLS/CA/çerez/host/CORS önkoşulları zorunlu;
+// development/test'te loopback dışı HOST asla kabul edilmez. Saf fonksiyonlar: veri tabanı gerekmez.
 import { describe, expect, it } from 'vitest';
 import {
-  PRODUCTION_ENGEL_MESAJI,
+  CA_ENGEL_MESAJI,
+  CORS_ENGEL_MESAJI,
+  COOKIE_ENGEL_MESAJI,
+  HOST_LISTESI_ENGEL_MESAJI,
+  TLS_ENGEL_MESAJI,
   baslatmaEngeli,
   loopbackMu,
 } from '../../../src/config/baslatma-korumasi.js';
@@ -22,41 +27,100 @@ describe('loopbackMu', () => {
   );
 });
 
-describe('baslatmaEngeli (üretim önkoşulları tamamlanmadı)', () => {
+type EngelGirdisi = Parameters<typeof baslatmaEngeli>[0];
+
+const URETIM_TAMAM: EngelGirdisi = {
+  host: '0.0.0.0',
+  nodeEnv: 'production',
+  databaseSsl: 'verify-full',
+  databaseSslCa: '/etc/ssl/ca.pem',
+  guvenliCerez: true,
+  izinliHostlar: ['api.ornek.example'],
+  corsOrigins: ['https://uygulama.ornek.example'],
+};
+
+const GELISTIRME: EngelGirdisi = {
+  host: '127.0.0.1',
+  nodeEnv: 'development',
+  databaseSsl: 'disable',
+  guvenliCerez: false,
+  izinliHostlar: ['localhost'],
+  corsOrigins: ['http://localhost:5173'],
+};
+
+describe('baslatmaEngeli', () => {
   it.each(['development', 'test'] as const)(
-    'NODE_ENV=%s iken loopback dışı HOST (0.0.0.0) reddedilir; mesaj Türkçe ve HOST değerini içerir',
+    'NODE_ENV=%s iken loopback dışı HOST (0.0.0.0) reddedilir; production ayarları tam olsa bile',
     (nodeEnv) => {
-      const mesaj = baslatmaEngeli({ host: '0.0.0.0', nodeEnv }, false);
+      const mesaj = baslatmaEngeli({ ...URETIM_TAMAM, nodeEnv });
 
       expect(mesaj).not.toBeNull();
       expect(mesaj).toContain('HOST=0.0.0.0');
-      expect(mesaj).toContain('loopback');
       expect(mesaj).toContain('reddedildi');
     },
   );
 
-  it('NODE_ENV hiç verilmediğinde (varsayılan development) 0.0.0.0 yine reddedilir', () => {
-    expect(baslatmaEngeli({ host: '0.0.0.0', nodeEnv: 'development' }, false)).not.toBeNull();
-  });
-
   it.each(['127.0.0.1', '::1', 'localhost'])(
-    'loopback HOST (%s) development modunda kabul edilir',
+    'loopback HOST (%s) development modunda TLS ve çerez önkoşulları olmadan kabul edilir',
     (host) => {
-      expect(baslatmaEngeli({ host, nodeEnv: 'development' }, false)).toBeNull();
+      expect(baslatmaEngeli({ ...GELISTIRME, host })).toBeNull();
     },
   );
 
-  it('production, HOST loopback olsa da reddedilir', () => {
-    expect(baslatmaEngeli({ host: '127.0.0.1', nodeEnv: 'production' }, false)).toBe(
-      PRODUCTION_ENGEL_MESAJI,
-    );
+  it('production + tüm önkoşullar tamam: ağa açık HOST (0.0.0.0) kabul edilir', () => {
+    expect(baslatmaEngeli(URETIM_TAMAM)).toBeNull();
   });
 
-  it('üretim önkoşulları tamamlandıysa engel yoktur', () => {
-    expect(baslatmaEngeli({ host: '0.0.0.0', nodeEnv: 'production' }, true)).toBeNull();
+  it.each(['disable', 'require'] as const)('production + DATABASE_SSL=%s reddedilir', (mod) => {
+    expect(baslatmaEngeli({ ...URETIM_TAMAM, databaseSsl: mod })).toBe(TLS_ENGEL_MESAJI);
   });
 
-  it('varsayılan davranış (önkoşullar hâlâ eksik): 0.0.0.0 reddedilir', () => {
-    expect(baslatmaEngeli({ host: '0.0.0.0', nodeEnv: 'development' })).not.toBeNull();
+  it('production + DATABASE_SSL_CA yok reddedilir (D4)', () => {
+    const caSiz: EngelGirdisi = { ...URETIM_TAMAM };
+    delete caSiz.databaseSslCa;
+    expect(baslatmaEngeli(caSiz)).toBe(CA_ENGEL_MESAJI);
+  });
+
+  it('production + Secure olmayan çerez reddedilir', () => {
+    expect(baslatmaEngeli({ ...URETIM_TAMAM, guvenliCerez: false })).toBe(COOKIE_ENGEL_MESAJI);
+  });
+
+  it.each([[['localhost', '127.0.0.1', '[::1]']], [['localhost']], [[]]])(
+    'production + yalnızca loopback IZINLI_HOSTLAR (%j) reddedilir',
+    (izinliHostlar) => {
+      expect(baslatmaEngeli({ ...URETIM_TAMAM, izinliHostlar })).toBe(HOST_LISTESI_ENGEL_MESAJI);
+    },
+  );
+
+  it('production + loopback ve gerçek alan adı karışık IZINLI_HOSTLAR kabul edilir', () => {
+    expect(
+      baslatmaEngeli({ ...URETIM_TAMAM, izinliHostlar: ['localhost', 'api.ornek.example'] }),
+    ).toBeNull();
+  });
+
+  it.each([['http://uygulama.ornek.example'], ['https://a.example,http://b.example']])(
+    'production + https olmayan CORS_ORIGIN (%s) reddedilir',
+    (liste) => {
+      expect(baslatmaEngeli({ ...URETIM_TAMAM, corsOrigins: liste.split(',') })).toBe(
+        CORS_ENGEL_MESAJI,
+      );
+    },
+  );
+
+  it('birden fazla eksik birlikte raporlanır (satır satır)', () => {
+    const mesaj = baslatmaEngeli({
+      ...URETIM_TAMAM,
+      databaseSsl: 'disable',
+      guvenliCerez: false,
+    });
+    expect(mesaj).toBe(`${TLS_ENGEL_MESAJI}\n${COOKIE_ENGEL_MESAJI}`);
+  });
+
+  it('mesajlar Türkçedir ve ilgili değişkeni adlandırır', () => {
+    expect(TLS_ENGEL_MESAJI).toContain('DATABASE_SSL=verify-full');
+    expect(CA_ENGEL_MESAJI).toContain('DATABASE_SSL_CA');
+    expect(COOKIE_ENGEL_MESAJI).toContain('COOKIE_SECURE');
+    expect(HOST_LISTESI_ENGEL_MESAJI).toContain('IZINLI_HOSTLAR');
+    expect(CORS_ENGEL_MESAJI).toContain('CORS_ORIGIN');
   });
 });

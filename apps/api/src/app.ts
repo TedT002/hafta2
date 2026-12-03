@@ -52,6 +52,8 @@ export interface AppBagimliliklari {
   demoHesapKorumasi?: boolean;
   /** Hız sınırı kovaları; varsayılan sözleşme 4.8 değerleri. Testler yüksek değer verir. */
   hizSinirlari?: HizSinirlari;
+  /** Ters vekil güveni (Express 'trust proxy'); varsayılan false: X-Forwarded-For güvenilmez. */
+  trustProxy?: false | number | string[];
   /** Yalnızca hız sınırı penceresi için; oturum süreleri veri tabanı now() ile hesaplanır. */
   saat?: () => Date;
 }
@@ -97,11 +99,14 @@ export function createApp({
   demoHesapKorumasi = false,
   hizSinirlari = VARSAYILAN_HIZ_SINIRLARI,
   saat = () => new Date(),
+  trustProxy = false,
 }: AppBagimliliklari): express.Express {
   const app = express();
 
-  // trust proxy kapalıdır (sözleşme 6.5): istemci IP başlıkları güvenilmez.
-  app.set('trust proxy', false);
+  // trust proxy varsayılan KAPALI (sözleşme 6.5): istemci IP başlıkları güvenilmez. Ters vekil arkasında
+  // TRUST_PROXY ile açıkça hop sayısı veya vekil IP/CIDR listesi verilir; aksi halde tüm istekler vekilin
+  // IP'sinden gelmiş görünür ve hız sınırı kovaları tek anahtarda toplanır.
+  app.set('trust proxy', trustProxy);
   app.disable('x-powered-by');
 
   app.use(requestId);
@@ -164,7 +169,7 @@ export function createApp({
   api.use(createOgrenciYetkinlikRouter(ogrenciYetkinlikServisi));
   // Rapor router'ı kök altında tam yollarla çalışır; /sektorler ve /ogrenciler router'ları
   // yalnızca '/' tanımladığı için alt yollar buraya düşer. Sıra bilerek en sondadır.
-  api.use(createRaporRouter(raporServisi));
+  api.use(createRaporRouter(raporServisi, hizAraKatmanlari));
 
   app.use('/api/v1', api);
   app.use(notFound);

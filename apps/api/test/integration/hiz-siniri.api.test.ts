@@ -6,8 +6,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createTestApp } from '../helpers/app.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { hataGovdesi } from '../helpers/http.js';
-import { oturumAc, oturumlu } from '../helpers/oturum.js';
-import { firmaEkle } from '../setup/fixtures.js';
+import { ogrenciOturumu, oturumAc, oturumlu } from '../helpers/oturum.js';
+import { firmaEkle, koordinatorEkle, ogrenciEkle, sektorEkle } from '../setup/fixtures.js';
 
 let havuz: Pool;
 beforeAll(() => {
@@ -30,6 +30,7 @@ function saatliUygulama(adet: {
   girisKullanici?: number;
   kayit?: number;
   sifre?: number;
+  rapor?: number;
 }) {
   const durum = { t: Date.UTC(2026, 11, 2, 12, 0, 0) };
   const app = createTestApp(havuz, {
@@ -38,6 +39,7 @@ function saatliUygulama(adet: {
       girisKullanici: { adet: adet.girisKullanici ?? 1000, pencereMs: PENCERE },
       kayit: { adet: adet.kayit ?? 1000, pencereMs: 60 * 60 * 1000 },
       sifre: { adet: adet.sifre ?? 1000, pencereMs: PENCERE },
+      rapor: { adet: adet.rapor ?? 1000, pencereMs: 60 * 1000 },
     },
     saat: () => new Date(durum.t),
   });
@@ -162,5 +164,51 @@ describe('şifre değiştirme kovası', () => {
     const { app } = saatliUygulama({ sifre: 1 });
     await request(app).post('/api/v1/oturum/sifre-degistir').send({}).expect(401);
     await request(app).post('/api/v1/oturum/sifre-degistir').send({}).expect(401);
+  });
+});
+
+describe('rapor kovası (kullanıcı başına, authorize sonrası)', () => {
+  const RAPOR = '/api/v1/raporlar/en-cok-talep-edilen-yetkinlikler';
+
+  it('TC-22.56 [N] sınır aşılınca 429 + Retry-After; diğer kullanıcı etkilenmez; pencere dolunca açılır', async () => {
+    const { app, durum } = saatliUygulama({ rapor: 2 });
+    const a = await oturumAc(havuz, (await firmaEkle(havuz)).kullaniciId);
+    const b = await oturumAc(havuz, (await firmaEkle(havuz)).kullaniciId);
+
+    await oturumlu(app, a).get(RAPOR).expect(200);
+    await oturumlu(app, a).get(RAPOR).expect(200);
+    const yanit = await oturumlu(app, a).get(RAPOR).expect(429);
+
+    expect(hataGovdesi(yanit).hata.kod).toBe('COK_FAZLA_ISTEK');
+    expect(yanit.headers['retry-after']).toBe('60');
+    await oturumlu(app, b).get(RAPOR).expect(200);
+
+    durum.t += 61 * 1000;
+    await oturumlu(app, a).get(RAPOR).expect(200);
+  });
+
+  it('TC-22.57 [N] kova rapor + karşılaştırma + beklenti uçları arasında ortaktır', async () => {
+    const { app } = saatliUygulama({ rapor: 2 });
+    const sektorId = await sektorEkle(havuz);
+    const ogrenciId = await ogrenciEkle(havuz, { koordinatorId: await koordinatorEkle(havuz) });
+    const oturum = await ogrenciOturumu(havuz, ogrenciId);
+    // İlk iki istek sınıra TAKILMAZ (429 değil); asıl iddia üçüncünün 429 olması.
+    const kotaDisi = (yanit: { status: number }): void => {
+      expect(yanit.status).not.toBe(429);
+    };
+
+    await oturumlu(app, oturum)
+      .get(`/api/v1/sektorler/${String(sektorId)}/beklenti`)
+      .expect(kotaDisi);
+    await oturumlu(app, oturum)
+      .get(`/api/v1/ogrenciler/${String(ogrenciId)}/sektorler/${String(sektorId)}/karsilastirma`)
+      .expect(kotaDisi);
+    await oturumlu(app, oturum).get(RAPOR).expect(429);
+  });
+
+  it('TC-22.58 [N] oturumsuz istek rapor kovasına girmez; 401 alır', async () => {
+    const { app } = saatliUygulama({ rapor: 1 });
+    await request(app).get(RAPOR).expect(401);
+    await request(app).get(RAPOR).expect(401);
   });
 });

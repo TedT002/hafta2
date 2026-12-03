@@ -12,3 +12,9 @@ export const VARSAYILAN_KILIT_ZAMAN_ASIMI_MS = 5_000;
 // hiç devreye girmez ve kullanıcı yanlış biçimde 500 görür.
 export const EN_FAZLA_KILIT_ZAMAN_ASIMI_MS = STATEMENT_TIMEOUT_MS - 1;
 export const EN_AZ_KILIT_ZAMAN_ASIMI_MS = 100;
+
+// Açık transaction'da boşta bekleyen oturum bu süre sonunda sunucu tarafından koparılır. Neden? Bir
+// istek BEGIN'den sonra takılırsa (istemci düşmesi, kod hatası) bağlantı kilitleri tutarak havuzda
+// asılı kalır ve birkaç tanesi havuzu (max=10) tüketir. statement_timeout yalnızca ÇALIŞAN sorguyu
+// sınırlar; işlem içi boşluğu bu ayar yakalar. Normal istekler milisaniyeler sürer, 30 sn cömert bir üst sınırdır.
+export const IDLE_IN_TRANSACTION_ZAMAN_ASIMI_MS = 30_000;
