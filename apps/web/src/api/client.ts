@@ -1,6 +1,7 @@
 import type {
   ApiHataYaniti,
   FirmaDTO,
+  FirmaKayitDTO,
   FirmaGuncellemeGovde,
   FirmaKayitGovde,
   OgrenciKayitDTO,
@@ -297,8 +298,8 @@ export function firmaGetir(firmaId: number, signal?: AbortSignal): Promise<Firma
   return istekYap<FirmaDTO>(`/firmalar/${String(firmaId)}`, { signal });
 }
 
-export function firmaKaydet(govde: FirmaKayitGovde): Promise<FirmaDTO> {
-  return istekYap<FirmaDTO>('/firmalar', { method: 'POST', body: govde });
+export function firmaKaydet(govde: FirmaKayitGovde): Promise<FirmaKayitDTO> {
+  return istekYap<FirmaKayitDTO>('/firmalar', { method: 'POST', body: govde });
 }
 
 /** Oturumsuz öğrenci kaydı (HERKESE_ACIK). Koordinatör sunucuda otomatik atanır. */

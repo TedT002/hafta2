@@ -1,4 +1,6 @@
 import bcrypt from 'bcrypt';
+import { denetimAktoru, denetimKaydi, denetimTamponuOlustur } from '../../config/denetim.js';
+import type { Logger } from 'pino';
 import type { Pool } from 'pg';
 import { withTransaction } from '../../db/query.js';
 import { sayfaliYanitOlustur, type SayfaliYanit } from '../../db/sql-helpers.js';
@@ -26,9 +28,10 @@ import type { FirmaGuncellemeGovde, FirmaKayitGovde, FirmaListeSorgusu } from '.
 
 // Yanıt nesneleri (sözleşme 4.0.5). Yanıt her zaman bu DTO'dan üretilir;
 // ham satır (sifre_hash, kullanici_adi, eposta) dışarı çıkmaz (sözleşme 4.0.4).
+// kullanici_id FirmaDTO'da YOKTUR: iç hesap kimliği listeleme/detay/güncelleme/durum yanıtlarında
+// gereksizdir (numaralandırma yüzeyi). Yalnızca kayıt yanıtında (FirmaKayitDTO) kayıt olanın kendi hesabı için döner.
 export interface FirmaDTO {
   firma_id: number;
-  kullanici_id: number;
   ad: string;
   sehir: string | null;
   web_sitesi: string | null;
@@ -36,6 +39,10 @@ export interface FirmaDTO {
   sektor_id: number | null;
   sektor_ad: string | null;
   aktif_mi: boolean;
+}
+
+export interface FirmaKayitDTO extends FirmaDTO {
+  kullanici_id: number;
 }
 
 export interface SektorDTO {
@@ -52,7 +59,6 @@ export interface FirmaPasiflestirSonucu {
 export function firmaDtoOlustur(satir: FirmaRow): FirmaDTO {
   return {
     firma_id: satir.firma_id,
-    kullanici_id: satir.kullanici_id,
     ad: satir.ad,
     sehir: satir.sehir,
     web_sitesi: satir.web_sitesi,
@@ -72,12 +78,14 @@ export interface FirmaServisAyarlari {
   bcryptTurSayisi: number;
   // Test edilebilirlik için enjekte edilebilir; varsayılan bcrypt'tir.
   hashle?: (sifre: string, tur: number) => Promise<string>;
+  // Denetim izi hedefi (test için sahte enjekte edilir); varsayılan 'denetim' alt logger'ıdır.
+  denetimLogger?: Pick<Logger, 'info'>;
 }
 
 export interface FirmaServisi {
   listele(sorgu: FirmaListeSorgusu): Promise<SayfaliYanit<FirmaDTO>>;
   getir(id: number): Promise<FirmaDTO>;
-  kaydet(girdi: FirmaKayitGovde): Promise<FirmaDTO>;
+  kaydet(girdi: FirmaKayitGovde): Promise<FirmaKayitDTO>;
   guncelle(aktor: Aktor, id: number, girdi: FirmaGuncellemeGovde): Promise<FirmaDTO>;
   pasiflestir(aktor: Aktor, id: number): Promise<FirmaPasiflestirSonucu>;
   aktiflestir(aktor: Aktor, id: number): Promise<FirmaDTO>;
@@ -141,7 +149,7 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
       if (satir === null) {
         throw sunucuHatasi();
       }
-      return firmaDtoOlustur(satir);
+      return { ...firmaDtoOlustur(satir), kullanici_id: satir.kullanici_id };
     },
 
     async guncelle(aktor, id, girdi) {
@@ -159,8 +167,10 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
       if (!firmaKaydinaErisebilir(aktor, id)) throw kayitBulunamadi(MESAJ.firma.bulunamadi);
       // Tek transaction: hesap pasifleşir, aktif pozisyonlar kapanır, bekleyen
       // başvurular reddedilir. Biri başarısız olursa hiçbiri kalıcı olmaz (AK-04).
-      return islemde('guncelleme', () =>
+      const tampon = denetimTamponuOlustur(ayarlar.denetimLogger);
+      const sonuc = await islemde('guncelleme', () =>
         withTransaction(pool, async (client): Promise<FirmaPasiflestirSonucu> => {
+          tampon.sifirla();
           const kilit = await lockFirma(client, id);
           if (kilit === null) {
             throw kayitBulunamadi(MESAJ.firma.bulunamadi);
@@ -174,6 +184,15 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
             const pasiflesenler = await pasiflestirPozisyonlar(client, id);
             pozisyonPasiflesen = pasiflesenler.length;
             basvuruReddedilen = await reddetBeklemedeBasvurular(client, id);
+            // Yalnızca gerçek durum değişikliği denetlenir (idempotent tekrar iz bırakmaz).
+            tampon.ekle('firma.pasiflestirme', {
+              aktor: denetimAktoru(aktor),
+              hedef: { firma_id: id },
+              ayrinti: {
+                pozisyon_pasiflesen: pozisyonPasiflesen,
+                basvuru_reddedilen: basvuruReddedilen,
+              },
+            });
           }
 
           const satir = await findFirmaById(client, id);
@@ -189,6 +208,9 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
           };
         }),
       );
+      // COMMIT sonrası: geri alınan işlem loglanmaz.
+      tampon.yaz();
+      return sonuc;
     },
 
     async aktiflestir(aktor, id) {
@@ -196,9 +218,18 @@ export function createFirmaService(ayarlar: FirmaServisAyarlari): FirmaServisi {
       // Pozisyonlar otomatik açılmaz (İK-49); yalnızca hesap aktif edilir.
       // Idempotent: zaten aktif hesapta UPDATE aynı değeri yazar. Tek UPDATE (sözleşme 4.1.7):
       // önceden SELECT yapılmaz; firma yoksa UPDATE satır döndürmez → 404.
-      const bulundu = await islemde('guncelleme', () => aktiflestirFirma(pool, id));
-      if (!bulundu) {
+      const sonuc = await islemde('guncelleme', () => aktiflestirFirma(pool, id));
+      if (sonuc === 'yok') {
         throw kayitBulunamadi(MESAJ.firma.bulunamadi);
+      }
+      // Tek UPDATE autocommit'tir: buraya gelindiyse COMMIT tamamdır. Yalnızca gerçek durum
+      // değişikliği kaydedilir (pasifleştirmeyle tutarlı; idempotent tekrar iz bırakmaz).
+      if (sonuc === 'degisti') {
+        denetimKaydi(
+          'firma.aktiflestirme',
+          { aktor: denetimAktoru(aktor), hedef: { firma_id: id } },
+          ayarlar.denetimLogger,
+        );
       }
       return firmaDtoOlustur(await firmaGetirZorunlu(id));
     },

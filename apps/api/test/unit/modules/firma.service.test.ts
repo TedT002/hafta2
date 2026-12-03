@@ -181,7 +181,7 @@ describe('FirmaServisi.pasiflestir (sözleşme 4.1.6, AK-04)', () => {
 describe('FirmaServisi.aktiflestir (sözleşme 4.1.7, AK-05, İK-49)', () => {
   it('tek UPDATE ile hesabı aktif yapar; önceden okuma ve pozisyon fonksiyonları çağrılmaz', async () => {
     const { havuz } = sahteHavuz();
-    vi.mocked(repo.aktiflestirFirma).mockResolvedValue(true);
+    vi.mocked(repo.aktiflestirFirma).mockResolvedValue('degisti');
     vi.mocked(repo.findFirmaById).mockResolvedValue(firmaSatiri(true));
 
     const firma = await createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).aktiflestir(
@@ -200,7 +200,7 @@ describe('FirmaServisi.aktiflestir (sözleşme 4.1.7, AK-05, İK-49)', () => {
 
   it('firma yoksa (UPDATE satır döndürmez) 404 KAYIT_BULUNAMADI döner', async () => {
     const { havuz } = sahteHavuz();
-    vi.mocked(repo.aktiflestirFirma).mockResolvedValue(false);
+    vi.mocked(repo.aktiflestirFirma).mockResolvedValue('yok');
 
     await expect(
       createFirmaService({ pool: havuz, bcryptTurSayisi: 10 }).aktiflestir(KOORDINATOR, 1),

@@ -40,12 +40,14 @@ const FIRMA_DTO_ANAHTARLARI = [
   'ad',
   'aktif_mi',
   'firma_id',
-  'kullanici_id',
   'sehir',
   'sektor_ad',
   'sektor_id',
   'web_sitesi',
 ];
+
+// Kayıt yanıtı (POST /firmalar) ayrıca kayıt olanın kendi kullanici_id'sini taşır; diğer yanıtlarda yoktur.
+const FIRMA_KAYIT_DTO_ANAHTARLARI = [...FIRMA_DTO_ANAHTARLARI, 'kullanici_id'].sort();
 
 interface FirmaYanit {
   firma_id: number;
@@ -114,7 +116,7 @@ describe('POST /api/v1/firmalar (firma kaydı, AK-02, AK-03)', () => {
   it('yanıt yalnızca sözleşmedeki FirmaDTO alanlarını içerir: sifre, sifre_hash, eposta, kullanici_adi yoktur (AK-03)', async () => {
     const yanit = await firmaOlustur();
 
-    expect(Object.keys(govdeOku<object>(yanit)).sort()).toEqual(FIRMA_DTO_ANAHTARLARI);
+    expect(Object.keys(govdeOku<object>(yanit)).sort()).toEqual(FIRMA_KAYIT_DTO_ANAHTARLARI);
   });
 
   it('kullanıcı ve firma satırlarını birlikte oluşturur: rol firma, aktif, şifre değişimi zorunlu değil (AK-02)', async () => {

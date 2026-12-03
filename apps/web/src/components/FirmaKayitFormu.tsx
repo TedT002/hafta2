@@ -1,6 +1,6 @@
 import { useState, type ReactElement, type SyntheticEvent } from 'react';
 import { firmaKaydet } from '../api/client';
-import type { AlanHatalari, FirmaDTO } from '../api/types';
+import type { AlanHatalari, FirmaKayitDTO } from '../api/types';
 import { firmaKayitDogrula } from '../utils/dogrulama';
 import { alanOzellikleri, ilkHataliAlanaOdaklan } from '../utils/erisilebilirlik';
 import {
@@ -13,7 +13,7 @@ import { HataKutusu } from './HataKutusu';
 
 export interface FirmaKayitFormuProps {
   /** Kayıt başarılı olunca çağrılır (alanlar önceden temizlenir). */
-  onKaydedildi: (firma: FirmaDTO) => void | Promise<void>;
+  onKaydedildi: (firma: FirmaKayitDTO) => void | Promise<void>;
   /** Giriş ekranında "Giriş ekranına dön" gibi ikincil bir eylem için. */
   ekEylem?: ReactElement;
 }

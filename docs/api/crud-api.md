@@ -247,6 +247,7 @@ Kurallar:
 - Tarih alanları: `YYYY-MM-DD`, takvimde geçerli olmalı (`2026-02-30` reddedilir). Yanıtta aynı biçim.
 - Zaman alanları (`*_tarihi` TIMESTAMPTZ): ISO 8601 metni.
 - Metin alanları trim edilir. Trim sonrası boş olan zorunlu alan reddedilir. Boş olan opsiyonel metin alanı `null` olarak kaydedilir.
+- **Ad normalleştirme (firma adı, yetkinlik adı; `adMetni`, #22).** Benzersiz olması gereken adlar kaydedilmeden önce kanonik biçime indirilir: (1) `NFKC` normalleştirme (tam genişlikli, ligatür, uyumluluk karakterleri); (2) tüm boşluk türleri (NBSP, ince/ideografik boşluk vb.) tek `U+0020` olur; (3) uçlar kırpılır. Önce ham değerde görünmez/biçim (Cf: ör. U+200B–U+200F, U+202A–U+202E, U+2066–U+2069, U+FEFF), `Default_Ignorable_Code_Point` (ör. U+034F, U+FE00–U+FE0F, U+3164), U+2800 (Braille boş desen), kontrol (Cc), Zl/Zp, Co ve Cs karakterleri aranır (bu yasak desen tüm görünen metin alanlarına uygulanır); bulunursa 422 `DOGRULAMA_HATASI` ("Geçersiz karakter içeriyor") döner, sessizce silinmez. Uzunluk sınırı normalleştirilmiş değere uygulanır. Saklanan değer normalleştirilmiş olduğundan `uq_firma_ad` / `uq_yetkinlik_ad` çakışması normalleştirilmiş değer üzerinden yakalanır (409). **Bilinen sınırlamalar:** (a) `UNIQUE` büyük/küçük harfe duyarlıdır; "ACME A.Ş." ile "Acme A.Ş." ayrı kayıt olabilir. (b) Normalleştirme yalnızca yeni yazımlara uygulanır; eski satırlar normalleştirilmemiş olabilir (şema/veri göçü bu turun kapsamı dışındadır). (c) Homoglif (Kiril `а` ile Latin `a` gibi görsel benzerler) tespit EDİLMEZ; NFKC bunları birleştirmez.
 - Gövdede tanımsız (bilinmeyen) alan → 422; alan adı `alanlar` içinde "Bu alan kabul edilmez" mesajıyla döner. Bu, `sifre_hash`, `rol`, `aktif_mi` gibi alanların toplu atama (mass assignment) ile yazılmasını engeller.
 - `PATCH` en az bir alan içermelidir; boş gövde → 422, `alanlar._genel` = "En az bir alan gönderilmelidir".
 - `PATCH`'te gönderilmeyen alan değişmez. `null` yalnızca tabloda "nullable" olarak işaretli alanlarda kabul edilir.
@@ -290,7 +291,7 @@ Sayfalanan listeler:
 #### 4.0.4 Yanıt gizliliği (zorunlu)
 
 - Hiçbir yanıtta `sifre`, `sifre_hash` alanı bulunmaz.
-- Firma yanıtlarında `kullanici_adi` ve `eposta` bulunmaz (kişisel veri minimizasyonu, NFR-09). Firma yanıtı `kullanici_id` içerir (bu turda korunur; kaldırılması kırıcı değişikliktir).
+- Firma yanıtlarında `kullanici_adi` ve `eposta` bulunmaz (kişisel veri minimizasyonu, NFR-09). Firma yanıtları (listeleme, detay, güncelleme, pasifleştirme, aktifleştirme) iç hesap kimliğini (`kullanici_id`) DÖNDÜRMEZ: web arayüzü bu alanı kullanmaz, istemciye yararı yoktur ve hesap kimliği numaralandırma/IDOR denemelerine zemin hazırlar (#22). **İstisna:** `POST /firmalar` (201) yanıtı `FirmaKayitDTO` (= `FirmaDTO` + `kullanici_id`) döner; bu, kaydı yapanın kendi yeni hesabının kimliğidir. Alan repository satır tipinde de içeride kalır.
 - Yanıt yalnızca bu sözleşmede listelenen alanları içerir. Ham satır (`SELECT *`) döndürülmez.
 
 #### 4.0.5 Ortak yanıt nesneleri
@@ -300,7 +301,6 @@ Sayfalanan listeler:
 ```json
 {
   "firma_id": 1,
-  "kullanici_id": 7,
   "ad": "Örnek Yazılım A.Ş.",
   "sehir": "Ankara",
   "web_sitesi": "https://ornek.example",
@@ -380,7 +380,7 @@ Gövde (zod, `.strict()`):
 | `kullanici_adi` | string | evet | trim sonrası `^[a-z0-9](?:[a-z0-9_-]\|\.(?!\.)){1,48}[a-z0-9]$` (3–50 karakter): küçük harf, rakam, `.`, `_`, `-`; ilk ve son karakter harf/rakam; ardışık nokta yok. Büyük harf sessizce küçültülmez (422). Karakter hatası: "Kullanıcı adı küçük harf veya rakamla başlayıp bitmeli; yalnızca küçük harf (a-z), rakam, nokta, alt çizgi ve tire içerebilir; ardışık nokta kullanılamaz"; uzunluk hatası: "En az 3 karakter olmalıdır" / "En fazla 50 karakter olabilir" | `kullanici.kullanici_adi` VARCHAR(50); `uq_kullanici_kullanici_adi` (büyük/küçük harf duyarsız) |
 | `eposta` | string | evet | e-posta biçimi, 1–255 karakter | `kullanici.eposta` VARCHAR(255); `uq_kullanici_eposta` |
 | `sifre` | string | evet | en az 8 karakter; UTF-8 olarak en fazla 72 bayt (bcrypt sınırı) | yalnızca hash saklanır: `kullanici.sifre_hash` VARCHAR(255) |
-| `ad` | string | evet | trim sonrası 1–150 karakter | `firma.ad` VARCHAR(150); `uq_firma_ad` |
+| `ad` | string | evet | NFKC + boşluk indirgeme + trim sonrası 1–150 karakter (bkz. 4.0.1 ad normalleştirme) | `firma.ad` VARCHAR(150); `uq_firma_ad` |
 | `sehir` | string \| null | hayır | trim sonrası 1–50; boşsa `null` | `firma.sehir` VARCHAR(50) |
 | `web_sitesi` | string \| null | hayır | `http://` veya `https://` ile başlayan geçerli URL, en fazla 255; boşsa `null`. URL içinde kullanıcı adı/parola (userinfo, ör. `https://k:p@site`) reddedilir: "Web adresi kullanıcı adı veya parola içeremez" | `firma.web_sitesi` VARCHAR(255) |
 | `aciklama` | string \| null | hayır | en fazla 5000 karakter (şemada sınır yok; uygulama sınırı) | `firma.aciklama` TEXT |
@@ -506,7 +506,7 @@ Gereksinim eşlemesi: FR-14 (yetkinlik CRUD, koordinatör yönetimi; bu görevde
 
 | Alan | Tip | Zorunlu | Kural | Veri tabanı karşılığı |
 |---|---|---|---|---|
-| `ad` | string | evet | trim sonrası 1–100 | `yetkinlik.ad` VARCHAR(100); `uq_yetkinlik_ad` |
+| `ad` | string | evet | NFKC + boşluk indirgeme + trim sonrası 1–100 (bkz. 4.0.1 ad normalleştirme) | `yetkinlik.ad` VARCHAR(100); `uq_yetkinlik_ad` |
 | `kategori_id` | integer | evet | 1..32767 | `yetkinlik.kategori_id` SMALLINT, FK `fk_yetkinlik_kategori` |
 | `aciklama` | string \| null | hayır | en fazla 5000; boşsa `null` | `yetkinlik.aciklama` TEXT |
 
