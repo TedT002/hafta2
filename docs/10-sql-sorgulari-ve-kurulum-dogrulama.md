@@ -73,24 +73,16 @@ Performans ölçümleri [docs/test/05-test-sonuc-ozeti.md](test/05-test-sonuc-oz
 
 ### 2.3 `psql` ile Örnek Çalıştırma
 
-```sql
--- 1) Tüm sektörlerde en çok talep edilen ilk 10 yetkinlik
-\set sektor_id NULL
--- (db/queries/rapor-en-cok-talep-edilen-yetkinlikler.sql içindeki $1 yerine NULL yazarak veya PREPARE ile)
-PREPARE rapor_talep (smallint) AS
-  -- db/queries/rapor-en-cok-talep-edilen-yetkinlikler.sql içeriği
-;
-EXECUTE rapor_talep(NULL);
-EXECUTE rapor_talep(1);
-```
-
-Doğrudan kabuktan tek satırda test etmek için (`psql` içinde konumsal parametre yerine `sed` ile örnek değer geçmeden `apps/api` üzerinden veya `PREPARE` ile çalıştırabilirsiniz):
+Sorgu dosyaları `$1`, `$2` konumsal parametreleri kullandığı ve `;` ile bittiği için, dosyayı olduğu gibi `PREPARE` gövdesi olarak verip `EXECUTE` ile çalıştırabilirsiniz (`stdin` yönlendirildiği için `docker compose exec` komutunda `-T` kullanılır):
 
 ```bash
-docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "
-  PREPARE q_karsilastirma (integer, smallint) AS $(cat /dev/stdin);
-  EXECUTE q_karsilastirma(1, 1);
-"' < db/queries/ogrenci-sektor-karsilastirma.sql
+# Öğrenci 1'in sektör 1 beklentisiyle karşılaştırması
+{ printf 'PREPARE q (integer, smallint) AS\n'; cat db/queries/ogrenci-sektor-karsilastirma.sql; printf '\nEXECUTE q(1, 1);\n'; } \
+  | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1'
+
+# Tüm sektörlerde en çok talep edilen yetkinlikler ($1 = NULL)
+{ printf 'PREPARE r (smallint) AS\n'; cat db/queries/rapor-en-cok-talep-edilen-yetkinlikler.sql; printf '\nEXECUTE r(NULL);\n'; } \
+  | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1'
 ```
 
 ---
