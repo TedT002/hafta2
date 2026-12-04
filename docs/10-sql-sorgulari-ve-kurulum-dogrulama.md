@@ -3,13 +3,15 @@
 | Alan | Değer |
 |---|---|
 | Proje | Staj ve Sektör Yetkinlik Haritası (Proje 2, Grup 2) |
-| Belge sürümü | v1.0 |
+| Belge sürümü | v1.1 |
 | Hazırlayan | Leyla Kurt — Dokümantasyon ve Sunum |
-| Tarih | 02.12.2026 |
+| Tarih | 02.12.2026 (v1.1: 04.12.2026) |
 | İlgili görev | P2-17 — Şema, sorgu ve kurulum belgelerini tamamla (#28) |
-| Bağlantılı kaynaklar | [`db/schema.sql`](../db/schema.sql) · [`db/seed.sql`](../db/seed.sql) · [`db/queries/`](../db/queries/) · [ER Diyagramı](er-diyagrami.md) · [İlişkisel Şema](07-iliskisel-sema.md) · [Normalizasyon](08-normalizasyon.md) |
+| Bağlantılı kaynaklar | [`db/schema.sql`](../db/schema.sql) · [`db/seed.sql`](../db/seed.sql) · [`db/roller.sql`](../db/roller.sql) · [`db/queries/`](../db/queries/) · [ER Diyagramı](er-diyagrami.md) · [İlişkisel Şema](07-iliskisel-sema.md) · [Normalizasyon](08-normalizasyon.md) |
 
 Bu belge; ER diyagramı, DDL şeması (`db/schema.sql`), örnek rapor/JOIN sorguları (`db/queries/` ve `apps/api`) ile temiz ortamda şema/seed kurulum adımlarını tek bir referans altında toplar.
+
+**Sürüm notu (v1.1):** En az yetkili uygulama rolü `staj_app` (`db/roller.sql`, #62) Bölüm 1.4'e, kurulum adımlarına (Bölüm 4.1 ve 4.2) eklendi.
 
 ---
 
@@ -46,6 +48,13 @@ Aşağıdaki sayılar `apps/api/test/kurulum/temiz-kurulum.test.ts` (`TC-N10.1`)
 - **Gizlilik (NFR-09):** Gerçek kişi verisi içermez; e-postalar RFC 2606 ayrılmış `.example` alan adını kullanır.
 - **Hacim (NFR-07 / `TC-N10.2`):** En az **200** öğrenci, **50** pozisyon, **2000** öğrenci–yetkinlik kaydı, **5** koordinatör ve **7** sektör üretir.
 - **Determinizm (`TC-N10.4`):** İki ayrı temiz kurulumda `ogrenci_yetkinlik`, `basvuru` ve `staj` tablolarının `md5` özeti birebir aynıdır.
+
+### 1.4 Uygulama Veri Tabanı Rolü (`db/roller.sql`)
+
+- **Ayrım:** Şema ve seed, sahibi olan `staj_admin` (süper kullanıcı) ile kurulur. API ise yalnızca `staj_app` rolüyle bağlanır (`DATABASE_URL`).
+- **Yetkiler:** `staj_app` yalnızca uygulamanın gerçekten yazdığı tablolarda gereken satır işlemlerini (`SELECT/INSERT/UPDATE/DELETE`, bazı tablolarda yalnızca belirli sütunlarda `UPDATE`) yapabilir. Tablo oluşturma/silme, `TRUNCATE` ve rol yönetimi yetkisi yoktur. Tablo bazında yetki matrisi `db/roller.sql` başlığındadır.
+- **Parola:** Dosyada parola yoktur. `APP_DB_PASSWORD` ortam değişkeninden psql değişkeni olarak okunur. Betik idempotenttir: rol varsa aynı duruma getirilir (parola değiştirmek için de kullanılır).
+- **Şema sayılarına etkisi yoktur:** Rol ve yetkiler Bölüm 1.2'deki tablo, kısıt, fonksiyon ve trigger sayılarını değiştirmez. Davranış `apps/api/test/integration/db-rolu.integration.test.ts` ile doğrulanır.
 
 ---
 
@@ -105,14 +114,14 @@ Ayrıntılı API sözleşmeleri için: [docs/api/sorgu-ve-rapor-api.md](api/sorg
 
 ### 4.1 Docker Compose ile Tam Kurulum (Önerilen)
 
-1. Ortam dosyasını oluşturun ve güçlü bir şifre atayın (`POSTGRES_PASSWORD` ile `DATABASE_URL` şifresi aynı olmalıdır):
+1. Ortam dosyasını oluşturun ve iki farklı güçlü şifre atayın. `POSTGRES_PASSWORD` şema/seed sahibi `staj_admin` içindir. `APP_DB_PASSWORD`, API'nin bağlandığı `staj_app` rolünün şifresidir ve `DATABASE_URL` satırındaki şifreyle aynı olmalıdır:
 
    ```bash
    cp .env.example .env
    openssl rand -hex 24
    ```
 
-2. PostgreSQL 16 konteynerini başlatın; ilk boş açılışta `db/schema.sql` ve `db/seed.sql` otomatik çalışır:
+2. PostgreSQL 16 konteynerini başlatın; ilk boş açılışta sırasıyla `db/schema.sql`, `db/seed.sql` ve `db/roller.sh` (`staj_app` rolü) otomatik çalışır:
 
    ```bash
    docker compose up -d
@@ -142,6 +151,8 @@ Ayrıntılı API sözleşmeleri için: [docs/api/sorgu-ve-rapor-api.md](api/sorg
    docker compose down -v && docker compose up -d
    ```
 
+   `staj_app` rolünden önce oluşturulmuş bir volume'de rol yoktur. Volume'u silmeden rolü eklemek için README'deki "Mevcut bir veri tabanında" komutunu kullanın.
+
 ### 4.2 Doğrudan `psql` ile Temiz Veri Tabanı Kurulumu (CI Yöntemi)
 
 `.github/workflows/ci.yml` içinde doğrulanan temiz kurulum adımları:
@@ -151,7 +162,10 @@ psql -d postgres -v ON_ERROR_STOP=1 -c \
   "CREATE DATABASE staj_yetkinlik TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER icu ICU_LOCALE 'tr-TR' LOCALE 'C.UTF-8'"
 psql -d staj_yetkinlik -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -d staj_yetkinlik -v ON_ERROR_STOP=1 -f db/seed.sql
+psql -d staj_yetkinlik -v ON_ERROR_STOP=1 -c '\getenv app_sifre APP_DB_PASSWORD' -f db/roller.sql
 ```
+
+CI aynı adımları tek kullanımlık `kurulum_dogrulama` veri tabanında, geçici bir uygulama şifresiyle çalıştırır ve sonunda veri tabanını siler. Son komut için `APP_DB_PASSWORD` ortam değişkeninin tanımlı olması gerekir; tanımlı değilse betik rol oluşturmadan hata ile durur.
 
 Kurulum sonrası hızlı doğrulama sorgusu:
 
