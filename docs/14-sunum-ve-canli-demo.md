@@ -1,0 +1,93 @@
+# 14 — Ekip Sunumu ve Canlı Demo Senaryosu
+
+| Alan | Değer |
+|---|---|
+| Proje | Staj ve Sektör Yetkinlik Haritası (Proje 2, Grup 2) |
+| Belge sürümü | v1.0 |
+| Derleyen | Leyla Kurt — Dokümantasyon ve Sunum |
+| Sunum ekibi | Tahir Taş · Tarık Kılıç · Leyla Kurt · Nilay Sezin Yalçın |
+| Tarih | 04.12.2026 |
+| İlgili görev | P2-19 — Ekip sunumu ve canlı demo senaryosu hazırla (#30) |
+| Bağlantılı belge | [06 — Demo Doğrulama Senaryoları](test/06-demo-dogrulama-senaryolari.md) |
+
+Bu belge, dönem sonu sunumunun slayt planını, ekip üyelerinin konuşma dağılımını ve canlı demo sırasında izlenecek uçtan uca CRUD, JOIN/rapor sorgusu, yetkilendirme ve bütünlük adımlarını içerir.
+
+---
+
+## 1. Sunum Yapısı ve Konuşmacı Dağılımı (12 Slayt, ~12 Dakika)
+
+Her ekip üyesi kendi sorumluluk alanını ve teknik katkısını sunar:
+
+| Slayt | Başlık | Konuşmacı | Süre | Temel İçerik |
+|---|---|---|---|---|
+| 1 | Kapak ve Problem Tanımı | Tahir Taş (Analist) | 1 dk | Proje amacı, öğrenci/koordinatör/firma sorunları, ortak sözlük ve 3 kademeli ölçek vizyonu |
+| 2 | Paydaşlar, Personalar ve Gereksinimler | Tahir Taş (Analist) | 1 dk | PD-1–PD-3, 4 persona, 39 hikâye, 42 FR (`31 M`, `10 S`, `1 C`) ve 11 NFR |
+| 3 | Kavramsal ER Modeli ve Normalizasyon | Tahir Taş (Analist) | 1,5 dk | `docs/er/er-diyagrami.png`, 1NF–3NF/BCNF ayrıştırması, `%30` sektör beklentisi (`İK-41`–`İK-44`) |
+| 4 | Sistem Mimarisi ve Ham SQL Tercihi | Tarık Kılıç (Lider/Geliştirici) | 1 dk | React + Express 5 + `pg` + PostgreSQL 16; neden ORM yerine parametreli ham SQL |
+| 5 | Veri Tabanı Şeması ve İş Kuralı Trigger'ları | Tarık Kılıç (Lider/Geliştirici) | 1,5 dk | 17 tablo, 26 FK, 28 CHECK, `uq_basvuru_etkin`, `İK-22` ertelenmiş constraint trigger |
+| 6 | API Güvenliği, Oturum ve CI Disiplini | Tarık Kılıç (Lider/Geliştirici) | 1 dk | `HttpOnly` oturum, CSRF, varsayılan-red sahiplik denetimi, denetim izi, en az yetkili DB rolü |
+| 7 | Web Arayüzü ve Rol Bazlı Gezinme | Leyla Kurt (Dokümantasyon/Sunum) | 1 dk | `apps/web` mimarisi, Öğrenci/Firma/Koordinatör sekme matrisi ve URL filtre durumu |
+| 8 | Türkçe Doğrulama ve Hata Yönetimi | Leyla Kurt (Dokümantasyon/Sunum) | 1 dk | İstemci + Zod doğrulama eşitliği, `HataKutusu` / `AlanHatasi`, sağlık kontrolü ve satır içi onay |
+| 9 | Kurulum, Kılavuz ve Teknik Rapor | Leyla Kurt (Dokümantasyon/Sunum) | 1 dk | Temiz kurulum (`docker compose` / `psql`), Kullanıcı Kılavuzu (`12`), Teknik Rapor (`13`) |
+| 10 | Test Stratejisi ve Bütünlük Meta-Testleri | Nilay Sezin Yalçın (Test/Kalite) | 1 dk | 1154 Vitest + 107 Playwright + 202 Web testi; `pg_constraint`/`pg_trigger` katalog denetimi |
+| 11 | Güvenli Sorgu, E2E ve Performans | Nilay Sezin Yalçın (Test/Kalite) | 1 dk | AST SQL enjeksiyon denetimi, `EXPLAIN (ANALYZE)` ölçümleri (`0,1–1,4 ms` << `2000 ms`) |
+| 12 | İzlenebilirlik Matrisi ve Canlı Demoya Geçiş | Nilay Sezin Yalçın (Test/Kalite) | 1 dk | `US → FR → AC → TC` zinciri (`09-izlenebilirlik.md`) ve canlı demo akışına geçiş |
+
+---
+
+## 2. Canlı Demo Senaryo Akışı (~8 Dakika)
+
+### 2.1 Demo Ön Hazırlığı
+
+Demo öncesinde tek komutla PostgreSQL 16, API ve Web arayüzü ayağa kaldırılır:
+
+```bash
+docker compose up -d
+docker compose ps                   # db servisi (healthy) olmalı
+npm run dev -w apps/api             # http://127.0.0.1:3000/api/v1
+npm run dev -w apps/web             # http://localhost:5173
+```
+
+Tüm demo hesapların şifresi: `StajDemo2026!`.
+
+### 2.2 Adım 1 — Öğrenci Oturumu (`ogrenci001`, Süre: ~2 dk, Sunan: Leyla Kurt / Tahir Taş)
+
+1. `http://localhost:5173` adresinde `ogrenci001` ile giriş yapılır.
+2. **Pozisyonlar** sekmesinde sektör/çalışma şekli/yetkinlik filtresi uygulanır (arka planda çoklu tablo `JOIN` + `LATERAL json_agg` sorgusu çalışır); adres çubuğundaki URL sorgu parametrelerinin korunduğu gösterilir.
+3. **Sektör Karşılaştırması** sekmesine geçilerek bir sektör seçilir:
+   - Sektördeki aktif pozisyonların `>= %30` oranında beklediği yetkinliklerin listelendiği gösterilir (`İK-41`).
+   - Firmanın reddettiği kayıt nedeniyle `Docker` satırının `Eksik` göründüğü (`İK-47`) açıklanır.
+
+### 2.3 Adım 2 — Koordinatör Oturumu (`skaraca`, Süre: ~2 dk, Sunan: Tarık Kılıç / Leyla Kurt)
+
+1. Çıkış yapılıp `skaraca` ile giriş yapılır (`Firmalar` ve `Öğrenci Filtresi` sekmelerinin açıldığı gösterilir).
+2. **Yetkinlikler** sekmesinde canlı **CRUD**:
+   - Yeni bir test yetkinliği oluşturulur (`POST /yetkinlikler`), adı güncellenir (`PATCH /yetkinlikler/:id`) ve silinir (`DELETE /yetkinlikler/:id`).
+   - Ardından kullanımdaki bir yetkinlik silinmeye çalışılarak `409 KULLANIMDA` Türkçe hata mesajının gösterildiği doğrulanır.
+3. **Öğrenci Filtresi** ve **Raporlar** (En Çok Talep Edilen Yetkinlikler) sekmelerinde canlı çoklu tablo filtreleme ve toplulaştırma çıktısı gösterilir.
+
+### 2.4 Adım 3 — Firma Oturumu (`bulutyazilim`, Süre: ~1,5 dk, Sunan: Tarık Kılıç)
+
+1. `bulutyazilim` ile giriş yapılır; **Firmalar** sekmesinde yalnızca kendi firma kaydının göründüğü (nesne düzeyinde sahiplik) gösterilir.
+2. **Stajlar** sekmesinde firmanın pozisyonuna ait bir staj kaydı güncellenir (`PATCH /stajlar/:id` — yalnızca izin verilen durum geçişleri); silme düğmesinin bulunmadığı (`FR-22`) vurgulanır.
+
+### 2.5 Adım 4 — Veri Tabanı, SQL ve Güvenlik Doğrulaması (Süre: ~2,5 dk, Sunan: Nilay Sezin Yalçın)
+
+[06 — Demo Doğrulama Senaryoları](test/06-demo-dogrulama-senaryolari.md) belgesindeki canlı komutlar gösterilir:
+1. **Canlı Rapor Sorgusu (`psql`):** `PREPARE / EXECUTE` ile `db/queries/ogrenci-sektor-karsilastirma.sql` doğrudan veri tabanında çalıştırılır.
+2. **Negatif Bütünlük Testi (`NFR-04`):** `psql` içinde `BEGIN; INSERT INTO ogrenci_yetkinlik ... VALUES (999999, 1, 1); ROLLBACK;` ile `23503` (`fk_ogrenci_yetkinlik_ogrenci`) kısıt adının doğrudan hata mesajında göründüğü kanıtlanır.
+3. **SQL Enjeksiyon Koruması (`NFR-02`):** `curl` ile `' OR '1'='1` ve `1;DROP TABLE firma` isteklerinin sırasıyla boş sonuç / `400 GECERSIZ_ISTEK` ile reddedildiği ve tablonun korunduğu gösterilir.
+4. **Otomatik Test Özeti:** `npm run test:ozet` veya Playwright HTML raporuyla `FR → AC → TC` izlenebilirliği özetlenir.
+
+---
+
+## 3. Sözlü Soru–Cevap Hazırlık Notları
+
+| Olası Soru | Kısa Teknik Yanıt |
+|---|---|
+| Neden ORM (Prisma/TypeORM) yerine ham SQL kullandınız? | Çoklu tablo `LATERAL` + `json_agg` sorgularının ve `DEFERRABLE INITIALLY DEFERRED` trigger / `CHECK` kurallarının açıkça görülebilmesi, `EXPLAIN (ANALYZE)` ile doğrudan ölçülebilmesi için (`NFR-02`). |
+| Başvuru kabulü ile staj kaydı arasındaki tutarlılık nasıl korunuyor? | Uygulama iki `UPDATE/INSERT` komutunu tek transaction'da çalıştırır; ayrıca `trg_basvuru_ik22_kabul_staj` ertelenmiş constraint trigger'ı `COMMIT` anında stajı olmayan `kabul` başvurusunu geri alır (`İK-22`). |
+| Öğrencinin sektör karşılaştırmasında firma reddi ne yapar? | `İK-47` gereği firmanın reddettiği kayıt, koordinatör onaylı olsa bile sayılmaz; `ogrenci-sektor-karsilastirma.sql` bu satırı `WHERE` ile eler. |
+| Yetkilendirme yalnızca arayüzde sekme gizleyerek mi yapılıyor? | Hayır (`NFR-03`). Arayüz yalnızca yönlendirir; asıl zorlama API'de `yetki-zorunlu.ts` ve repository katmanındaki sahiplik `WHERE` koşullarıyla yapılır. |
+| Eski bir staj sonlandığında aynı öğrenci aynı pozisyona yeniden başvurabilir mi? | Evet (`İK-51`, `İK-19`). Staj `tamamlandi`/`iptal` olunca başvuru trigger ile `kapandi` durumuna geçer; kısmi indeks `uq_basvuru_etkin` yalnızca `beklemede` ve `kabul` kayıtlarını tekilleştirir. |
+| Testlerin şemadaki her kısıtı kapsadığından nasıl emin oluyorsunuz? | `apps/api/test/butunluk/kapsam.test.ts` meta-testi PostgreSQL `pg_constraint` ve `pg_trigger` kataloglarını okuyup `kapsam-kaydi.ts` ile karşılaştırır; yeni eklenen kısıtın testi unutulursa CI kırılır. |
