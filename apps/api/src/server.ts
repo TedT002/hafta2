@@ -1,10 +1,11 @@
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
 import { logger } from './config/logger.js';
-import { baslatmaEngeli, demoHesapEngeli } from './config/baslatma-korumasi.js';
+import { baslatmaEngeli, demoHesapEngeli, rolEngeli } from './config/baslatma-korumasi.js';
 import { KonfigurasyonHatasi, loadConfig, type UygulamaAyarlari } from './config/env.js';
 import { createPool } from './db/pool.js';
 import { query } from './db/query.js';
+import { mevcutRolYetkileri } from './db/rol-denetimi.js';
 import { ortakOzetVarMi } from './modules/oturum/oturum.repository.js';
 import { VARSAYILAN_HIZ_SINIRLARI } from './middleware/hiz-siniri.js';
 
@@ -29,7 +30,7 @@ function ayarlariYukle(): UygulamaAyarlari {
 async function baslat(): Promise<void> {
   const ayarlar = ayarlariYukle();
 
-  // Fail-closed: üretim önkoşulları tamamlanana kadar production veya loopback dışı HOST ile başlatılmaz.
+  // Fail-closed: production'da TLS (verify-full) şart; development'ta loopback dışı HOST reddedilir.
   const engel = baslatmaEngeli(ayarlar);
   if (engel !== null) {
     // stderr'e SENKRON yazılır: log hedefi asenkron bir transport olursa process.exit() mesajı
@@ -40,13 +41,31 @@ async function baslat(): Promise<void> {
   }
 
   logger.level = ayarlar.logLevel;
-  const pool = createPool(ayarlar.databaseUrl, ayarlar.lockTimeoutMs);
+  const pool = createPool(ayarlar.databaseUrl, ayarlar.lockTimeoutMs, {
+    mod: ayarlar.databaseSsl,
+    ...(ayarlar.databaseSslCa !== undefined && { caYolu: ayarlar.databaseSslCa }),
+  });
 
   // Açılış kontrolü: veri tabanına ulaşılamıyorsa süreç hata ile çıkar. Bağlantı dizesi yazılmaz.
   try {
     await query(pool, 'SELECT 1');
   } catch (hata) {
     logger.fatal({ hataAdi: hataAdi(hata) }, 'Veri tabanına bağlanılamadı');
+    await pool.end().catch(() => undefined);
+    process.exit(1);
+  }
+
+  // Rol denetimi: production'da süper kullanıcı vb. yetkili rolle bağlanılmışsa başlatılmaz (sözleşme 8.3).
+  try {
+    const rolMesaji = rolEngeli(ayarlar.nodeEnv, await mevcutRolYetkileri(pool));
+    if (rolMesaji !== null) {
+      process.stderr.write(`${rolMesaji}\n`);
+      logger.fatal(rolMesaji);
+      await pool.end().catch(() => undefined);
+      process.exit(1);
+    }
+  } catch (hata) {
+    logger.fatal({ hataAdi: hataAdi(hata) }, 'Veri tabanı rol denetimi yapılamadı');
     await pool.end().catch(() => undefined);
     process.exit(1);
   }
@@ -76,10 +95,12 @@ async function baslat(): Promise<void> {
       ...VARSAYILAN_HIZ_SINIRLARI,
       giris: { ...VARSAYILAN_HIZ_SINIRLARI.giris, adet: ayarlar.girisHizSiniri },
       kayit: { ...VARSAYILAN_HIZ_SINIRLARI.kayit, adet: ayarlar.kayitHizSiniri },
+      rapor: { ...VARSAYILAN_HIZ_SINIRLARI.rapor, adet: ayarlar.raporHizSiniri },
     },
     corsOrigins: ayarlar.corsOrigins,
     bcryptRounds: ayarlar.bcryptRounds,
     izinliHostlar: ayarlar.izinliHostlar,
+    trustProxy: ayarlar.trustProxy,
   });
 
   // Dinleyici başlatılamazsa (ör. port kullanımda) Express hatayı geri çağrıya verir.

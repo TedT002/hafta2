@@ -84,7 +84,8 @@ export interface SektorDTO {
 
 export interface FirmaDTO {
   firma_id: number;
-  kullanici_id: number;
+  /** Yalnızca firmanın kendi hesabıyla yapılan yanıtlarda (kayıt, kendi detayı, kendi PATCH) bulunur. */
+  kullanici_id?: number;
   ad: string;
   sehir: string | null;
   web_sitesi: string | null;

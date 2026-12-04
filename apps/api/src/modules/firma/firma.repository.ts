@@ -138,11 +138,17 @@ const SET_KULLANICI_AKTIF_SQL = `
 // Önce SELECT, sonra UPDATE yapılırsa iki ifade arasında firma/kullanıcı durumu
 // değişebilir (gereksiz yarış penceresi + fazladan gidiş-dönüş). RETURNING boş dönerse firma yoktur.
 // Pasifleştirme FOR UPDATE ile aynı kullanıcı satırını kilitlediği için bu UPDATE onun bitmesini bekler.
+// onceki: UPDATE'ten ÖNCEKİ aktif_mi değeri (denetim izi yalnızca gerçek değişikliği kaydeder). Aynı ifadede
+// FOR UPDATE ile okunduğu için başka bir oturumun araya girip değeri değiştirmesi mümkün değildir.
 const AKTIFLESTIR_FIRMA_SQL = `
-  UPDATE kullanici
+  UPDATE kullanici AS k
      SET aktif_mi = TRUE
-   WHERE kullanici_id = (SELECT kullanici_id FROM firma WHERE firma_id = $1)
-  RETURNING kullanici_id`;
+    FROM (SELECT kullanici_id, aktif_mi AS onceki
+            FROM kullanici
+           WHERE kullanici_id = (SELECT kullanici_id FROM firma WHERE firma_id = $1)
+             FOR UPDATE) AS o
+   WHERE k.kullanici_id = o.kullanici_id
+  RETURNING o.onceki`;
 
 // Pozisyon modülü henüz olmadığı için pozisyon/başvuru SQL'i burada durur
 // (sözleşme 4.1.6 ve 10.1 madde 8); pozisyon repository'si yazılınca taşınır.
@@ -251,10 +257,17 @@ export async function setKullaniciAktif(
   await query(db, SET_KULLANICI_AKTIF_SQL, [kullanici_id, aktif]);
 }
 
-// Firma varsa hesabını aktif eder ve true döner; firma yoksa false.
-export async function aktiflestirFirma(db: Queryable, firma_id: number): Promise<boolean> {
-  const rows = await query<{ kullanici_id: number }>(db, AKTIFLESTIR_FIRMA_SQL, [firma_id]);
-  return rows.length > 0;
+// Firma varsa hesabını aktif eder: önceden pasifse 'degisti', zaten aktifse 'ayni'; firma yoksa 'yok'.
+export type AktiflestirmeSonucu = 'yok' | 'degisti' | 'ayni';
+
+export async function aktiflestirFirma(
+  db: Queryable,
+  firma_id: number,
+): Promise<AktiflestirmeSonucu> {
+  const rows = await query<{ onceki: boolean }>(db, AKTIFLESTIR_FIRMA_SQL, [firma_id]);
+  const satir = rows[0];
+  if (satir === undefined) return 'yok';
+  return satir.onceki ? 'ayni' : 'degisti';
 }
 
 export async function pasiflestirPozisyonlar(db: Queryable, firma_id: number): Promise<number[]> {

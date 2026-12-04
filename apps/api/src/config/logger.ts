@@ -1,11 +1,11 @@
-import pino from 'pino';
+import pino, { type LoggerOptions } from 'pino';
 
 // Yapısal (JSON) log. Alan adları sözleşme 6.7'ye göre Türkçedir.
 // Seviye, server.ts açılışta LOG_LEVEL ile ayarlanır; burada varsayılan 'info'.
 //
 // Redaksiyon: parola, hash, gövde ve e-posta hiçbir koşulda log'a düşmemeli.
 // Bağlantı dizeleri de sır içerdiği için maskelenir (sözleşme 6.6).
-export const logger = pino({
+export const loggerSecenekleri: LoggerOptions = {
   level: 'info',
   messageKey: 'mesaj',
   timestamp: () => `,"zaman":"${new Date().toISOString()}"`,
@@ -43,4 +43,6 @@ export const logger = pino({
     ],
     censor: '[GIZLI]',
   },
-});
+};
+
+export const logger = pino(loggerSecenekleri);

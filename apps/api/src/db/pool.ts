@@ -1,6 +1,40 @@
+import { readFileSync } from 'node:fs';
+import type { ConnectionOptions } from 'node:tls';
 import pg, { type Pool } from 'pg';
+import type { VeritabaniSslModu } from '../config/env.js';
 import { logger } from '../config/logger.js';
-import { STATEMENT_TIMEOUT_MS, VARSAYILAN_KILIT_ZAMAN_ASIMI_MS } from '../config/zaman-asimlari.js';
+import {
+  IDLE_IN_TRANSACTION_ZAMAN_ASIMI_MS,
+  STATEMENT_TIMEOUT_MS,
+  VARSAYILAN_KILIT_ZAMAN_ASIMI_MS,
+} from '../config/zaman-asimlari.js';
+
+export interface SslSecenekleri {
+  mod: VeritabaniSslModu;
+  /** verify-full için CA dosyası yolu (PEM). Verilmezse Node'un sistem CA deposu kullanılır. */
+  caYolu?: string;
+}
+
+// DATABASE_SSL → pg `ssl` ayarı. Saf (dosya okuyucu enjekte edilir): birim test edilebilir.
+//  - disable: TLS yok (yerel geliştirme).
+//  - require: şifreli ama sertifika DOĞRULANMAZ (ortadaki adam riski kalır); yalnızca geçiş/iç ağ için.
+//  - verify-full: sertifika zinciri VE sunucu adı doğrulanır; production'da zorunlu olan budur.
+export function sslAyariOlustur(
+  secenek: SslSecenekleri,
+  dosyaOku: (yol: string) => string = (yol) => readFileSync(yol, 'utf8'),
+): false | ConnectionOptions {
+  switch (secenek.mod) {
+    case 'disable':
+      return false;
+    case 'require':
+      return { rejectUnauthorized: false };
+    case 'verify-full':
+      return {
+        rejectUnauthorized: true,
+        ...(secenek.caYolu !== undefined && { ca: dosyaOku(secenek.caYolu) }),
+      };
+  }
+}
 
 // Tip ayarları modül yüklenirken bir kez uygulanır (sözleşme 3.1).
 // DATE: saat dilimi kaymasını önlemek için düz metin 'YYYY-MM-DD' olarak okunur.
@@ -25,6 +59,7 @@ pg.types.setTypeParser(pg.types.builtins.TIMESTAMPTZ, (deger: string) =>
 export function createPool(
   baglantiDizesi: string,
   kilitZamanAsimiMs: number = VARSAYILAN_KILIT_ZAMAN_ASIMI_MS,
+  ssl: SslSecenekleri = { mod: 'disable' },
 ): Pool {
   const pool = new pg.Pool({
     connectionString: baglantiDizesi,
@@ -33,6 +68,9 @@ export function createPool(
     connectionTimeoutMillis: 5_000,
     statement_timeout: STATEMENT_TIMEOUT_MS,
     lock_timeout: kilitZamanAsimiMs,
+    // Açık transaction'da boşta kalan oturumu sunucu koparır (bkz. zaman-asimlari.ts).
+    idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_ZAMAN_ASIMI_MS,
+    ssl: sslAyariOlustur(ssl),
     application_name: 'staj-api',
   });
 

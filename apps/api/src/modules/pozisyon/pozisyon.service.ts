@@ -1,4 +1,6 @@
 import type { Pool } from 'pg';
+import { denetimAktoru, denetimTamponuOlustur } from '../../config/denetim.js';
+import type { Logger } from 'pino';
 import { withTransaction, type Queryable } from '../../db/query.js';
 import { sayfaliYanitOlustur, type SayfaliYanit } from '../../db/sql-helpers.js';
 import {
@@ -120,7 +122,10 @@ export interface PozisyonServisi {
   getir(id: number): Promise<PozisyonDetayDTO>;
 }
 
-export function createPozisyonService(pool: Pool): PozisyonServisi {
+export function createPozisyonService(
+  pool: Pool,
+  denetimLogger?: Pick<Logger, 'info'>,
+): PozisyonServisi {
   // Pozisyon kilitlenir; yoksa VEYA aktörün firmasına ait değilse 404, pasifse 409. Aynı transaction içinde
   // çağrılır. Sahiplik KİLİTTEN SONRA karşılaştırılır ve pasiflik denetiminden ÖNCE yapılır: başka firmanın
   // pasif pozisyonu 409 ile varlığını sızdırmaz.
@@ -190,8 +195,10 @@ export function createPozisyonService(pool: Pool): PozisyonServisi {
 
     async pasiflestir(aktor, id) {
       // Tek transaction: kapanış ve toplu ret birlikte kalıcı olur ya da hiç olmaz (AC-15.4).
-      return islemde('guncelleme', () =>
+      const tampon = denetimTamponuOlustur(denetimLogger);
+      const sonuc = await islemde('guncelleme', () =>
         withTransaction(pool, async (client): Promise<PozisyonPasiflestirSonucu> => {
+          tampon.sifirla();
           const firmaId = firmaKimligi(aktor);
           const kilit = await kilitlePozisyon(client, id, 'GUNCELLE');
           // Sahiplik kilit sonrası; başkasının pozisyonu = yok ile aynı 404.
@@ -204,6 +211,11 @@ export function createPozisyonService(pool: Pool): PozisyonServisi {
           if (kilit.aktif_mi) {
             await pasiflestirPozisyon(client, id);
             reddedilen = await reddetPozisyonBasvurulari(client, id);
+            tampon.ekle('pozisyon.pasiflestirme', {
+              aktor: denetimAktoru(aktor),
+              hedef: { pozisyon_id: id, firma_id: firmaId },
+              ayrinti: { basvuru_reddedilen: reddedilen },
+            });
           }
           return {
             pozisyon: await yonetimSatiri(client, id),
@@ -211,6 +223,9 @@ export function createPozisyonService(pool: Pool): PozisyonServisi {
           };
         }),
       );
+      // COMMIT sonrası: geri alınan işlem loglanmaz.
+      tampon.yaz();
+      return sonuc;
     },
 
     async beklentiEkle(aktor, pozisyonId, girdi) {

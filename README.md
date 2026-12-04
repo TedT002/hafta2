@@ -193,7 +193,7 @@ cd hafta2
 cp .env.example .env
 ```
 
-`.env` dosyasında `POSTGRES_PASSWORD` değerini güçlü bir şifreyle değiştirin. Aynı şifre `DATABASE_URL` satırında da yer alır; iki değeri birlikte güncelleyin. Onaltılık (hex) şifre URL kodlaması gerektirmez:
+`.env` dosyasında `POSTGRES_PASSWORD` ve `APP_DB_PASSWORD` değerlerini birbirinden farklı, güçlü şifrelerle değiştirin. `POSTGRES_PASSWORD` şema ve seed sahibi `staj_admin` (süper kullanıcı) içindir; API ise en az yetkili `staj_app` rolüyle bağlanır, bu yüzden `APP_DB_PASSWORD` değeri `DATABASE_URL` satırındaki şifreyle AYNI olmalıdır. Onaltılık (hex) şifre URL kodlaması gerektirmez:
 
 ```bash
 openssl rand -hex 24
@@ -207,6 +207,14 @@ docker compose ps
 ```
 
 `docker compose ps` çıktısında `db` servisinin durumu `(healthy)` görünene kadar bekleyin. İlk açılışta şema ve seed yüklenirken durum önce `starting` olarak görünür.
+
+İlk açılışta `db/roller.sh` (`APP_DB_PASSWORD` ile) `staj_app` rolünü oluşturur: yalnızca satır işlemleri (`SELECT/INSERT/UPDATE/DELETE`) yapabilir; tablo oluşturma/silme, `TRUNCATE` ve rol yönetimi yetkisi yoktur.
+
+**Mevcut bir veri tabanında** (volume zaten kurulmuşsa, `docker compose down -v` yapmadan) rolü elle uygulayın; betik idempotenttir, parola değiştirmek için de aynı komut kullanılır:
+
+```bash
+docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\getenv app_sifre APP_DB_PASSWORD" -f -' < db/roller.sql
+```
 
 Veri tabanına bağlanmak için:
 
@@ -245,7 +253,18 @@ npm run build -w apps/api
 npm start -w apps/api
 ```
 
-`npm start` `.env` dosyasını okumaz; değişkenler ortamdan verilmelidir. Kimlik doğrulama ve yetkilendirme uygulanmıştır; ancak üretim önkoşulları (en az yetkili veri tabanı rolü, TLS, paylaşılan hız sınırı deposu; #22) tamamlanmadığından API `NODE_ENV=production` ile ve loopback dışı bir `HOST` ile başlamaz, yalnızca `127.0.0.1` adresini dinler.
+`npm start` `.env` dosyasını okumaz; değişkenler ortamdan verilmelidir.
+
+**Üretim (`NODE_ENV=production`) önkoşulları** her başlatmada denetlenir; biri eksikse API Türkçe gerekçeyle başlamaz:
+
+| Önkoşul | Nasıl sağlanır |
+|---|---|
+| Veri tabanı TLS'i doğrulanmış | `DATABASE_SSL=verify-full` ve `DATABASE_SSL_CA=<CA dosya yolu>` (ikisi de zorunlu; `DATABASE_URL` içinde `sslmode` vb. parametre kullanılamaz) |
+| En az yetkili veri tabanı rolü | `DATABASE_URL` içinde `staj_app`: süper kullanıcı/`CREATEDB`/`CREATEROLE`/`REPLICATION`/`BYPASSRLS` olmayan, yetkili role üye olmayan, `public` şemada nesne sahibi olmayan ve `CREATE` yetkisi bulunmayan rol |
+| Güvenli HTTP ayarları | `COOKIE_SECURE=false` olmamalı; `IZINLI_HOSTLAR` loopback dışı alan adı içermeli; `CORS_ORIGIN` yalnızca `https://` |
+| Demo hesap yok | `db/seed.sql` yüklenmemiş (veya parolalar değiştirilmiş) |
+
+Loopback dışı `HOST` (ör. `0.0.0.0`) yalnızca production'da, bu önkoşullarla kabul edilir; geliştirme ve testte reddedilir. Hız sınırı sayaçları süreç belleğinde tutulduğundan **tek API süreci** desteklenir. Ters vekil arkasında `TRUST_PROXY` (hop sayısı veya vekil IP/CIDR listesi) verilmelidir; aksi halde IP bazlı hız sınırı tüm kullanıcılar için tek kovaya düşer. Ayrıntı: [docs/api/kimlik-ve-yetki-api.md](docs/api/kimlik-ve-yetki-api.md) 4.8 ve 8.3. Bağımlılıklar `.github/dependabot.yml` ile haftalık taranır.
 
 ### Testler
 
@@ -343,6 +362,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── 08-normalizasyon.md        Normalizasyon analizi (1NF–3NF)
 │   ├── 09-izlenebilirlik.md       Gereksinim–test izlenebilirlik matrisi
 │   ├── 10-sql-sorgulari-ve-kurulum-dogrulama.md  DDL envanteri, örnek JOIN/rapor sorguları ve kurulum doğrulaması
+│   ├── 11-nihai-teslim-kontrolu.md  GitHub ve LMS nihai teslim kontrol listesi
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
 │   ├── api/                       API sözleşmeleri (CRUD, sorgu ve rapor, pozisyon, başvuru, öğrenci yetkinlik, kimlik ve yetki)
@@ -391,6 +411,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/api/kimlik-ve-yetki-api.md](docs/api/kimlik-ve-yetki-api.md) | Kimlik doğrulama ve yetkilendirme sözleşmesi: oturum, CSRF, hız sınırı, rol ve sahiplik kuralları (#22) |
 | [docs/web/ekranlar-ve-akis.md](docs/web/ekranlar-ve-akis.md) | Temel web ekranları, uçtan uca öğrenci akışı ve hata yönetimi (P2-10) |
 | [docs/09-izlenebilirlik.md](docs/09-izlenebilirlik.md) | Gereksinim–test izlenebilirlik matrisi: FR → AC → TC → sonuç (P2-16) |
+| [docs/11-nihai-teslim-kontrolu.md](docs/11-nihai-teslim-kontrolu.md) | GitHub ve LMS nihai teslim kontrol listesi, sürüm etiketi prosedürü, bireysel katkı kanıtı (P2-20) |
 | [docs/test/00-test-plani.md](docs/test/00-test-plani.md) | Test planı, TC kimlik düzeni ve test ortamı |
 | [docs/test/01-p2-13-butunluk-test-kayitlari.md](docs/test/01-p2-13-butunluk-test-kayitlari.md) | Veri bütünlüğü test kayıtları (P2-13) |
 | [docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md](docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md) | Güvenli sorgu ve veri minimizasyonu denetimi (P2-14) |
