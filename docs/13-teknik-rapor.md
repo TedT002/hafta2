@@ -138,7 +138,7 @@ Test stratejisi ([00-test-plani.md](test/00-test-plani.md)), gereksinim izlenebi
 
 ## 9. Ekip Organizasyonu ve Mühendislik Süreci
 
-Proje 4 kişilik ekip tarafından haftalık milestone'lar,Conventional Commits ve zorunlu PR inceleme/CI kapılarıyla yürütülmüştür:
+Proje 4 kişilik ekip tarafından haftalık milestone'lar, Conventional Commits ve zorunlu PR inceleme/CI kapılarıyla yürütülmüştür:
 - **Tarık Kılıç (`@TedT002` — Lider/Geliştirici):** Şema DDL, API mimarisi, CRUD/sorgu/rapor/oturum/yetkilendirme geliştirme, kod incelemeleri ve sürüm kontrolü.
 - **Tahir Taş (`@rumeyus` — Analist/Geliştirici):** Kapsam, personalar, 39 hikâye, 42 FR/11 NFR, veri sözlüğü, ER diyagramı, normalizasyon ve rapor SQL sorguları.
 - **Nilay Sezin Yalçın (`@nilaysezinyalcin-collab` — Test/Kalite/Geliştirici):** Test planı, katalog meta-testli bütünlük testleri, SQL güvenlik/AST testleri, Playwright E2E, izlenebilirlik matrisi ve demo doğrulama senaryoları.

@@ -155,5 +155,5 @@ Arayüz, hataları kullanıcı dostu Türkçe başlık ve alan altı mesajlarla 
 | `409 KULLANIMDA` | Pozisyon/öğrenci/talep tarafından kullanılan yetkinlik silinmek istendi | Yetkinliği silmek yerine adını/açıklamasını güncelleyin. |
 | `409 BENZERSIZ_CAKISMA` | Aynı kullanıcı adı, e-posta, firma adı veya yetkinlik adı zaten kayıtlı | Farklı ve benzersiz bir ad/e-posta girin. |
 | `409 DURUM_CAKISMASI` | Kabul edilmiş başvuruya tekrar staj açma veya sonlanmış stajı değiştirme | Kaydı yenileyip güncel durumunu kontrol edin. |
-| `429 HIZ_SINIRI` | Kısa sürede çok fazla giriş veya kayıt isteği gönderildi | Yanıtta belirtilen bekleme süresi dolduktan sonra tekrar deneyin. |
+| `429 COK_FAZLA_ISTEK` | Kısa sürede çok fazla giriş veya kayıt isteği gönderildi | Yanıtta belirtilen bekleme süresi dolduktan sonra tekrar deneyin. |
 | `503 VERITABANI_ERISILEMIYOR` / `AG_HATASI` | API sunucusu veya PostgreSQL çalışmıyor | `docker compose ps` ve `npm run dev -w apps/api` durumunu kontrol edip **Tekrar Dene**'ye basın. |
