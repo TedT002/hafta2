@@ -120,7 +120,7 @@ Bütünlük veri tabanı düzeyinde şu yollarla korunur:
 
 İşlemi kimin yaptığına bağlı olan ya da birden fazla tabloyu birlikte değiştiren kurallar (ör. öğrenciye koordinatör otomatik atanması, pozisyon kapatıldığında bekleyen başvuruların reddedilmesi) uygulama katmanında ve tek transaction içinde çalışır.
 
-Ayrıntılar için [docs/06-veri-sozlugu.md](docs/06-veri-sozlugu.md) (alanlar, tipler, iş kuralları) ve [docs/07-iliskisel-sema.md](docs/07-iliskisel-sema.md) (anahtarlar, ilişki matrisi, kısıtlar) belgelerine bakın.
+Ayrıntılar için [docs/06-veri-sozlugu.md](docs/06-veri-sozlugu.md) (alanlar, tipler, iş kuralları), [docs/07-iliskisel-sema.md](docs/07-iliskisel-sema.md) (anahtarlar, ilişki matrisi, kısıtlar) ve [docs/10-sql-sorgulari-ve-kurulum-dogrulama.md](docs/10-sql-sorgulari-ve-kurulum-dogrulama.md) (DDL envanteri, örnek JOIN/rapor sorguları ve temiz kurulum doğrulaması) belgelerine bakın.
 
 ## ER diyagramı
 
@@ -361,6 +361,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── 07-iliskisel-sema.md       İlişkisel şema özeti
 │   ├── 08-normalizasyon.md        Normalizasyon analizi (1NF–3NF)
 │   ├── 09-izlenebilirlik.md       Gereksinim–test izlenebilirlik matrisi
+│   ├── 10-sql-sorgulari-ve-kurulum-dogrulama.md  DDL envanteri, örnek JOIN/rapor sorguları ve kurulum doğrulaması
 │   ├── 11-nihai-teslim-kontrolu.md  GitHub ve LMS nihai teslim kontrol listesi
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
@@ -393,6 +394,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/06-veri-sozlugu.md](docs/06-veri-sozlugu.md) | Tablo ve alan tanımları, iş kuralları, ilişkiler, veri tipi kararları |
 | [docs/07-iliskisel-sema.md](docs/07-iliskisel-sema.md) | Anahtarlar, ilişki matrisi, kısıtlar, indeksler, silme ilkesi |
 | [docs/08-normalizasyon.md](docs/08-normalizasyon.md) | Normalizasyon: fonksiyonel bağımlılıklar, 1NF–3NF ve BCNF gerekçesi, türetilen veriler |
+| [docs/10-sql-sorgulari-ve-kurulum-dogrulama.md](docs/10-sql-sorgulari-ve-kurulum-dogrulama.md) | Şema (DDL) envanteri, örnek JOIN/rapor sorguları ve temiz kurulum doğrulaması (P2-17) |
 | [docs/er-diyagrami.md](docs/er-diyagrami.md) | ER diyagramı, varlıklar, kardinaliteler, aday anahtarlar |
 | [docs/er/er-diyagrami.dbml](docs/er/er-diyagrami.dbml) | ER diyagramının dbdiagram.io kaynağı |
 | [docs/er/er-diyagrami.png](docs/er/er-diyagrami.png) | Alanlar ve anahtarlarla tam ER diyagramı görseli |

@@ -1,17 +1,18 @@
 # 07 — İlişkisel Şema ve İlişki Matrisi
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v1.2
+**Belge sürümü:** v1.3
 **Hazırlayan:** Geliştirici — Tarık Kılıç
-**Tarih:** 28.11.2026
-**İlgili görev:** P2-06 — İlişkisel şema, PK/FK ve kısıtları tasarla
+**Güncelleyen:** Dokümantasyon ve Sunum — Leyla Kurt (P2-17, #28)
+**Tarih:** 02.12.2026
+**İlgili görev:** P2-06 — İlişkisel şema, PK/FK ve kısıtları tasarla · P2-17 — Şema, sorgu ve kurulum belgelerini tamamla (#28)
 **Kaynak:** `db/schema.sql` (PostgreSQL 16)
 
 ---
 
 ## 1. Genel bakış
 
-Şema 16 tablodan oluşur: temel tablolar 5 (`kullanici`, `koordinator`, `ogrenci`, `firma`, `pozisyon`), sözlük tabloları 5 (`sektor`, `yetkinlik_kategori`, `yetkinlik`, `seviye`, `onay_duzeyi`), ilişki tabloları 3 (`pozisyon_yetkinlik`, `ogrenci_yetkinlik`, `basvuru`) ve süreç tabloları 3 (`yetkinlik_talebi`, `sektor_talebi`, `staj`). Toplamda 25 yabancı anahtar, 26 CHECK kısıtı ve 9 açık indeks tanımlıdır; tüm nesneler adlandırılmıştır (kurallar `db/schema.sql` başlığında).
+Şema, veri sözlüğündeki 16 alan tablosuna ek olarak sunucu taraflı oturumlar için teknik `oturum` tablosuyla birlikte toplam **17 tablodan** oluşur: temel tablolar 5 (`kullanici`, `koordinator`, `ogrenci`, `firma`, `pozisyon`), sözlük tabloları 5 (`sektor`, `yetkinlik_kategori`, `yetkinlik`, `seviye`, `onay_duzeyi`), ilişki tabloları 3 (`pozisyon_yetkinlik`, `ogrenci_yetkinlik`, `basvuru`), süreç tabloları 3 (`yetkinlik_talebi`, `sektor_talebi`, `staj`) ve teknik oturum tablosu 1 (`oturum`). Toplamda **26 yabancı anahtar**, **28 CHECK kısıtı**, **15 UNIQUE kısıtı**, **10 açık indeks** (7 performans `ix_*` ve 3 benzersiz ifade/kısmi `uq_*`), **15 `fn_*` fonksiyonu** ve **17 trigger** tanımlıdır; tüm nesneler adlandırılmıştır (kurallar `db/schema.sql` başlığında).
 
 Şema tek bir dosyadır ve tek transaction (`BEGIN` … `COMMIT`) içinde oluşturulur; herhangi bir adım başarısız olursa yarım şema kalmaz. Yerel ortamda `docker compose up -d` komutuyla, boş bir veri dizininde ilk açılışta `db/schema.sql` ve ardından `db/seed.sql` otomatik çalıştırılır. Kurulum ayrıntıları `docker-compose.yml` başlık açıklamasındadır.
 
@@ -24,6 +25,7 @@ Kısıt adları `db/schema.sql` içindeki gerçek adlardır. "(ifade)" ile işar
 | Tablo | PK | FK'ler (→ hedef) | Benzersiz kısıtlar |
 |---|---|---|---|
 | `kullanici` | `pk_kullanici` (`kullanici_id`) | — | `uq_kullanici_kullanici_adi` (ifade: `lower(kullanici_adi COLLATE "und-x-icu")`), `uq_kullanici_eposta` (ifade: `lower(eposta COLLATE "und-x-icu")`) |
+| `oturum` | `pk_oturum` (`token_hash`) | `fk_oturum_kullanici` → `kullanici` | — |
 | `koordinator` | `pk_koordinator` (`koordinator_id`) | `fk_koordinator_kullanici` → `kullanici` | `uq_koordinator_kullanici` (`kullanici_id`) |
 | `ogrenci` | `pk_ogrenci` (`ogrenci_id`) | `fk_ogrenci_kullanici` → `kullanici`; `fk_ogrenci_koordinator` → `koordinator` | `uq_ogrenci_kullanici` (`kullanici_id`), `uq_ogrenci_ogrenci_no` (`ogrenci_no`) |
 | `sektor` | `pk_sektor` (`sektor_id`) | — | `uq_sektor_ad` (`ad`) |
@@ -75,12 +77,13 @@ Kardinalite notasyonu `(A:B)` biçimindedir: **A** = hedef satır başına düş
 | basvuru | ogrenci | ogrenci_id | (N:1) | RESTRICT |
 | basvuru | pozisyon | pozisyon_id | (N:1) | RESTRICT |
 | staj | basvuru | basvuru_id | (0..1:1) | RESTRICT |
+| oturum | kullanici | kullanici_id | (N:1) | CASCADE |
 
-Toplam 25 yabancı anahtar. `(0..1:1)` ve `(0..1:0..1)` ile gösterilen ilişkiler UNIQUE kısıtlı FK'lerdir (birebir ilişki).
+Toplam 26 yabancı anahtar. `(0..1:1)` ve `(0..1:0..1)` ile gösterilen ilişkiler UNIQUE kısıtlı FK'lerdir (birebir ilişki).
 
 ### 3.2 Kompakt matris
 
-Matris, okunabilirliği korumak için iki parçaya bölünmüştür. Hücredeki değer, satırdaki tablonun sütundaki tabloya referansıdır: `FK kolonu (kardinalite)`. Boş hücre `—`. Her FK iki parçadan birinde tam bir hücre olarak yer alır (Parça A: 14, Parça B: 11).
+Matris, okunabilirliği korumak için iki parçaya bölünmüştür. Hücredeki değer, satırdaki tablonun sütundaki tabloya referansıdır: `FK kolonu (kardinalite)`. Boş hücre `—`. Her FK iki parçadan birinde tam bir hücre olarak yer alır (Parça A: 15, Parça B: 11).
 
 **Parça A — Hesap, firma ve yetkinlik sözlüğü**
 
@@ -89,6 +92,7 @@ Matris, okunabilirliği korumak için iki parçaya bölünmüştür. Hücredeki 
 | koordinator | kullanici_id (0..1:1) | — | — | — | — | — |
 | ogrenci | kullanici_id (0..1:1) | koordinator_id (N:1) | — | — | — | — |
 | firma | kullanici_id (0..1:1) | — | sektor_id (N:0..1) | — | — | — |
+| oturum | kullanici_id (N:1) | — | — | — | — | — |
 | pozisyon | — | — | — | firma_id (N:1) | — | — |
 | yetkinlik | — | — | — | — | kategori_id (N:1) | — |
 | yetkinlik_talebi | — | karar_veren_koordinator_id (N:0..1) | — | firma_id (N:1) | kategori_id (N:1) | olusturulan_yetkinlik_id (0..1:0..1) |
@@ -107,7 +111,7 @@ Matris, okunabilirliği korumak için iki parçaya bölünmüştür. Hücredeki 
 
 ## 4. Kısıtlar (CHECK)
 
-Aşağıda şemadaki 26 CHECK kısıtının tamamı listelenmiştir. Yalnızca `NOT NULL` ve `DEFAULT` tanımları bu listede yer almaz.
+Aşağıda şemadaki 28 CHECK kısıtının tamamı listelenmiştir. Yalnızca `NOT NULL` ve `DEFAULT` tanımları bu listede yer almaz.
 
 | Kısıt adı | Tablo | İş kuralı / amaç |
 |---|---|---|
@@ -137,6 +141,8 @@ Aşağıda şemadaki 26 CHECK kısıtının tamamı listelenmiştir. Yalnızca `
 | `ck_basvuru_karar_tarihi` | basvuru | `kabul`/`ret`/`kapandi` iken karar tarihi dolu; diğerlerinde boş |
 | `ck_staj_bitis_tarihi` | staj | Bitiş tarihi boş olabilir; doluysa başlangıçtan sonra veya aynı gün (İK-26) |
 | `ck_staj_durum` | staj | Durum `planlandi`, `devam_ediyor`, `tamamlandi`, `iptal` |
+| `ck_oturum_token_hash` | oturum | Oturum özeti (SHA-256) tam 32 bayt olmalıdır |
+| `ck_oturum_son_kullanma` | oturum | Son kullanma tarihi oluşturma tarihinden sonra olmalıdır |
 
 ---
 
@@ -179,12 +185,13 @@ Kural kodları `06-veri-sozlugu.md` Bölüm 3 ile eşleşir. Trigger hata kodlar
 | İK-28 | `fn_ik28_rol_degisikligi_kontrol` | `trg_kullanici_ik28_rol_degisikligi` | kullanici / UPDATE OF rol (profili olan hesapta) |
 | İK-39 | `fn_ik39_firma_sektor_kontrol` | `trg_pozisyon_ik39_firma_sektor` | pozisyon / INSERT, UPDATE OF firma_id, aktif_mi |
 | İK-39 | `fn_ik39_sektor_kaldirma_kontrol` | `trg_firma_ik39_sektor_kaldirma` | firma / UPDATE OF sektor_id (aktif pozisyonu olan firmanın sektörü boşaltılamaz) |
+| İK-45 | `fn_ik45_oturum_iptal` | `trg_kullanici_ik45_oturum_iptal` | kullanici / AFTER UPDATE OF aktif_mi: hesap pasifleşince (`TRUE → FALSE`) kullanıcının tüm açık oturumlarını siler |
 
 ### 5.3 Uygulama katmanı, transaction ve sorgu kuralları
 
 | Katman | İK kodları | Not |
 |---|---|---|
-| Uygulama (APP) | İK-05, 08, 09, 10, 15, 16, 20, 21, 25, 27, 29–38, 45, 46 | Kullanıcıya anlaşılır mesaj için ön kontrol. İK-37 bkz. not 1 |
+| Uygulama (APP) | İK-05, 08, 09, 10, 15, 16, 20, 21, 25, 27, 29–38, 45 (DB ayrıca pasifleşmede açık oturumları siler), 46 | Kullanıcıya anlaşılır mesaj için ön kontrol. İK-37 bkz. not 1 |
 | Transaction | İK-22 (DB ayrıca commit anında denetler), 48, 49, 50 | Birlikte değişmesi gereken satırlar tek işlemde yazılır |
 | Sorgu kuralı | İK-41–44, 47 | Sektör beklentisi ve onay düzeyi hesabı sorguda yapılır; tablo tutulmaz |
 
@@ -207,6 +214,7 @@ Kural kodları `06-veri-sozlugu.md` Bölüm 3 ile eşleşir. Trigger hata kodlar
 | `ix_ogrenci_yetkinlik_yetkinlik` | ogrenci_yetkinlik (`yetkinlik_id`) | Yetkinliğe göre öğrenci filtresi; grup boşluk raporu |
 | `ix_basvuru_ogrenci` | basvuru (`ogrenci_id`) | Öğrencinin tüm başvuruları (geçmiş dahil) |
 | `ix_basvuru_pozisyon` | basvuru (`pozisyon_id`) | Firmanın gelen başvuruları |
+| `ix_oturum_kullanici` | oturum (`kullanici_id`) | Kullanıcının açık oturumları; İK-45 hesap pasifleştirmede toplu silme |
 | `uq_kullanici_kullanici_adi` | kullanici (`lower(kullanici_adi COLLATE "und-x-icu")`) | Büyük/küçük harf duyarsız benzersiz kullanıcı adı |
 | `uq_kullanici_eposta` | kullanici (`lower(eposta COLLATE "und-x-icu")`) | Büyük/küçük harf duyarsız benzersiz e-posta |
 | `uq_basvuru_etkin` | basvuru (`ogrenci_id`, `pozisyon_id`) WHERE `durum IN ('beklemede','kabul')` | Kısmi benzersiz indeks; aynı çiftte en fazla bir etkin başvuru (İK-19). Ret, geri çekme veya staj sonlanması (`kapandi`, İK-51) sonrası yeniden başvuru mümkündür |
@@ -219,4 +227,4 @@ PK ve UNIQUE kısıtları PostgreSQL tarafından otomatik indeksle desteklenir (
 
 ## 7. Silme ve pasifleştirme ilkesi
 
-Geçmişi olan kayıtlar (kullanıcı, öğrenci, firma, pozisyon, başvuru, staj) fiziksel olarak silinmez; bunlara başvuran yabancı anahtarlar çoğunlukla `ON DELETE RESTRICT` ile tanımlıdır ve silme veritabanında reddedilir. Hesap ve pozisyon pasifleştirmesi `kullanici.aktif_mi` ve `pozisyon.aktif_mi` ile yapılır. `ON DELETE CASCADE` yalnızca anlamını yitiren bağlantı satırlarında (`pozisyon_yetkinlik`, `ogrenci_yetkinlik`) kullanılır; öğrenci silinmesinin doğurduğu CASCADE, İK-06 korumasının bilinçli istisnasıdır.
+Geçmişi olan kayıtlar (kullanıcı, öğrenci, firma, pozisyon, başvuru, staj) fiziksel olarak silinmez; bunlara başvuran yabancı anahtarlar çoğunlukla `ON DELETE RESTRICT` ile tanımlıdır ve silme veritabanında reddedilir. Hesap ve pozisyon pasifleştirmesi `kullanici.aktif_mi` ve `pozisyon.aktif_mi` ile yapılır. `ON DELETE CASCADE` yalnızca anlamını yitiren bağlantı satırlarında (`pozisyon_yetkinlik`, `ogrenci_yetkinlik`) ve hesaba bağlı geçici oturum kayıtlarında (`oturum`) kullanılır; öğrenci silinmesinin doğurduğu CASCADE, İK-06 korumasının bilinçli istisnasıdır.
