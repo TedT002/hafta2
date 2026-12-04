@@ -365,6 +365,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── 11-nihai-teslim-kontrolu.md  GitHub ve LMS nihai teslim kontrol listesi
 │   ├── 12-kullanici-kilavuzu.md     Rol bazlı kullanıcı kılavuzu ve sorun giderme
 │   ├── 13-teknik-rapor.md           Dönem sonu teknik proje raporu
+│   ├── 14-sunum-ve-canli-demo.md    Ekip sunumu slayt planı ve canlı demo senaryosu
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
 │   ├── api/                       API sözleşmeleri (CRUD, sorgu ve rapor, pozisyon, başvuru, öğrenci yetkinlik, kimlik ve yetki)
@@ -416,6 +417,7 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/11-nihai-teslim-kontrolu.md](docs/11-nihai-teslim-kontrolu.md) | GitHub ve LMS nihai teslim kontrol listesi, sürüm etiketi prosedürü, bireysel katkı kanıtı (P2-20) |
 | [docs/12-kullanici-kilavuzu.md](docs/12-kullanici-kilavuzu.md) | Rol bazlı kullanıcı kılavuzu, ekran görüntüleri ve hata çözüm rehberi (P2-18) |
 | [docs/13-teknik-rapor.md](docs/13-teknik-rapor.md) | Kapsam, mimari, ER, normalizasyon, sorgular, güvenlik ve test sonuçlarıyla teknik rapor (P2-18) |
+| [docs/14-sunum-ve-canli-demo.md](docs/14-sunum-ve-canli-demo.md) | 12 slaytlık sunum planı, konuşmacı dağılımı, canlı demo akışı ve soru–cevap notları (P2-19) |
 | [docs/test/00-test-plani.md](docs/test/00-test-plani.md) | Test planı, TC kimlik düzeni ve test ortamı |
 | [docs/test/01-p2-13-butunluk-test-kayitlari.md](docs/test/01-p2-13-butunluk-test-kayitlari.md) | Veri bütünlüğü test kayıtları (P2-13) |
 | [docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md](docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md) | Güvenli sorgu ve veri minimizasyonu denetimi (P2-14) |
