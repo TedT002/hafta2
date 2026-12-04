@@ -363,6 +363,8 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 │   ├── 09-izlenebilirlik.md       Gereksinim–test izlenebilirlik matrisi
 │   ├── 10-sql-sorgulari-ve-kurulum-dogrulama.md  DDL envanteri, örnek JOIN/rapor sorguları ve kurulum doğrulaması
 │   ├── 11-nihai-teslim-kontrolu.md  GitHub ve LMS nihai teslim kontrol listesi
+│   ├── 12-kullanici-kilavuzu.md     Rol bazlı kullanıcı kılavuzu ve sorun giderme
+│   ├── 13-teknik-rapor.md           Dönem sonu teknik proje raporu
 │   ├── er-diyagrami.md            ER diyagramı (ayrıntılı)
 │   ├── er/                        ER kaynak dosyaları (Mermaid, DBML, PNG)
 │   ├── api/                       API sözleşmeleri (CRUD, sorgu ve rapor, pozisyon, başvuru, öğrenci yetkinlik, kimlik ve yetki)
@@ -412,6 +414,8 @@ Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 | [docs/web/ekranlar-ve-akis.md](docs/web/ekranlar-ve-akis.md) | Temel web ekranları, uçtan uca öğrenci akışı ve hata yönetimi (P2-10) |
 | [docs/09-izlenebilirlik.md](docs/09-izlenebilirlik.md) | Gereksinim–test izlenebilirlik matrisi: FR → AC → TC → sonuç (P2-16) |
 | [docs/11-nihai-teslim-kontrolu.md](docs/11-nihai-teslim-kontrolu.md) | GitHub ve LMS nihai teslim kontrol listesi, sürüm etiketi prosedürü, bireysel katkı kanıtı (P2-20) |
+| [docs/12-kullanici-kilavuzu.md](docs/12-kullanici-kilavuzu.md) | Rol bazlı kullanıcı kılavuzu, ekran görüntüleri ve hata çözüm rehberi (P2-18) |
+| [docs/13-teknik-rapor.md](docs/13-teknik-rapor.md) | Kapsam, mimari, ER, normalizasyon, sorgular, güvenlik ve test sonuçlarıyla teknik rapor (P2-18) |
 | [docs/test/00-test-plani.md](docs/test/00-test-plani.md) | Test planı, TC kimlik düzeni ve test ortamı |
 | [docs/test/01-p2-13-butunluk-test-kayitlari.md](docs/test/01-p2-13-butunluk-test-kayitlari.md) | Veri bütünlüğü test kayıtları (P2-13) |
 | [docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md](docs/test/02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md) | Güvenli sorgu ve veri minimizasyonu denetimi (P2-14) |
