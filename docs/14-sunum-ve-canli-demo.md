@@ -14,7 +14,7 @@ Bu belge, dönem sonu sunumunun slayt planını, ekip üyelerinin konuşma dağ�
 
 ---
 
-## 1. Sunum Yapısı ve Konuşmacı Dağılımı (12 Slayt, ~12 Dakika)
+## 1. Sunum Yapısı ve Konuşmacı Dağılımı (12 Slayt, ~13 Dakika)
 
 Her ekip üyesi kendi sorumluluk alanını ve teknik katkısını sunar:
 
