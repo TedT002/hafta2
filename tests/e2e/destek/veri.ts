@@ -28,6 +28,17 @@ export interface StajOrnegi {
   durum: string;
 }
 
+export interface OgrenciGovdesi {
+  kullanici_adi: string;
+  eposta: string;
+  sifre: string;
+  ogrenci_no: string;
+  ad: string;
+  soyad: string;
+  bolum: string;
+  sinif: number;
+}
+
 export interface BasvuruDurumu {
   durum: string;
   karar_aciklama: string | null;
@@ -154,6 +165,28 @@ export class Veri {
     return satir.koordinator_id;
   }
 
+  /**
+   * Hesabı AKTİF olan bir profilin kimliğini seçer (rol bazlı giriş testleri için).
+   * Sabit kimlik varsaymak yerine çalışma anında seçilir: önceki testler bir firmayı
+   * pasifleştirmiş olabilir; böylece test sıraya bağımlı olmaz. Sütun/tablo adları sabit eşlemeden gelir.
+   */
+  async aktifProfilSec(
+    rol: 'firma' | 'ogrenci' | 'koordinator',
+    yon: 'ASC' | 'DESC' = 'ASC',
+  ): Promise<number> {
+    const sorgular = {
+      firma:
+        'SELECT p.firma_id AS id FROM firma p JOIN kullanici k ON k.kullanici_id = p.kullanici_id WHERE k.aktif_mi',
+      ogrenci:
+        'SELECT p.ogrenci_id AS id FROM ogrenci p JOIN kullanici k ON k.kullanici_id = p.kullanici_id WHERE k.aktif_mi',
+      koordinator:
+        'SELECT p.koordinator_id AS id FROM koordinator p JOIN kullanici k ON k.kullanici_id = p.kullanici_id WHERE k.aktif_mi',
+    } as const;
+    const sira = yon === 'ASC' ? 'ASC' : 'DESC';
+    const satir = await this.tek<{ id: number }>(`${sorgular[rol]} ORDER BY id ${sira} LIMIT 1`);
+    return satir.id;
+  }
+
   async basvuruDurumu(basvuruId: number): Promise<BasvuruDurumu> {
     return this.tek<BasvuruDurumu>(
       'SELECT durum, karar_aciklama FROM basvuru WHERE basvuru_id = $1',
@@ -220,6 +253,8 @@ export async function veriHavuzuOlustur(): Promise<Veri> {
 // koşudan koşuya aynıdır (rastgele ad yok: hata ayıklama kolaylaşır).
 let firmaSayaci = 0;
 let yetkinlikSayaci = 0;
+let ogrenciSayaci = 0;
+let pozisyonSayaci = 0;
 
 /** Sözleşmeye uygun, her çağrıda benzersiz firma kayıt gövdesi. E-posta alan adı RFC 2606. */
 export function yeniFirmaGovdesi(): FirmaGovdesi {
@@ -239,4 +274,31 @@ export function yeniFirmaGovdesi(): FirmaGovdesi {
 export function yeniYetkinlikAdi(onEk = 'E2E Yetkinlik'): string {
   yetkinlikSayaci += 1;
   return `${onEk} ${String(yetkinlikSayaci)}`;
+}
+
+/**
+ * Sözleşmeye uygun, her çağrıda benzersiz öğrenci kayıt gövdesi (POST /ogrenciler).
+ * Kullanıcı adı ve öğrenci numarası süreç kimliğini (pid) içerir: Playwright hata sonrası worker'ı
+ * yeniden başlatırsa sayaç sıfırlanır, ama pid değiştiği için aynı veri tabanında çakışma olmaz.
+ */
+export function yeniOgrenciGovdesi(): OgrenciGovdesi {
+  ogrenciSayaci += 1;
+  const n = `${String(process.pid)}-${String(ogrenciSayaci)}`;
+  return {
+    kullanici_adi: `e2e-ogr-${n}`,
+    eposta: `ogr-${n}@e2e.example.com`,
+    // Parola koda gömülmez: her çağrıda rastgele üretilir (en az 8 karakter, 72 bayttan kısa).
+    sifre: randomBytes(12).toString('base64url'),
+    ogrenci_no: `E2E${n}`,
+    ad: 'Deneme',
+    soyad: `Öğrenci${String(ogrenciSayaci)}`,
+    bolum: 'Bilgisayar Mühendisliği',
+    sinif: 3,
+  };
+}
+
+/** Benzersiz pozisyon başlığı (aynı firmada aynı başlık 409 verir). */
+export function yeniPozisyonBasligi(onEk = 'E2E Pozisyon'): string {
+  pozisyonSayaci += 1;
+  return `${onEk} ${String(process.pid)}-${String(pozisyonSayaci)}`;
 }
