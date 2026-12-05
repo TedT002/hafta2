@@ -106,7 +106,7 @@ Teslimden önce depo baştan incelendi: kod ve CI, belgelerin koda göre doğrul
 |---|---|
 | `main` CI (`603d098`): Lint ve tip denetimi, Test (PostgreSQL 16), E2E (Playwright), Güvenlik | Dördü de geçti |
 | Temiz klonda `npm ci`, lint, format, tip denetimi, API ve web derlemesi | Geçti |
-| Testler (bu PR ile) | 2023 API (Vitest), 202 web (Vitest), 111 Playwright: 104 geçti, 7 bloklu (`test.fixme`, uygulanmamış gereksinimler), 0 kaldı |
+| Testler (CI, 05.12.2026) | 2053 API (Vitest), 212 web (Vitest), 111 Playwright: 104 geçti, 7 bloklu (`test.fixme`, uygulanmamış gereksinimler), 0 kaldı |
 | Şema sayıları belgelerle tutarlı (17 tablo, 26 FK, 28 CHECK, 17 trigger) | Tutarlı |
 | Asgari kabul kriterleri ([teknik doküman](ders/teknik-dokuman.md) Bölüm 12) | Karşılanıyor |
 

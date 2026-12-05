@@ -6,7 +6,7 @@
 **Tarih:** 05.12.2026
 **İlgili görev:** P2-16 — Gereksinim–test izlenebilirlik tablosunu tamamla (#27)
 **Kaynak koşu:** 05.12.2026, `main` (`603d098`) üzerine `fix/nihai-teslim-duzeltmeleri` dalının çalışma ağacı, Node.js 24, PostgreSQL 16, Vitest 4.1.12, Playwright Test 1.65.1 (yerel izole PostgreSQL konteyneri)
-**Komutlar:** `npm run test:ci` (2023 Vitest testi: 1996 geçti, 27 atlandı), `npm run test:e2e` (111 Playwright testi: 104 geçti, 7 atlandı), `npm run test:ozet` (TC derlemesi)
+**Komutlar:** `npm run test:ci` (2053 Vitest testi, CI’da tamamı geçti), `npm run test:e2e` (111 Playwright testi: 104 geçti, 7 atlandı), `npm run test:ozet` (TC derlemesi)
 **Kaynaklar:** `test-results/tc-sonuclari.md`, `test-results/vitest-junit.xml`, `tests/e2e/test-results/junit.xml`, `05-gereksinimler.md`, `03-kullanici-hikayeleri.md`, `test/00-test-plani.md`
 
 > Bu belgedeki sonuçlar elle tahmin edilmemiştir; JUnit çıktılarından `npm run test:ozet` ile derlenen TC sonuçlarından aktarılmıştır. Matris ders eylem planındaki örnek zincirle (FR-07 → AC-07.1 → TC-07.1) aynı kimlik düzenini izler.

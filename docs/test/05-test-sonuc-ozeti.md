@@ -31,13 +31,13 @@ Bu belgedeki sayılar 05.12.2026 yerel koşusunun JUnit çıktılarından ve `np
 
 | Katman | Araç | Test | Geçti | Atlandı | Kaldı |
 |---|---|---|---|---|---|
-| Vitest (birim, DB bütünlük, güvenlik, kurulum, API entegrasyon) | Vitest, Supertest | 2023 | 1996 | 27 (yerel: `db-rolu`, `staj_app` rolü yok; CI'da koşar) | 0 |
+| Vitest (birim, DB bütünlük, güvenlik, kurulum, API entegrasyon) | Vitest, Supertest | 2053 | 2053 (CI) | 0 | 0 |
 | Uçtan uca (kapı + API) | Playwright | 111 | 104 | 7 (`test.fixme`, bloklu) | 0 |
-| Web arayüzü | Vitest (`apps/web`) | 202 | 202 (CI sayısı) | 0 | 0 |
+| Web arayüzü | Vitest (`apps/web`) | 212 | 212 (CI) | 0 | 0 |
 
-- Vitest (API): 67 dosya, **1996 geçti**, 27 atlandı (yerel), 0 kaldı; süre 202,7 sn. CI sayısı: 2023 geçti (CI ile doğrulanacak).
+- Vitest (API): 69 dosya, **2053 geçti**, 0 atlandı, 0 kaldı (05.12.2026 CI koşusu, son tarama düzeltmeleri dahil). Yerel koşuda `db-rolu` testleri `staj_app` rolü kurulu değilse atlanır; CI rolü kurar.
 - Playwright: 111 test (`kapi` 20, `api` 91); **104 geçti**, 7 bloklu (`test.fixme`), 0 kaldı; tekrar deneme (retry) kapalı, tek işçi (worker). 01.12.2026'daki 81 geçti / 26 bloklu durumundan 23 test artmıştır (19 bloklu TC gerçek teste dönüştü, ek [N] testleri eklendi).
-- Web testi (202) bu çalışmada yeniden koşulmadı; CI sayısı alınmıştır.
+- Web testi: 17 dosya, 212 geçti (CI).
 - Eski belgedeki "1154/1154" ve "1261" toplamları geçersizdir; yukarıdaki sayılar geçerlidir.
 
 ## 3. TC bazında özet
