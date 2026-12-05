@@ -1,7 +1,7 @@
 # ER Diyagramı v1
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v1.4 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v1.5 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Veri tabanı tasarımı — Tahir TAŞ
 **Gözden geçiren:** Geliştirici — Tarık Kılıç
 **Tarih:** 28.11.2026
@@ -14,12 +14,13 @@
 |---|---|---|---|
 | v1.3 | 28.11.2026 | db/schema.sql ile eşitlendi; şema atıfları güncellendi | Tarık Kılıç |
 | v1.4 | 28.11.2026 | `basvuru.durum` değerlerine `kapandi` eklendi (sözlük v0.8, İK-51) | Tahir TAŞ |
+| v1.5 | 05.12.2026 | Teknik tablo `oturum` eklendi (db/schema.sql ile eşitlendi); tablo sayısı 17 | Tarık Kılıç |
 
 **Dosyalar**
 
 - `docs/er-diyagrami.md` — bu belge (Mermaid diyagramı GitHub'da otomatik çizilir)
 - `docs/er/er-diyagrami.dbml` — dbdiagram.io kaynak kodu (rapor görseli ve SQL çıktısı için)
-- `docs/er/er-diyagrami.png` — rapora eklenecek görsel
+- `docs/er/er-diyagrami.png` — rapora eklenecek görsel. Not: PNG kavramsal modeli gösterir ve teknik `oturum` tablosunu içermez; güncel şema için bu belgedeki diyagram ve `db/schema.sql` esas alınır.
 
 **Gösterim (crow's foot):** `||` tam olarak bir · `o|` sıfır veya bir · `o{` sıfır veya çok · `PK` birincil anahtar · `FK` yabancı anahtar · `UK` benzersiz
 
@@ -36,6 +37,7 @@ erDiagram
     kullanici ||--o| koordinator : "hesabıdır"
     kullanici ||--o| ogrenci : "hesabıdır"
     kullanici ||--o| firma : "hesabıdır"
+    kullanici ||--o{ oturum : "oturum açar"
     koordinator ||--o{ ogrenci : "danışmanıdır"
     sektor |o--o{ firma : "içerir"
     firma ||--o{ pozisyon : "açar"
@@ -68,6 +70,13 @@ erDiagram
         boolean aktif_mi
         boolean sifre_degistirilmeli
         timestamptz olusturma_tarihi
+    }
+    oturum {
+        bytea token_hash PK
+        integer kullanici_id FK
+        timestamptz olusturma_tarihi
+        timestamptz son_erisim
+        timestamptz son_kullanma
     }
     koordinator {
         smallint koordinator_id PK
@@ -208,8 +217,9 @@ erDiagram
 | Sözlükler | `sektor`, `yetkinlik_kategori`, `yetkinlik`, `seviye`, `onay_duzeyi` |
 | Pozisyon ve yetkinlik | `pozisyon`, `pozisyon_yetkinlik`, `ogrenci_yetkinlik` |
 | Süreçler | `yetkinlik_talebi`, `sektor_talebi`, `basvuru`, `staj` |
+| Teknik tablo (oturum yönetimi) | `oturum` |
 
-Toplam 16 tablo. Alan tipleri, kısıtlar ve iş kuralları için: `06-veri-sozlugu.md`.
+Toplam 17 tablo (16 kavramsal + 1 teknik). Alan tipleri, kısıtlar ve iş kuralları için: `06-veri-sozlugu.md`.
 
 ---
 

@@ -23,6 +23,15 @@ Table kullanici {
   olusturma_tarihi timestamptz [not null, default: `now()`]
 }
 
+// Teknik tablo (oturum yönetimi): kavramsal modelin parçası değildir. Kaynak: db/schema.sql
+Table oturum {
+  token_hash bytea [pk, note: 'SHA-256 özeti (32 bayt); düz token saklanmaz']
+  kullanici_id integer [not null]
+  olusturma_tarihi timestamptz [not null, default: `now()`]
+  son_erisim timestamptz [not null, default: `now()`]
+  son_kullanma timestamptz [not null, note: 'CHECK (son_kullanma > olusturma_tarihi)']
+}
+
 Table koordinator {
   koordinator_id smallint [pk, increment]
   kullanici_id integer [not null, unique]
@@ -224,6 +233,7 @@ Table staj {
 Ref: koordinator.kullanici_id - kullanici.kullanici_id [delete: restrict]
 Ref: ogrenci.kullanici_id - kullanici.kullanici_id [delete: restrict]
 Ref: firma.kullanici_id - kullanici.kullanici_id [delete: restrict]
+Ref: oturum.kullanici_id > kullanici.kullanici_id [delete: cascade]
 
 Ref: ogrenci.koordinator_id > koordinator.koordinator_id [delete: restrict]
 Ref: firma.sektor_id > sektor.sektor_id [delete: restrict]
