@@ -2,16 +2,16 @@
 
 | Alan | Değer |
 |---|---|
-| Belge sürümü | v1.0 |
+| Belge sürümü | v1.1 |
 | Hazırlayan | Nilay Sezin Yalçın (Test/Kalite) |
-| Tarih | 01.12.2026 |
+| Tarih | 05.12.2026 |
 | Amaç | Teknik rapora (P2-18) girdi; sonuç şablonu SPEC 10.6 |
-| Kaynak koşu | 01.12.2026, temel commit `066862d` (test dosyaları henüz birleştirilmemiş çalışma kopyası) |
+| Kaynak koşu | 05.12.2026, `main` (`603d098`) üzerine `fix/nihai-teslim-duzeltmeleri` dalı çalışma ağacı; yerel izole PostgreSQL 16 konteyneri |
 | Kaynak dosyalar | `test-results/vitest-junit.xml`, `tests/e2e/test-results/junit.xml`, `test-results/tc-sonuclari.md` |
 
 İlgili belgeler: [Test planı](00-test-plani.md) · [Bütünlük kayıtları](01-p2-13-butunluk-test-kayitlari.md) · [Güvenlik notu](02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md) · [Entegrasyon turu raporu](03-p2-15-entegrasyon-turu-raporu.md) · [Hata kayıtları](04-hata-kayitlari.md) · [İzlenebilirlik matrisi](../09-izlenebilirlik.md)
 
-Bu belgedeki tüm sayılar JUnit çıktılarından ve `npm run test:ozet` raporundan alınmıştır; tahmin içermez.
+Bu belgedeki sayılar 05.12.2026 yerel koşusunun JUnit çıktılarından ve `npm run test:ozet` raporundan alınmıştır. Yerel PostgreSQL'de `staj_app` rolü kurulu olmadığından `db-rolu` testlerinin 27'si atlanmıştır; CI'da bu testler koşar ("CI ile doğrulanacak": 2023 Vitest testi, 2023 geçti; 111 Playwright testi, 104 geçti + 7 atlandı).
 
 ---
 
@@ -19,8 +19,8 @@ Bu belgedeki tüm sayılar JUnit çıktılarından ve `npm run test:ozet` raporu
 
 | Bileşen | Değer |
 |---|---|
-| Koşu tarihi | 01.12.2026 |
-| İşletim ortamı | Linux, yerel Docker |
+| Koşu tarihi | 05.12.2026 |
+| İşletim ortamı | Linux, yerel Docker (ağsız izole PostgreSQL konteyneri) |
 | Çalışma zamanı | Node.js 24, npm workspaces |
 | Veri tabanı | PostgreSQL 16.16 (Docker, ICU `tr-TR`) |
 | Test araçları | Vitest 4.1.12, Supertest 7.3.2, Playwright Test 1.65.1 |
@@ -29,60 +29,49 @@ Bu belgedeki tüm sayılar JUnit çıktılarından ve `npm run test:ozet` raporu
 
 ## 2. Katman bazında sonuç
 
-| Katman | Araç | Dosya | Test | TC | Geçti | Kaldı | Bloklu | Süre (JUnit) |
-|---|---|---|---|---|---|---|---|---|
-| DB bütünlük (P2-13) | Vitest | 10 | 400 | 227 | 227 | 0 | 0 | 45,9 sn |
-| Güvenlik (P2-14) | Vitest, Supertest | 5 | 167 | 32 | 32 | 0 | 0 | 25,2 sn |
-| Kurulum ve performans | Vitest | 2 | 13 | 10 | 10 | 0 | 0 | 2,3 sn |
-| API entegrasyon (mevcut geliştirici testleri) | Vitest, Supertest | 7 | 201 | — | 201 test | 0 | 0 | 15,4 sn |
-| Birim (mevcut geliştirici testleri) | Vitest | 12 | 373 | — | 373 test | 0 | 0 | 0,1 sn |
-| Uçtan uca (P2-15) | Playwright | 9 | 107 | 74 | 48 TC (81 test) | 0 | 26 | 5,1 sn |
-| **Toplam** | | **45** | **1261** | **343** | | **0** | **26** | |
+| Katman | Araç | Test | Geçti | Atlandı | Kaldı |
+|---|---|---|---|---|---|
+| Vitest (birim, DB bütünlük, güvenlik, kurulum, API entegrasyon) | Vitest, Supertest | 2023 | 1996 | 27 (yerel: `db-rolu`, `staj_app` rolü yok; CI'da koşar) | 0 |
+| Uçtan uca (kapı + API) | Playwright | 111 | 104 | 7 (`test.fixme`, bloklu) | 0 |
+| Web arayüzü | Vitest (`apps/web`) | 202 | 202 (CI sayısı) | 0 | 0 |
 
-- Vitest: 36 dosya, **1154/1154 geçti**, 0 kaldı, 0 atlandı; toplam test süresi 88,9 sn.
-- Playwright: 107 test; **81 geçti**, 26 bloklu (`test.fixme`), 0 kaldı; tekrar deneme (retry) kapalıdır, tek işçi (worker) ile koşar.
-- Mevcut geliştirici testleri (API entegrasyon + birim, 574 test) TC kimliği taşımaz; izlenebilirlik matrisinde ek kanıt olarak anılır ve değiştirilmemiştir.
-- Sürelerin toplamı dosya sürelerinin toplamıdır (duvar saati değil).
+- Vitest (API): 67 dosya, **1996 geçti**, 27 atlandı (yerel), 0 kaldı; süre 202,7 sn. CI sayısı: 2023 geçti (CI ile doğrulanacak).
+- Playwright: 111 test (`kapi` 20, `api` 91); **104 geçti**, 7 bloklu (`test.fixme`), 0 kaldı; tekrar deneme (retry) kapalı, tek işçi (worker). 01.12.2026'daki 81 geçti / 26 bloklu durumundan 23 test artmıştır (19 bloklu TC gerçek teste dönüştü, ek [N] testleri eklendi).
+- Web testi (202) bu çalışmada yeniden koşulmadı; CI sayısı alınmıştır.
+- Eski belgedeki "1154/1154" ve "1261" toplamları geçersizdir; yukarıdaki sayılar geçerlidir.
 
 ## 3. TC bazında özet
 
-`npm run test:ozet` çıktısı (`test-results/tc-sonuclari.md`):
+`npm run test:ozet` çıktısı (`test-results/tc-sonuclari.md`, yerel koşu):
 
 | Sonuç | TC sayısı |
 |---|---|
-| İzlenen TC | **343** |
-| Geçti | **317** (Vitest 269, Playwright 48) |
+| İzlenen TC | **410** (Playwright kaynaklı 76) |
+| Geçti | **394** yerel; **403** CI beklenen (CI ile doğrulanacak) |
 | Kaldı | **0** |
 | Kaldı (bilinen hata) | **0** |
-| Bloklu | **26** |
-| Atlandı (gerekçesiz) | **0** |
+| Bloklu | **7** |
+| Atlandı (gerekçesiz) | yerel **9** (TC-22.60–22.68, `db-rolu`; `staj_app` rolü kurulu değil), CI'da **0** beklenir |
 
-Bu TC'lere girmeyen 574 test, TC kimliksiz mevcut geliştirici testleridir.
+Bu TC'lere girmeyen 1324 Vitest testi, TC kimliksiz geliştirici testleridir. Playwright'ta 76 TC'nin 69'u Geçti, 7'si Bloklu'dur.
 
-Planlanan sayıdan fark: planda otomatik testler için 334 TC öngörülmüştü (Vitest 261, Playwright 73; manuel TC-N10.90 ile birlikte 335). Gerçekleşen **343**'tür (+9):
+Manuel TC-N10.90 (temiz makinede kurulum süresi, NFR-10) otomatik sonuç kümesinde yoktur; manuel deneme sonucu ayrıca kayıt altına alınır.
 
-| Fark | Neden |
-|---|---|
-| +1 | TC-N04.249 — `sektor_talebi.durum` NOT NULL sütunu, kapsam meta-testi (TC-N04.704) tarafından katalogda eksik bulundu |
-| +2 | TC-N04.704 (NOT NULL iki yönlü kapsam) ve TC-N04.705 (EXCLUDE kısıtı yok) — meta-teste eklendi |
-| +5 | TC-N02.22 – 26 — ek enjeksiyon senaryoları (NUL bayt, dizi ve tekrarlı parametre, tip karmaşası, çok uzun girdi, kapsanmayan yazma uçları) |
-| +1 | TC-N02.51 — uçtan uca NUL bayt ve tekrarlı parametre denemesi |
+## 4. Bloklu TC'ler (7) ve bağımlılıkları
 
-Manuel TC-N10.90 (temiz makinede kurulum süresi, NFR-10) otomatik sonuç kümesinde yoktur; manuel deneme sonucu ayrıca kayıt altına alınır ve bu otomatik sayıya dahil değildir.
+Bloklu testler, ilgili uç nokta veya altyapı bulunmadığı için koşturulamayan senaryolardır; `test.fixme` ile izlenir, sonuç "Bloklu" kalır. Gerekçesiz atlanan Playwright testi yoktur. 01.12.2026'daki 26 bloklu TC'den 19'u (kimlik doğrulama, rol/kapsam, pozisyon, başvuru, filtre, rapor, öğrenci kaydı ve onay uçları) tamamlanmış işlevlere bağlı olduğundan gerçek teste dönüştürülmüştür.
 
-## 4. Bloklu TC'ler (26) ve bağımlılıkları
-
-Bloklu testler gerçek bir bağımlılık nedeniyle koşturulamayan senaryolardır; `test.fixme` ile izlenir, sonuç "Bloklu" kalır ve bağımlılık kapanınca etkinleştirilir. Gerekçesiz atlanan test yoktur.
-
-| Bağımlılık | TC sayısı | TC'ler |
+| TC | Gereksinim | Güncel neden |
 |---|---|---|
-| Kimlik doğrulama (#22) | 11 | TC-01.50, 01.51, 01.52, 02.50, 02.51, 03.50, 04.58, 34.50, 36.50, 37.50, N03.50 |
-| Boşluk analizi/filtreleme (#12) | 5 | TC-24.50, 27.50, 28.50, 29.50, 30.50 |
-| Profil ve grup raporu (#11) | 4 | TC-25.50, 26.50, 31.50, 33.50 |
-| Web arayüzü (#10) | 1 | TC-N11.50 |
-| API uç noktası yok (P2-15 turunda issue açılacak) | 5 | TC-09.50, 12.50, 18.51, 19.50, 20.51 |
+| TC-37.50 | FR-37 | Koordinatör hesabı oluşturma ucu yok (`POST /koordinatorler` tanımlı değil) |
+| TC-34.50 | FR-34 | Öğrenci tam profil ucu yok (`GET /ogrenciler/:id` tanımlı değil) |
+| TC-36.50 | FR-36 | Firmanın başvuran öğrenci profili ucu yok |
+| TC-29.50 | FR-29 | Yetkinlik profil özeti ucu yok |
+| TC-24.50 | FR-24 | Pozisyon boşluk analizi ucu yok |
+| TC-28.50 | FR-28 | Koordinatör grup raporu ucu yok |
+| TC-N11.50 | NFR-11 | Playwright `ui` projesi yok (web arayüzü yalnızca Vitest ile test ediliyor) |
 
-Eksik özellik taslakları [04](04-hata-kayitlari.md) içinde, `enhancement` etiketli ayrı bölümdedir. Bu bloklar test hatası değil, bağımlı işlevin henüz bulunmayışıdır.
+Bu bloklar test hatası değil, bağımlı işlevin henüz bulunmayışıdır. Eksik özellik taslakları [04](04-hata-kayitlari.md) içindedir.
 
 ## 5. Performans ölçümleri (NFR-07)
 
@@ -157,8 +146,8 @@ Artifact'ler (saklama süresi 14 gün): `vitest-junit` (`test-results/vitest-jun
 
 ## 9. Bilinen sınırlar ve riskler
 
-- **Kimlik doğrulama yok (#22):** rol ve sahiplik testleri bloklu; API yalnızca loopback'te başlar. Ayrıntı: [02](02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md).
-- **Bloklu 26 TC:** bağımlı işlevler (#22, #12, #11, #10) ve eksik uç noktalar tamamlanınca etkinleştirilmelidir; bu TC'ler "geçti" sayılmaz.
+- **Kimlik doğrulama ve yetkilendirme uygulanmıştır** (oturum, CSRF, varsayılan red, IDOR); rol ve sahiplik testleri gerçek testlerdir. Üretim önkoşulları (TLS, en az yetkili DB rolü) kapsamı için bkz. [02](02-p2-14-guvenli-sorgu-ve-veri-minimizasyonu.md).
+- **Bloklu 7 TC:** eksik uç noktalar (koordinatör oluşturma, öğrenci tam profil, firma görünümü profil, profil özeti, boşluk analizi, grup raporu) ve Playwright `ui` projesi tamamlanınca etkinleştirilmelidir; bu TC'ler "geçti" sayılmaz.
 - **Harf duyarlı benzersizlik:** firma, yetkinlik ve sektör adları büyük/küçük harfe duyarlıdır (bilinçli sözleşme kararı; TC-N04.319 davranış kaydı). Ayrıntı: [01](01-p2-13-butunluk-test-kayitlari.md).
 - **NOT NULL ihlali API'de 500:** zod'un kaçırdığı boş alan kod hatası sayılır (sözleşme §5.4); bilinçli.
 - **`npm audit`:** tek kritik bulgu `cross-spawn` (geliştirme bağımlılığı, yalnızca Windows, önceden mevcut); CI üretim bağımlılıklarını denetler.
@@ -170,4 +159,11 @@ Artifact'ler (saklama süresi 14 gün): `vitest-junit` (`test-results/vitest-jun
 1. Bölüm 2 katman tablosu ve Bölüm 3 TC özeti (tek tablo olarak).
 2. Bölüm 5.1 performans tablosu (NFR-07 kanıtı).
 3. Bölüm 4 bloklu TC tablosu (bağımlılık görünürlüğü).
-4. Playwright HTML raporunun özet ekranı (`tests/e2e/playwright-report/index.html`): 81 geçti, 26 atlandı; ekran görüntüsü kişisel veri içermez (yalnızca sentetik test verisi).
+4. Playwright HTML raporunun özet ekranı (`tests/e2e/playwright-report/index.html`): 104 geçti, 7 atlandı; ekran görüntüsü kişisel veri içermez (yalnızca sentetik test verisi).
+
+## 11. Sürüm geçmişi
+
+| Sürüm | Tarih | Yazar | Değişiklik |
+|---|---|---|---|
+| v1.0 | 01.12.2026 | Nilay Sezin Yalçın | İlk sürüm: 343 TC, 26 bloklu |
+| v1.1 | 05.12.2026 | Tarık Kılıç | Güncel koşu sayıları (API 2023, e2e 111, 104 geçti + 7 bloklu); bloklu TC listesi 7'ye indi ve nedenleri güncellendi; eski 1154/1261 sayıları kaldırıldı |

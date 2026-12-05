@@ -10,9 +10,12 @@
 |---|---|---|---|
 | v1.0 | 01.12.2026 | İlk sürüm: Hafta 3–4 test kapsamı, yaklaşım, ortam, ölçütler, hata süreci, takvim | Nilay Sezin Yalçın |
 | v1.1 | 01.12.2026 | Gerçek koşu sonuçlarına göre hizalama: E2E sunucu başlatıcısı, CI negatif atomiklik adımı, gerekçesiz atlanan testin hata sayılması, TC sayıları (planlanan 335 → gerçekleşen 343), NOT NULL kapsam meta-testi | Nilay Sezin Yalçın |
+| v1.2 | 05.12.2026 | Güncel durum notu eklendi (aşağıda); plan metni 01.12.2026 durumunu yansıtır | Tarık Kılıç |
 
 > Bu plan IEEE 829 ve ISO/IEC/IEEE 29119-3 test belgelendirme yapısından esinlenen sade bir yapı izler. Test senaryolarının ayrıntılı kataloğu (kimlik, ön koşul, adım, beklenen sonuç) uygulama sözleşmesinde tutulur; sonuçlar Bölüm 13'teki belgelere gerçek koşulardan aktarılır.
 
+
+> **Güncel durum (05.12.2026):** Kimlik doğrulama, rol yetkilendirmesi, öğrenci, pozisyon, başvuru, filtre ve rapor uçları sonradan tamamlanmıştır; bu planda "Bloklu" yazan bu alanların testleri artık gerçek testtir. Güncel bloklu TC sayısı 7'dir (bkz. [05](05-test-sonuc-ozeti.md), [09](../09-izlenebilirlik.md)). Aşağıdaki kapsam dışı/bloklu ifadeleri tarihsel plandır.
 ---
 
 ## 1. Amaç
