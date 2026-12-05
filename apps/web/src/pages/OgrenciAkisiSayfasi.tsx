@@ -180,6 +180,9 @@ export function OgrenciAkisiSayfasi(): ReactElement {
 
     const ogrenciId = sabitOgrenciId ?? pozitifTamSayiMi(ogrenciIdMetni);
     if (ogrenciId === null) {
+      // Süren geçerli sorgunun yanıtı geç gelip geçersiz girişin üstüne yazmasın.
+      stajIstegi.current?.abort();
+      setStajYukleniyor(false);
       setOgrenciIdAlanHatasi('Öğrenci ID pozitif bir tam sayı olmalıdır (ör. demo hesap için 1).');
       document.getElementById('akis-ogrenci-id')?.focus();
       return;
@@ -195,6 +198,9 @@ export function OgrenciAkisiSayfasi(): ReactElement {
       setStajSorgulandiMi(true);
     } catch (hata) {
       if (signal.aborted) return;
+      // Önceki öğrencinin stajları hata ekranında kalıp yanlış öğrenciye ait sanılmasın.
+      setStajlar([]);
+      setStajSorgulandiMi(false);
       setStajHatasi(hatayiNormalizeEt(hata));
     } finally {
       if (!signal.aborted) {

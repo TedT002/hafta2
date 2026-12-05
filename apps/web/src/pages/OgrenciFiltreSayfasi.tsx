@@ -149,6 +149,11 @@ export function OgrenciFiltreSayfasi(): ReactElement {
     hata.httpDurum === 422 &&
     Object.keys(alanHatalari).length > 0 &&
     Object.keys(alanHatalari).every((k) => bilinenAlanlar.includes(k));
+  // Alan hataları yalnızca formda görünür, genel kutu bu durumda gizlenir. Mobilde panel kapalıysa
+  // kullanıcı hiçbir hata görmezdi: paneli aç (PozisyonAramaSayfasi ile aynı desen).
+  useEffect(() => {
+    if (tumuAlanHatasi) setFiltreAcik(true);
+  }, [tumuAlanHatasi]);
   const filtreVar = Object.values(uygulanan.filtre).some((d) => d !== undefined);
   const filtreSayisi = Object.values(uygulanan.filtre).filter((d) => d !== undefined).length;
   const eslesmeGoster = uygulanan.filtre.yetkinlik_id !== undefined;

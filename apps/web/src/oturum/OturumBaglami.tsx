@@ -21,6 +21,7 @@ import {
   oturumGecisi,
   type OturumDurumu,
   type OturumOlayi,
+  type OturumSonlanmaNedeni,
 } from '../utils/oturum';
 
 interface OturumBaglamiDegeri {
@@ -30,7 +31,7 @@ interface OturumBaglamiDegeri {
   sifreDegistir: (govde: SifreDegistirGovdesi) => Promise<void>;
   yenidenDene: () => void;
   /** Sunucu oturumu kendiliğinden kapattı (ör. kendi firmasını pasifleştirme, R10): giriş ekranına dön. */
-  oturumSonlandi: () => void;
+  oturumSonlandi: (neden?: OturumSonlanmaNedeni) => void;
 }
 
 const Baglam = createContext<OturumBaglamiDegeri | null>(null);
@@ -88,8 +89,8 @@ export function OturumSaglayici({ children }: { children: ReactNode }): ReactEle
     gonder({ tur: 'yenidenDene' });
   }, []);
 
-  const oturumSonlandi = useCallback((): void => {
-    gonder({ tur: 'oturumDustu' });
+  const oturumSonlandi = useCallback((neden?: OturumSonlanmaNedeni): void => {
+    gonder(neden === undefined ? { tur: 'oturumDustu' } : { tur: 'oturumDustu', neden });
   }, []);
 
   const deger = useMemo<OturumBaglamiDegeri>(

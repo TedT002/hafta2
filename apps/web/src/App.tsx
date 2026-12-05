@@ -68,7 +68,7 @@ function OturumKapisi(): ReactElement {
         </main>
       );
     case 'oturumsuz':
-      return <GirisSayfasi sonlandi={durum.sonlandi} />;
+      return <GirisSayfasi sonlandi={durum.sonlandi} neden={durum.neden} />;
     case 'sifreDegisimi':
       return <Kabuk oturum={durum.oturum} zorunluSifre />;
     case 'oturumlu':

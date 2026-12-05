@@ -5,11 +5,14 @@ import { SEKMELER, sekmeMi, type Sekme } from './urlDurumu';
 // Tek doğruluk kaynağı sunucudur: durum yalnızca `GET /oturum/ben` ve oturum uçlarının
 // yanıtlarından türetilir; rol URL'den veya depodan okunmaz.
 
+/** Oturumun kendiliğinden kapanma nedeni; yoksa genel "oturum sona erdi" mesajı gösterilir. */
+export type OturumSonlanmaNedeni = 'firmaPasiflestirildi';
+
 export type OturumDurumu =
   /** Sayfa yüklendi, `GET /oturum/ben` yanıtı bekleniyor. */
   | { tur: 'yukleniyor' }
   /** 401: giriş ekranı. `sonlandi` true ise oturum çalışırken düştü (kullanıcıya bilgi verilir). */
-  | { tur: 'oturumsuz'; sonlandi: boolean }
+  | { tur: 'oturumsuz'; sonlandi: boolean; neden?: OturumSonlanmaNedeni }
   /**
    * Geriye uyum: oturum uçları henüz yok (404). Uygulama bugünkü gibi çalışır:
    * rol bilgisi yoktur, tüm sekmeler görünür, giriş/çıkış arayüzü çizilmez.
@@ -26,7 +29,7 @@ export type OturumOlayi =
   | { tur: 'girisBasarili'; oturum: OturumDTO }
   | { tur: 'cikis' }
   /** Herhangi bir istekte 401 alındı. */
-  | { tur: 'oturumDustu' }
+  | { tur: 'oturumDustu'; neden?: OturumSonlanmaNedeni }
   /** Herhangi bir istekte 403 SIFRE_DEGISTIRILMELI alındı. */
   | { tur: 'sifreDegisimiGerekli' }
   | { tur: 'sifreDegisti'; oturum: OturumDTO }
@@ -91,6 +94,8 @@ export function oturumGecisi(durum: OturumDurumu, olay: OturumOlayi): OturumDuru
       return {
         tur: 'oturumsuz',
         sonlandi: durum.tur === 'oturumlu' || durum.tur === 'sifreDegisimi',
+        // Neden yalnızca verildiğinde yazılır: mevcut "oturum sona erdi" akışının biçimi değişmez.
+        ...(olay.neden !== undefined ? { neden: olay.neden } : {}),
       };
     case 'sifreDegisimiGerekli':
       // Bayrak sunucuda sonradan açıldıysa ekranı değiştirmek için yeni DTO gerekir;
