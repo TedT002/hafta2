@@ -21,10 +21,19 @@ import { loadTestConfig } from '../../src/config/env.js';
 import { rolEngeli } from '../../src/config/baslatma-korumasi.js';
 import { mevcutRolYetkileri } from '../../src/db/rol-denetimi.js';
 import { createTestApp, IZINLI_ORIGIN } from '../helpers/app.js';
+import { dunyaKur } from '../helpers/butunluk-fixtures.js';
 import { createTestPool, veriTabaniniTemizle } from '../helpers/db.js';
 import { govdeOku } from '../helpers/http.js';
 import { firmaOturumu, koordinatorOturumu, ogrenciOturumu, oturumlu } from '../helpers/oturum.js';
-import { firmaEkle, koordinatorEkle, kategoriEkle, yetkinlikEkle } from '../setup/fixtures.js';
+import {
+  firmaEkle,
+  koordinatorEkle,
+  kategoriEkle,
+  ogrenciYetkinlikEkle,
+  pozisyonYetkinlikEkle,
+  stajliBasvuruEkle,
+  yetkinlikEkle,
+} from '../setup/fixtures.js';
 
 const ROLLER_YOLU = fileURLToPath(new URL('../../../../db/roller.sql', import.meta.url));
 
@@ -331,5 +340,82 @@ describe('uygulama rolü (roller.sql)', () => {
       [firma.kullaniciId],
     );
     expect(sonrasi.rows[0]).toEqual({ n: 0 });
+  });
+
+  // Sütun düzeyi UPDATE (roller.sql): anahtar/FK sütunları değiştirilemez. Neden? staj.basvuru_id taşınırsa
+  // İK-22/İK-52 tutarsızlaşır; pozisyon.firma_id değişirse pozisyon başka firmaya devredilir.
+  it.each([
+    ['staj.basvuru_id', 'UPDATE staj SET basvuru_id = basvuru_id'],
+    ['basvuru.pozisyon_id', 'UPDATE basvuru SET pozisyon_id = pozisyon_id'],
+    ['basvuru.ogrenci_id', 'UPDATE basvuru SET ogrenci_id = ogrenci_id'],
+    ['pozisyon.firma_id', 'UPDATE pozisyon SET firma_id = firma_id'],
+    ['firma.kullanici_id', 'UPDATE firma SET kullanici_id = kullanici_id'],
+    ['pozisyon_yetkinlik.pozisyon_id', 'UPDATE pozisyon_yetkinlik SET pozisyon_id = pozisyon_id'],
+    ['ogrenci_yetkinlik.ogrenci_id', 'UPDATE ogrenci_yetkinlik SET ogrenci_id = ogrenci_id'],
+    ['ogrenci_yetkinlik.seviye_id', 'UPDATE ogrenci_yetkinlik SET seviye_id = seviye_id'],
+    ['ogrenci_yetkinlik.firma_durum', "UPDATE ogrenci_yetkinlik SET firma_durum = 'yok'"],
+    ['oturum.kullanici_id', 'UPDATE oturum SET kullanici_id = kullanici_id'],
+  ])('TC-22.80 [N] %s sütunu güncellenemez (42501, sütun düzeyi UPDATE)', async (_ad, sql) => {
+    expect(await sqlstate(uygulamaHavuzu, sql)).toBe('42501');
+  });
+
+  it('TC-22.81 [P] uygulamanın yazdığı her sütun güncellenebilir ve satır kilitleri (FOR UPDATE/SHARE/NO KEY UPDATE) alınabilir', async () => {
+    const d = await dunyaKur(yonetici);
+    const { basvuruId, stajId } = await stajliBasvuruEkle(yonetici, {
+      ogrenciId: d.ogrenciId,
+      pozisyonId: d.pozisyonId,
+    });
+    await pozisyonYetkinlikEkle(yonetici, { pozisyonId: d.pozisyonId, yetkinlikId: d.yetkinlikId });
+    await ogrenciYetkinlikEkle(yonetici, { ogrenciId: d.ogrenciId, yetkinlikId: d.yetkinlikId });
+    await firmaOturumu(yonetici, d.firma.firmaId);
+
+    // [tablo, güncellenecek sütunlar]: roller.sql'deki GRANT UPDATE listeleriyle birebir aynı olmalı.
+    const yazilanSutunlar: [string, string[]][] = [
+      ['firma', ['ad', 'sehir', 'web_sitesi', 'aciklama', 'sektor_id']],
+      ['pozisyon', ['baslik', 'aciklama', 'pozisyon_turu', 'calisma_sekli', 'sehir', 'aktif_mi']],
+      ['pozisyon_yetkinlik', ['min_seviye_id', 'min_onay_duzeyi_id', 'onem']],
+      ['basvuru', ['durum', 'karar_tarihi', 'karar_aciklama']],
+      ['staj', ['durum', 'baslangic_tarihi', 'bitis_tarihi']],
+      ['yetkinlik', ['ad', 'kategori_id', 'aciklama']],
+      [
+        'ogrenci_yetkinlik',
+        ['koordinator_durum', 'koordinator_karar_tarihi', 'koordinator_aciklama'],
+      ],
+      ['oturum', ['son_erisim']],
+      ['kullanici', ['aktif_mi', 'sifre_hash', 'sifre_degistirilmeli']],
+    ];
+    for (const [tablo, sutunlar] of yazilanSutunlar) {
+      for (const sutun of sutunlar) {
+        // SET sutun = sutun: değeri değiştirmeden yalnızca YETKİYİ sınar (CHECK/trigger tetiklenmez).
+        const sonuc = await uygulamaHavuzu.query(`UPDATE ${tablo} SET ${sutun} = ${sutun}`);
+        expect(sonuc.rowCount, `${tablo}.${sutun}`).toBeGreaterThan(0);
+      }
+    }
+
+    // Satır kilitleri: PostgreSQL tabloda en az bir sütunda UPDATE yetkisi ister (kilitlenen her tablo).
+    const kilitler = [
+      'SELECT 1 FROM firma FOR UPDATE',
+      'SELECT 1 FROM firma FOR SHARE',
+      'SELECT 1 FROM pozisyon FOR UPDATE',
+      'SELECT 1 FROM pozisyon FOR SHARE',
+      'SELECT 1 FROM basvuru FOR UPDATE',
+      'SELECT 1 FROM basvuru FOR SHARE',
+      'SELECT 1 FROM staj FOR UPDATE',
+      'SELECT 1 FROM ogrenci_yetkinlik FOR UPDATE',
+      'SELECT 1 FROM ogrenci FOR NO KEY UPDATE',
+      'SELECT 1 FROM koordinator FOR NO KEY UPDATE',
+      'SELECT 1 FROM kullanici FOR NO KEY UPDATE',
+    ];
+    for (const sql of kilitler) {
+      expect(await sqlstate(uygulamaHavuzu, sql), sql).toBeUndefined();
+    }
+
+    // Trigger yazımı (SECURITY INVOKER): staj tamamlanınca İK-51 başvuruyu 'kapandi' yapar (basvuru.durum yetkisi).
+    await uygulamaHavuzu.query("UPDATE staj SET durum = 'tamamlandi' WHERE staj_id = $1", [stajId]);
+    const durum = await yonetici.query<{ durum: string }>(
+      'SELECT durum FROM basvuru WHERE basvuru_id = $1',
+      [basvuruId],
+    );
+    expect(durum.rows[0]?.durum).toBe('kapandi');
   });
 });

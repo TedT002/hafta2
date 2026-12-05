@@ -683,7 +683,14 @@ CREATE TRIGGER trg_firma_ik39_sektor_kaldirma
 --   firma_durum = 'reddedildi'                                 → sayılmaz
 --   firma_durum = 'yok' ve koordinator_durum <> 'reddedildi'   → sayılır
 -- Anahtar alanlar (öğrenci, yetkinlik, seviye) UPDATE ile değiştirilirse de
--- kural atlatılamasın diye aynı kontrol çalışır.
+-- kural atlatılamasın diye aynı kontrol çalışır. Aynı şekilde kaydı SAYILMAYAN
+-- durumdan SAYILAN duruma geçiren durum değişiklikleri de denetlenir
+-- (koordinator_durum reddedildi → bekliyor, firma_durum reddedildi → yok ...):
+-- aksi halde reddedilmiş düşük seviyeli kayıt, yüksek seviye varken "geri
+-- alınarak" kuralı atlatırdı. Sayılan → sayılan (örn. bekliyor → onaylandi)
+-- veya sayılmayan → sayılmayan geçişler yeni bir çakışma doğurmaz; atlanır.
+-- Uygulama bu geçişi zaten önceden denetleyip 409 verir (reddi geri alma);
+-- trigger yalnızca doğrudan SQL / mantık hatasına karşı savunmadır.
 -- -----------------------------------------------------------------------------
 CREATE FUNCTION fn_ik04_seviye_artisi_kontrol()
 RETURNS trigger
@@ -693,9 +700,15 @@ AS $$
 DECLARE
     v_en_yuksek  seviye.seviye_id%TYPE;
 BEGIN
+    -- Kayıt sayılıyor mu? (sözlük 3.5 / İK-47): firma onaylı veya firma karar vermemiş ve koordinatör reddetmemiş.
+    -- Yalnızca UPDATE'te "eskiden sayılmıyordu, şimdi sayılıyor" geçişi önemlidir.
     IF TG_OP = 'UPDATE'
        AND (NEW.ogrenci_id, NEW.yetkinlik_id, NEW.seviye_id)
            IS NOT DISTINCT FROM (OLD.ogrenci_id, OLD.yetkinlik_id, OLD.seviye_id)
+       AND NOT (    NOT (OLD.firma_durum = 'onaylandi'
+                         OR (OLD.firma_durum = 'yok' AND OLD.koordinator_durum <> 'reddedildi'))
+                AND     (NEW.firma_durum = 'onaylandi'
+                         OR (NEW.firma_durum = 'yok' AND NEW.koordinator_durum <> 'reddedildi')))
     THEN
         RETURN NEW;
     END IF;
@@ -735,7 +748,7 @@ $$;
 COMMENT ON FUNCTION fn_ik04_seviye_artisi_kontrol() IS 'İK-04: yeni seviye, sayılan (reddedilmemiş) en yüksek seviyeden büyük olmalı.';
 
 CREATE TRIGGER trg_ogrenci_yetkinlik_ik04_seviye
-    BEFORE INSERT OR UPDATE OF ogrenci_id, yetkinlik_id, seviye_id ON ogrenci_yetkinlik
+    BEFORE INSERT OR UPDATE OF ogrenci_id, yetkinlik_id, seviye_id, koordinator_durum, firma_durum ON ogrenci_yetkinlik
     FOR EACH ROW EXECUTE FUNCTION fn_ik04_seviye_artisi_kontrol();
 
 -- -----------------------------------------------------------------------------
@@ -891,6 +904,16 @@ BEGIN
         RETURN NEW;
     END IF;
 
+    -- Staj oluştuktan sonra başka başvuruya TAŞINAMAZ: taşıma, eski başvurunun İK-22/İK-23 durumunu ve
+    -- yeni başvurunun İK-51 kapanışını tutarsız bırakırdı. (Mesaj, uygulamanın pg-error-map eşlemesindeki
+    -- /yalnızca kabul edilmiş başvurudan/ kalıbını taşır: 500'e düşmez, 422 verir.) Yetki katmanından (roller.sql sütun düzeyi
+    -- UPDATE) bağımsız ikinci savunma hattıdır; yanlış başvuruya açılan staj silinip yeniden oluşturulmalıdır.
+    IF TG_OP = 'UPDATE' THEN
+        RAISE EXCEPTION 'İK-23: Staj yalnızca kabul edilmiş başvurudan oluşturulabilir; oluşmuş stajın başvurusu değiştirilemez (staj_id=%, basvuru_id % → %)',
+                        OLD.staj_id, OLD.basvuru_id, NEW.basvuru_id
+              USING ERRCODE = 'check_violation';
+    END IF;
+
     SELECT b.durum
       INTO v_durum
       FROM basvuru AS b
@@ -907,7 +930,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION fn_ik23_staj_basvuru_kontrol() IS 'İK-23: staj yalnızca kabul edilmiş başvurudan oluşur.';
+COMMENT ON FUNCTION fn_ik23_staj_basvuru_kontrol() IS 'İK-23: staj yalnızca kabul edilmiş başvurudan oluşur; staj.basvuru_id sonradan değiştirilemez.';
 
 CREATE TRIGGER trg_staj_ik23_kabul_basvuru
     BEFORE INSERT OR UPDATE OF basvuru_id ON staj

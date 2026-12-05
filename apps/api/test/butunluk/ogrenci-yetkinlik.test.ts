@@ -277,6 +277,85 @@ describe('TC-07.x: seviye yalnızca artar (FR-07, AC-05.x, İK-04, İK-46, İK-4
     });
   });
 
+  it("TC-07.8 [N] reddedilmiş kaydı yeniden 'sayılan' yapan durum geçişi de İK-04'e takılır: koordinatör reddi geri alma ve firma reddi kaldırma, daha yüksek sayılan kayıt varken (trg_ogrenci_yetkinlik_ik04_seviye)", async () => {
+    // Neden? İleri sayılırken reddedilmiş Orta eklenebilir (TC-07.4); ama Orta'nın reddi sonradan geri alınırsa
+    // seviye_id değişmeden kayıt yeniden sayılır ve "seviye yalnızca artar" kuralı atlatılırdı.
+    await dunyaIleIslem(havuz, async (c, d) => {
+      const ortaId = await kayit(c, d, ORTA, { koordinatorDurum: 'reddedildi' });
+      await kayit(c, d, ILERI);
+      await savepointIcinde(c, async () => {
+        await expectIkIhlali(
+          query(
+            c,
+            `UPDATE ogrenci_yetkinlik
+                SET koordinator_durum = 'bekliyor', koordinator_karar_tarihi = NULL, koordinator_aciklama = NULL
+              WHERE ogrenci_yetkinlik_id = $1`,
+            [ortaId],
+          ),
+          { ik: 'İK-04' },
+        );
+      });
+    });
+
+    await dunyaIleIslem(havuz, async (c, d) => {
+      await stajKur(c, d);
+      const ortaId = await kayit(c, d, ORTA, {
+        koordinatorDurum: 'onaylandi',
+        firmaDurum: 'reddedildi',
+        onaylayanFirmaId: d.firma.firmaId,
+      });
+      await kayit(c, d, ILERI);
+      await expectIkIhlali(
+        query(
+          c,
+          `UPDATE ogrenci_yetkinlik
+              SET firma_durum = 'yok', onaylayan_firma_id = NULL, firma_karar_tarihi = NULL, firma_aciklama = NULL
+            WHERE ogrenci_yetkinlik_id = $1`,
+          [ortaId],
+        ),
+        { ik: 'İK-04' },
+      );
+    });
+  });
+
+  it("TC-07.8 [P] daha yüksek sayılan kayıt yokken reddi geri alma geçer; sayılan → sayılan ve sayılmayan → sayılmayan geçişleri trigger'a takılmaz", async () => {
+    await dunyaIleIslem(havuz, async (c, d) => {
+      const ortaId = await kayit(c, d, ORTA, { koordinatorDurum: 'reddedildi' });
+      // Sayılmayan → sayılan, ama çakışan yüksek kayıt yok: serbest.
+      await query(
+        c,
+        `UPDATE ogrenci_yetkinlik
+            SET koordinator_durum = 'bekliyor', koordinator_karar_tarihi = NULL, koordinator_aciklama = NULL
+          WHERE ogrenci_yetkinlik_id = $1`,
+        [ortaId],
+      );
+      // Yüksek sayılan kayıt eklendikten sonra sayılan → sayılan (bekliyor → onaylandi) engellenmez.
+      await kayit(c, d, ILERI);
+      await query(
+        c,
+        `UPDATE ogrenci_yetkinlik
+            SET koordinator_durum = 'onaylandi', koordinator_karar_tarihi = now()
+          WHERE ogrenci_yetkinlik_id = $1`,
+        [ortaId],
+      );
+    });
+
+    await dunyaIleIslem(havuz, async (c, d) => {
+      // Sayılmayan → sayılmayan: koordinatör ret → firma ret (kayıt hep sayılmıyor), İleri varken bile serbest.
+      await stajKur(c, d);
+      const ortaId = await kayit(c, d, ORTA, { koordinatorDurum: 'reddedildi' });
+      await kayit(c, d, ILERI);
+      await query(
+        c,
+        `UPDATE ogrenci_yetkinlik
+            SET firma_durum = 'reddedildi', onaylayan_firma_id = $2, firma_karar_tarihi = now(),
+                firma_aciklama = 'Test firma ret'
+          WHERE ogrenci_yetkinlik_id = $1`,
+        [ortaId, d.firma.firmaId],
+      );
+    });
+  });
+
   it('TC-07.7 [N] reddedilmiş Orta varken tekrar Orta: UNIQUE keser, öğrenci önce silmelidir (İK-46)', async () => {
     await dunyaIleIslem(havuz, async (c, d) => {
       await kayit(c, d, ORTA, { koordinatorDurum: 'reddedildi' });
