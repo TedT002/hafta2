@@ -18,11 +18,11 @@ Bu belge `docs/api/crud-api.md` sözleşmesinin tamamlayıcısıdır. Zarf, sayf
 
 ## 1. Uç nokta özeti
 
-| Metot ve yol | Amaç | Yetki kuralı (yer tutucu) | Başarı |
+| Metot ve yol | Amaç | Yetki kuralı | Başarı |
 |---|---|---|---|
 | `POST /api/v1/basvurular` | Pozisyona başvuru oluştur | `OGRENCI_KENDISI` | 201 |
-| `GET /api/v1/basvurular` | Başvuruları filtreli listele | `OTURUM_GEREKLI` | 200 |
-| `GET /api/v1/basvurular/:id` | Tek başvuru | `OTURUM_GEREKLI` | 200 |
+| `GET /api/v1/basvurular` | Başvuruları filtreli listele | `KAPSAMLI_OKUMA` | 200 |
+| `GET /api/v1/basvurular/:id` | Tek başvuru | `KAPSAMLI_OKUMA` | 200 |
 | `POST /api/v1/basvurular/:id/geri-cek` | Beklemedeki başvuruyu geri çek | `OGRENCI_KENDISI` | 200 |
 | `POST /api/v1/basvurular/:id/reddet` | Firma gerekçeli ret | `FIRMA_SAHIBI` | 200 |
 | `POST /api/v1/ogrenciler` | Öğrenci kaydı (hesap + profil + koordinatör ataması) | `HERKESE_ACIK` | 201 |
@@ -108,7 +108,7 @@ Hatalar:
 
 ## 4. `GET /api/v1/basvurular` ve `GET /api/v1/basvurular/:id`
 
-Gereksinim: FR-31 (öğrencinin başvuruları, geçmiş dahil), AC-17.3 (firmanın gelen başvuruları; firma kapsamı #22'de oturumdan).
+Gereksinim: FR-31 (öğrencinin başvuruları, geçmiş dahil), AC-17.3 (firmanın gelen başvuruları; firma kapsamı oturumdan zorlanır).
 
 Sorgu:
 
@@ -124,7 +124,7 @@ Sorgu:
 - Tek sorgu: başvuru ⋈ öğrenci ⋈ pozisyon ⋈ firma, `LEFT JOIN staj`. Döngü içinde sorgu yoktur (N+1 yok).
 - Yanıt 200: `{ veri: BasvuruDTO[], sayfalama }`. Filtre eşleşmezse boş liste.
 - Hatalar: 422 (sorgu doğrulama). Tekil uçta 400, 404.
-- Kapsam notu: öğrencinin yalnızca kendi başvurularını, firmanın yalnızca kendi pozisyonlarına gelenleri görmesi (IDOR koruması) #22'de oturumdan zorlanacaktır; şimdilik filtreler istemciden gelir.
+- Kapsam notu: öğrencinin yalnızca kendi başvurularını, firmanın yalnızca kendi pozisyonlarına gelenleri görmesi (IDOR koruması) oturumdan zorlanır (`docs/api/kimlik-ve-yetki-api.md` 6.6); istemciden gelen filtreler kapsamı genişletemez.
 
 ---
 
@@ -132,7 +132,7 @@ Sorgu:
 
 Gereksinim: FR-20, AC-16.4 · İK-21.
 
-Gövde yoktur (boş gövde veya `{}` kabul edilir; başka alan 422). Öğrenci kimliği #22'de oturumdan doğrulanacaktır.
+Gövde yoktur (boş gövde veya `{}` kabul edilir; başka alan 422). Öğrenci kimliği oturumdan alınır ve başvurunun sahibi olduğu kilit sonrası doğrulanır.
 
 Servis akışı (tek transaction):
 
@@ -167,7 +167,7 @@ Servis akışı (tek transaction):
 4. Staj kaydı OLUŞTURULMAZ (AC-17.2). Başvurunun stajı olmadığı için yanıtta `staj: null` döner.
 5. Güncel başvuru okunur.
 
-Firmanın yalnızca kendi pozisyonlarına gelen başvurulara karar vermesi (İK-20) #22'de oturumdan zorlanacaktır. Firma pasif olsa da bekleyen başvuruların reddi serbesttir (firma pasifleştirme zaten tümünü reddeder; tek tek ret zararsızdır).
+Firmanın yalnızca kendi pozisyonlarına gelen başvurulara karar vermesi (İK-20) oturumdan zorlanır; başka firmanın başvurusu 404 döner. Firma pasif olsa da bekleyen başvuruların reddi serbesttir (firma pasifleştirme zaten tümünü reddeder; tek tek ret zararsızdır).
 
 Yanıt 200: `BasvuruDTO` (`durum: "ret"`, `karar_tarihi` dolu, `karar_aciklama` gerekçe).
 
@@ -243,7 +243,7 @@ Yanıt 201: `OgrenciKayitDTO`, `Location` başlığı yoktur (bölüm 1.1).
 }
 ```
 
-Yanıtta `kullanici_adi`, `eposta`, `sifre`, `sifre_hash` bulunmaz (NFR-09). Kayıt sonrası giriş #22 kapsamındadır.
+Yanıtta `kullanici_adi`, `eposta`, `sifre`, `sifre_hash` bulunmaz (NFR-09). Kayıt sonrası otomatik giriş yapılmaz; kullanıcı `POST /oturum/giris` ile giriş yapar.
 
 Hatalar:
 
@@ -259,7 +259,7 @@ Hatalar:
 
 Birden çok çakışma aynı istekte varsa (ör. hem kullanıcı adı hem öğrenci numarası kullanılmış) ilk karşılaşılan döner: sıra `kullanici_adi`/`eposta` (kullanıcı eklenirken), sonra `ogrenci_no`. İstemci düzeltip yeniden gönderir.
 
-Güvenlik notları: parola yalnızca hash olarak yazılır, log'a girmez; `rol` gövdeden alınmaz (mass assignment kapalı); tüm SQL sabit ve parametrelidir. Kayıt ucu kimliksiz olduğundan kötüye kullanım (kitlesel hesap açma, kullanıcı adı/e-posta/öğrenci numarası deneme) için hız sınırlaması #22 ile birlikte değerlendirilmelidir (açık risk). Çakışma mesajları hesabın varlığını açığa çıkarır; bu, AC-25.3 gereği alan belirten bir davranıştır.
+Güvenlik notları: parola yalnızca hash olarak yazılır, log'a girmez; `rol` gövdeden alınmaz (mass assignment kapalı); tüm SQL sabit ve parametrelidir. Kayıt ucu kimliksiz olduğundan kötüye kullanım (kitlesel hesap açma, kullanıcı adı/e-posta/öğrenci numarası deneme) için `kayit` hız sınırı kovası uygulanır (`POST /firmalar` ile ortak kova). Çakışma mesajları hesabın varlığını açığa çıkarır; bu, AC-25.3 gereği alan belirten bir davranıştır.
 
 ---
 

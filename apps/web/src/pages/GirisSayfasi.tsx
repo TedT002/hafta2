@@ -6,7 +6,12 @@ import { useOturum } from '../oturum/OturumBaglami';
 import { ApiIstemciHatasi, hatayiNormalizeEt } from '../utils/hataMesajlari';
 import { alanOzellikleri, ilkHataliAlanaOdaklan } from '../utils/erisilebilirlik';
 import { girisDogrula } from '../utils/dogrulama';
-import { girisHataMesaji } from '../utils/oturumMesajlari';
+import type { OturumSonlanmaNedeni } from '../utils/oturum';
+import {
+  FIRMA_PASIFLESTIRILDI_MESAJI,
+  OTURUM_SONA_ERDI_MESAJI,
+  girisHataMesaji,
+} from '../utils/oturumMesajlari';
 
 type Gorunum = 'giris' | 'firma-kayit' | 'ogrenci-kayit';
 
@@ -44,7 +49,13 @@ function KayitKarti({
  * Giriş ekranı: ortada tek kart. Hata mesajı bilerek GENEL tutulur ("Kullanıcı adı veya şifre
  * hatalı"): hangi alanın yanlış olduğu ya da hesabın pasif olduğu sızdırılmaz (AC-01.2/01.3).
  */
-export function GirisSayfasi({ sonlandi }: { sonlandi: boolean }): ReactElement {
+export function GirisSayfasi({
+  sonlandi,
+  neden,
+}: {
+  sonlandi: boolean;
+  neden?: OturumSonlanmaNedeni;
+}): ReactElement {
   const { giris } = useOturum();
   const [kullaniciAdi, setKullaniciAdi] = useState('');
   const [sifre, setSifre] = useState('');
@@ -152,7 +163,9 @@ export function GirisSayfasi({ sonlandi }: { sonlandi: boolean }): ReactElement 
         )}
         {sonlandi && genelHata === null && kayitBilgisi === null && (
           <div className="uyari-kutusu uyari-bilgi" role="status">
-            Oturumunuz sona erdi. Lütfen yeniden giriş yapın.
+            {neden === 'firmaPasiflestirildi'
+              ? FIRMA_PASIFLESTIRILDI_MESAJI
+              : OTURUM_SONA_ERDI_MESAJI}
           </div>
         )}
         {genelHata !== null && (

@@ -40,6 +40,14 @@ const DURUM_SECENEKLERI: readonly { deger: StajDurum; etiket: string }[] = [
   { deger: 'iptal', etiket: 'İptal' },
 ];
 
+interface UygulananFiltre {
+  durum: string;
+  firmaId: string;
+  ogrenciId: string;
+}
+
+const BOS_FILTRE: UygulananFiltre = { durum: '', firmaId: '', ogrenciId: '' };
+
 export function StajlarSayfasi(): ReactElement {
   const oturum = useAktifOturum();
   const yetenekler = rolYetenekleri(oturum?.rol ?? null);
@@ -66,6 +74,10 @@ export function StajlarSayfasi(): ReactElement {
   const [filtreDurum, setFiltreDurum] = useState<string>('');
   const [filtreFirmaId, setFiltreFirmaId] = useState<string>('');
   const [filtreOgrenciId, setFiltreOgrenciId] = useState<string>('');
+  // UYGULANAN filtre: formdaki taslak değerlerden ayrı tutulur ve yalnızca "Filtrele" / "Temizle"
+  // ile güncellenir. Sayfalama, yenileme ve "Tekrar Dene" bunu kullanır; aksi hâlde "Filtrele"ye
+  // basılmamış taslak seçim, başka bir filtrenin 2. sayfasını getirirdi.
+  const [uygulananFiltre, setUygulananFiltre] = useState<UygulananFiltre>(BOS_FILTRE);
   const [filtreAlanHatasi, setFiltreAlanHatasi] = useState<string | undefined>(undefined);
 
   // Güncelleme formu
@@ -196,7 +208,12 @@ export function StajlarSayfasi(): ReactElement {
       setYeniBaslangic('');
       setYeniBitis('');
       setYeniKararAciklama('');
-      await listeyiGetir(0, filtreDurum, filtreFirmaId, filtreOgrenciId);
+      await listeyiGetir(
+        0,
+        uygulananFiltre.durum,
+        uygulananFiltre.firmaId,
+        uygulananFiltre.ogrenciId,
+      );
     } catch (err) {
       const apiHata = hatayiNormalizeEt(err);
       setYeniHatasi(apiHata);
@@ -248,7 +265,12 @@ export function StajlarSayfasi(): ReactElement {
       setGuncelleBaslangic(guncellenen.baslangic_tarihi);
       setGuncelleBitis(guncellenen.bitis_tarihi ?? '');
       setGuncelleDurum(guncellenen.durum);
-      await listeyiGetir(sayfalama.offset, filtreDurum, filtreFirmaId, filtreOgrenciId);
+      await listeyiGetir(
+        sayfalama.offset,
+        uygulananFiltre.durum,
+        uygulananFiltre.firmaId,
+        uygulananFiltre.ogrenciId,
+      );
     } catch (err) {
       const apiHata = hatayiNormalizeEt(err);
       setGuncelleHatasi(apiHata);
@@ -299,7 +321,12 @@ export function StajlarSayfasi(): ReactElement {
             setListeHatasi(null);
           }}
           tekrarDene={() => {
-            void listeyiGetir(sayfalama.offset, filtreDurum, filtreFirmaId, filtreOgrenciId);
+            void listeyiGetir(
+              sayfalama.offset,
+              uygulananFiltre.durum,
+              uygulananFiltre.firmaId,
+              uygulananFiltre.ogrenciId,
+            );
           }}
         />
 
@@ -307,6 +334,12 @@ export function StajlarSayfasi(): ReactElement {
           className="filtre-formu"
           onSubmit={(e) => {
             e.preventDefault();
+            // Taslak değerler yalnızca burada "uygulanan" olur.
+            setUygulananFiltre({
+              durum: filtreDurum,
+              firmaId: filtreFirmaId,
+              ogrenciId: filtreOgrenciId,
+            });
             void listeyiGetir(0, filtreDurum, filtreFirmaId, filtreOgrenciId);
           }}
         >
@@ -372,6 +405,7 @@ export function StajlarSayfasi(): ReactElement {
                 setFiltreFirmaId('');
                 setFiltreOgrenciId('');
                 setFiltreAlanHatasi(undefined);
+                setUygulananFiltre(BOS_FILTRE);
                 void listeyiGetir(0, '', '', '');
               }}
             >
@@ -440,7 +474,12 @@ export function StajlarSayfasi(): ReactElement {
           sayfalama={sayfalama}
           yukleniyor={yukleniyor}
           onSayfaDegis={(yeniOffset) => {
-            void listeyiGetir(yeniOffset, filtreDurum, filtreFirmaId, filtreOgrenciId);
+            void listeyiGetir(
+              yeniOffset,
+              uygulananFiltre.durum,
+              uygulananFiltre.firmaId,
+              uygulananFiltre.ogrenciId,
+            );
           }}
         />
       </section>

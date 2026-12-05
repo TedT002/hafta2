@@ -23,6 +23,7 @@ import {
   listSeviyeler,
   lockBekleyenler,
   lockKayit,
+  kayitOgrenciKimligiOku,
   reddiGeriAlmaCakismasiVarMi,
   lockOgrenci,
   lockOgrencininKaydi,
@@ -203,7 +204,18 @@ export function createOgrenciYetkinlikService(
     await islemde('guncelleme', () =>
       withTransaction(pool, async (client) => {
         tampon.sifirla();
-        // Sahiplik kilitle aynı ifadede (kayıt → öğrenci → koordinatör); kapsam dışı = 404.
+        // Kilit sırası kuralı: önce öğrenci, sonra kayıt (bkz. lockOgrenci). Bu yüzden ogrenci_id
+        // kilitsiz okunur; aksi halde kayıt→öğrenci sırası, öğrenci→kayıt sırasıyla çalışan ekleme/silme
+        // akışlarıyla deadlock üretebilirdi. Kapsam dışı/yok kayıt burada da 404'tür.
+        const ogrenciId = await kayitOgrenciKimligiOku(client, id, koordinatorId);
+        if (ogrenciId === null) throw kayitBulunamadi(MESAJ.ogrenciYetkinlik.bulunamadi);
+        const ogrenciKilitli = await lockOgrenci(client, ogrenciId, {
+          ogrenci_id: null,
+          koordinator_id: koordinatorId,
+        });
+        if (!ogrenciKilitli) throw kayitBulunamadi(MESAJ.ogrenciYetkinlik.bulunamadi);
+        // Kilitten SONRA yeniden doğrula: kayıt bu arada silinmiş/devredilmiş olabilir. Durum da
+        // buradaki (kilitli) satırdan okunur, bu yüzden bayat değildir.
         const kayit = await lockKayit(client, id, koordinatorId);
         if (kayit === null) throw kayitBulunamadi(MESAJ.ogrenciYetkinlik.bulunamadi);
         if (!gecerliMi(kayit.koordinator_durum)) {

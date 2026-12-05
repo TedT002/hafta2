@@ -12,6 +12,7 @@
 |---|---|---|---|
 | v0.1 | 28.11.2026 | İlk taslak: normalize edilmemiş görünümden 3NF'ye ayrıştırma, 16 tablonun fonksiyonel bağımlılık ve normal form gerekçesi, türetilmiş veriler | Tahir TAŞ |
 | v0.2 | 28.11.2026 | `basvuru.durum = 'kapandi'` bilinçli tekrar olarak eklendi (sözlük v0.8, İK-51) | Tahir TAŞ |
+| v0.3 | 05.12.2026 | Benzersiz ifade gösterimi şemadaki `COLLATE "und-x-icu"` biçimine uyduruldu | Tarık Kılıç |
 
 > Bu belge şemanın neden en az 3NF düzeyinde olduğunu gerekçelendirir. Tablo ve alan tanımları için esas belge `06-veri-sozlugu.md`'dir.
 
@@ -142,7 +143,7 @@ Her tabloda: aday anahtarlar, anahtar dışı alanların bağımlılığı ve 1N
 
 | # | Tablo | Aday anahtarlar | Fonksiyonel bağımlılıklar | 1NF | 2NF | 3NF | Gerekçe |
 |---|---|---|---|:-:|:-:|:-:|---|
-| 1 | `kullanici` | `kullanici_id`; `lower(kullanici_adi)`; `lower(eposta)` | `kullanici_id → kullanici_adi, eposta, sifre_hash, rol, aktif_mi, sifre_degistirilmeli, olusturma_tarihi` | ✓ | ✓ | ✓ | Yalnızca hesap bilgileri; profil alanları rol tablolarında. Anahtar dışı alanlar birbirini belirlemez |
+| 1 | `kullanici` | `kullanici_id`; `lower(kullanici_adi COLLATE "und-x-icu")`; `lower(eposta COLLATE "und-x-icu")` | `kullanici_id → kullanici_adi, eposta, sifre_hash, rol, aktif_mi, sifre_degistirilmeli, olusturma_tarihi` | ✓ | ✓ | ✓ | Yalnızca hesap bilgileri; profil alanları rol tablolarında. Anahtar dışı alanlar birbirini belirlemez |
 | 2 | `koordinator` | `koordinator_id`; `kullanici_id` | `koordinator_id → kullanici_id, ad, soyad, unvan, bolum` | ✓ | ✓ | ✓ | `bolum` metni koordinatörün kendi bilgisidir; başka alan üzerinden türemez |
 | 3 | `ogrenci` | `ogrenci_id`; `kullanici_id`; `ogrenci_no` | `ogrenci_id → kullanici_id, koordinator_id, ogrenci_no, ad, soyad, bolum, sinif, hakkimda, cv_dosya_yolu` | ✓ | ✓ | ✓ | Koordinatörün adı/unvanı tutulmaz, yalnızca `koordinator_id` (3.3). Yetkinlikler ayrı tabloda (1NF) |
 | 4 | `sektor` | `sektor_id`; `ad` | `sektor_id → ad, aciklama` | ✓ | ✓ | ✓ | Sözlük tablosu |

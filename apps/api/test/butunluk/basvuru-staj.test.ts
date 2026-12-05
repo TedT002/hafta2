@@ -331,6 +331,44 @@ describe('TC-21.x: başvuru kabulü ve staj (FR-21, İK-22, İK-23, İK-24)', ()
     });
   });
 
+  it('TC-21.6 [N] oluşmuş stajın basvuru_id değeri değiştirilemez: başka kabul başvurusuna bile taşınamaz (trg_staj_ik23_kabul_basvuru, İK-23)', async () => {
+    // Neden? Taşıma, eski başvurunun İK-22 (kabul ama stajsız) ve yeni başvurunun İK-51 kapanışını tutarsız
+    // bırakırdı. Yetki katmanı (roller.sql) da bu sütunu kapatır; trigger ikinci savunma hattıdır.
+    await dunyaIleIslem(havuz, async (c, d) => {
+      const { stajId } = await stajliBasvuruIslemde(c, {
+        ogrenciId: d.ogrenciId,
+        pozisyonId: d.pozisyonId,
+      });
+      const baskaBasvuru = await basvuruEkle(c, {
+        ogrenciId: d.ogrenciId,
+        pozisyonId: await pozisyonEkle(c, { firmaId: d.firma.firmaId }),
+      });
+      await query(
+        c,
+        "UPDATE basvuru SET durum = 'kabul', karar_tarihi = now() WHERE basvuru_id = $1",
+        [baskaBasvuru],
+      );
+      await expectIkIhlali(
+        query(c, 'UPDATE staj SET basvuru_id = $2 WHERE staj_id = $1', [stajId, baskaBasvuru]),
+        { ik: 'İK-23' },
+      );
+    });
+  });
+
+  it("TC-21.6 [P] basvuru_id'yi aynı değerle yazan UPDATE ve staj diğer alanlarının güncellenmesi serbesttir", async () => {
+    await dunyaIleIslem(havuz, async (c, d) => {
+      const { basvuruId, stajId } = await stajliBasvuruIslemde(c, {
+        ogrenciId: d.ogrenciId,
+        pozisyonId: d.pozisyonId,
+      });
+      await query(c, 'UPDATE staj SET basvuru_id = $2, bitis_tarihi = $3 WHERE staj_id = $1', [
+        stajId,
+        basvuruId,
+        '2027-06-01',
+      ]);
+    });
+  });
+
   it('TC-21.5 [P] ret: karar tarihi ve gerekçe yazılır, staj oluşmaz (AC-17.2)', async () => {
     await dunyaIleIslem(havuz, async (c, d) => {
       const id = await basvuruEkle(c, { ogrenciId: d.ogrenciId, pozisyonId: d.pozisyonId });

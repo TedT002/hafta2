@@ -34,6 +34,13 @@ import { asiriOffsetDuzelt } from '../utils/sayfalama';
 
 const SAYFA_BOYUTU = 10;
 
+interface UygulananFiltre {
+  kategori: string;
+  ara: string;
+}
+
+const BOS_FILTRE: UygulananFiltre = { kategori: '', ara: '' };
+
 export function YetkinliklerSayfasi(): ReactElement {
   // Yazma (POST/PATCH/DELETE /yetkinlikler) yalnızca koordinatöre açıktır; diğer roller salt okur.
   const yazabilir = rolYetenekleri(useAktifOturum()?.rol ?? null).yetkinlikYazabilir;
@@ -54,6 +61,9 @@ export function YetkinliklerSayfasi(): ReactElement {
   // Filtreler
   const [filtreKategori, setFiltreKategori] = useState<string>('');
   const [filtreAra, setFiltreAra] = useState<string>('');
+  // UYGULANAN filtre: taslaktan ayrıdır, yalnızca "Filtrele" / "Temizle" ile güncellenir.
+  // Sayfalama, ekle/sil sonrası yenileme ve "Tekrar Dene" bunu kullanır (taslağı değil).
+  const [uygulananFiltre, setUygulananFiltre] = useState<UygulananFiltre>(BOS_FILTRE);
 
   // Ekle / Düzenle formu
   // Düzenlenen kaydın kendisi tutulur: PATCH için başlangıç değeriyle fark alınır.
@@ -206,7 +216,7 @@ export function YetkinliklerSayfasi(): ReactElement {
         setBasari(`“${guncellenen.ad}” yetkinliği güncellendi.`);
       }
       formuSifirla();
-      await listeyiGetir(sayfalama.offset, filtreKategori, filtreAra);
+      await listeyiGetir(sayfalama.offset, uygulananFiltre.kategori, uygulananFiltre.ara);
     } catch (err) {
       const apiHata = hatayiNormalizeEt(err);
       setFormHatasi(apiHata);
@@ -231,7 +241,7 @@ export function YetkinliklerSayfasi(): ReactElement {
         formuSifirla();
       }
       // Aynı sayfada kalınır; sayfa boşaldıysa listeyiGetir son geçerli sayfaya düşer.
-      await listeyiGetir(sayfalama.offset, filtreKategori, filtreAra);
+      await listeyiGetir(sayfalama.offset, uygulananFiltre.kategori, uygulananFiltre.ara);
     } catch (err) {
       setIslemHatasi(hatayiNormalizeEt(err));
     } finally {
@@ -272,7 +282,7 @@ export function YetkinliklerSayfasi(): ReactElement {
             setListeHatasi(null);
           }}
           tekrarDene={() => {
-            void listeyiGetir(sayfalama.offset, filtreKategori, filtreAra);
+            void listeyiGetir(sayfalama.offset, uygulananFiltre.kategori, uygulananFiltre.ara);
             if (kategoriler.length === 0) {
               void kategorileriYukle();
             }
@@ -283,6 +293,7 @@ export function YetkinliklerSayfasi(): ReactElement {
           className="filtre-formu"
           onSubmit={(e) => {
             e.preventDefault();
+            setUygulananFiltre({ kategori: filtreKategori, ara: filtreAra });
             void listeyiGetir(0, filtreKategori, filtreAra);
           }}
         >
@@ -327,6 +338,7 @@ export function YetkinliklerSayfasi(): ReactElement {
               onClick={() => {
                 setFiltreKategori('');
                 setFiltreAra('');
+                setUygulananFiltre(BOS_FILTRE);
                 void listeyiGetir(0, '', '');
               }}
             >
@@ -415,7 +427,7 @@ export function YetkinliklerSayfasi(): ReactElement {
           yukleniyor={yukleniyor}
           onSayfaDegis={(yeniOffset) => {
             setOnayBekleyenId(null);
-            void listeyiGetir(yeniOffset, filtreKategori, filtreAra);
+            void listeyiGetir(yeniOffset, uygulananFiltre.kategori, uygulananFiltre.ara);
           }}
         />
       </section>

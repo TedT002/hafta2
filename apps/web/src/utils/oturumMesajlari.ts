@@ -17,3 +17,7 @@ export function girisHataMesaji(httpDurum: number, sunucuMesaji: string): string
   if (httpDurum === 403) return 'İstek doğrulanamadı. Sayfayı yenileyip tekrar deneyin.';
   return GIRIS_BEKLENMEYEN;
 }
+
+/** Oturum kendiliğinden kapandığında giriş ekranında gösterilen bilgi metinleri. */
+export const OTURUM_SONA_ERDI_MESAJI = 'Oturumunuz sona erdi. Lütfen yeniden giriş yapın.';
+export const FIRMA_PASIFLESTIRILDI_MESAJI = 'Firma hesabınız pasifleştirildi.';

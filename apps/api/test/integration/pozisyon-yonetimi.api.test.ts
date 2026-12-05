@@ -75,6 +75,23 @@ async function firmaKur(parametre?: Parameters<typeof firmaEkle>[1]) {
   return firma;
 }
 
+// Uygulama havuzunun (application_name 'staj-api') kilitte bekleyen bağlantısı görünene dek yoklar.
+async function kilitteBekleyeniBekle(): Promise<void> {
+  const bitis = Date.now() + 4_000;
+  while (Date.now() < bitis) {
+    const sonuc = await havuz.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+         FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND application_name = 'staj-api'
+          AND wait_event_type = 'Lock'`,
+    );
+    if ((sonuc.rows[0]?.n ?? 0) >= 1) return;
+    await new Promise((coz) => setTimeout(coz, 25));
+  }
+  throw new Error('DELETE isteği kilitte beklemedi');
+}
+
 beforeAll(() => {
   havuz = createTestPool();
   app = createTestApp(havuz);
@@ -388,8 +405,15 @@ describe('DELETE /pozisyonlar/:id (pasifleştirme, AC-15.4)', () => {
         ogrenciler[0],
         pozisyonId,
       ]);
-      const bekleyenIstek = f.delete(`${YOL}/${String(pozisyonId)}`).then((y) => y);
-      await new Promise((coz) => setTimeout(coz, 300));
+      let bitti = false;
+      const bekleyenIstek = f.delete(`${YOL}/${String(pozisyonId)}`).then((y) => {
+        bitti = true;
+        return y;
+      });
+      // Sabit uyku yerine DELETE'in GERÇEKTEN kilitte beklediği doğrulanır (pg_stat_activity yoklaması);
+      // aksi halde istek henüz kilide ulaşmadan COMMIT olursa test yarışı hiç sınamadan geçerdi.
+      await kilitteBekleyeniBekle();
+      expect(bitti).toBe(false);
       await istemci.query('COMMIT');
       const yanit = await bekleyenIstek;
       expect(yanit.status).toBe(200);

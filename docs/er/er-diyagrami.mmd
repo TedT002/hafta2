@@ -2,6 +2,7 @@ erDiagram
     kullanici ||--o| koordinator : "hesabıdır"
     kullanici ||--o| ogrenci : "hesabıdır"
     kullanici ||--o| firma : "hesabıdır"
+    kullanici ||--o{ oturum : "oturum açar"
     koordinator ||--o{ ogrenci : "danışmanıdır"
     sektor |o--o{ firma : "içerir"
     firma ||--o{ pozisyon : "açar"
@@ -34,6 +35,13 @@ erDiagram
         boolean aktif_mi
         boolean sifre_degistirilmeli
         timestamptz olusturma_tarihi
+    }
+    oturum {
+        bytea token_hash PK
+        integer kullanici_id FK
+        timestamptz olusturma_tarihi
+        timestamptz son_erisim
+        timestamptz son_kullanma
     }
     koordinator {
         smallint koordinator_id PK

@@ -29,7 +29,7 @@ Her ekip üyesi kendi sorumluluk alanını ve teknik katkısını sunar:
 | 7 | Web Arayüzü ve Rol Bazlı Gezinme | Leyla Kurt (Dokümantasyon/Sunum) | 1 dk | `apps/web` mimarisi, Öğrenci/Firma/Koordinatör sekme matrisi ve URL filtre durumu |
 | 8 | Türkçe Doğrulama ve Hata Yönetimi | Leyla Kurt (Dokümantasyon/Sunum) | 1 dk | İstemci + Zod doğrulama eşitliği, `HataKutusu` / `AlanHatasi`, sağlık kontrolü ve satır içi onay |
 | 9 | Kurulum, Kılavuz ve Teknik Rapor | Leyla Kurt (Dokümantasyon/Sunum) | 1 dk | Temiz kurulum (`docker compose` / `psql`), Kullanıcı Kılavuzu (`12`), Teknik Rapor (`13`) |
-| 10 | Test Stratejisi ve Bütünlük Meta-Testleri | Nilay Sezin Yalçın (Test/Kalite) | 1 dk | 2023 API (Vitest) + 111 Playwright (104 geçti, 7 bloklu) + 202 Web (Vitest) testi; `pg_constraint`/`pg_trigger` katalog denetimi |
+| 10 | Test Stratejisi ve Bütünlük Meta-Testleri | Nilay Sezin Yalçın (Test/Kalite) | 1 dk | 2053 API (Vitest) + 111 Playwright (104 geçti, 7 bloklu) + 212 Web (Vitest) testi; `pg_constraint`/`pg_trigger` katalog denetimi |
 | 11 | Güvenli Sorgu, E2E ve Performans | Nilay Sezin Yalçın (Test/Kalite) | 1 dk | AST SQL enjeksiyon denetimi, `EXPLAIN (ANALYZE)` ölçümleri (`0,1–1,4 ms` << `2000 ms`) |
 | 12 | İzlenebilirlik Matrisi ve Canlı Demoya Geçiş | Nilay Sezin Yalçın (Test/Kalite) | 1 dk | `US → FR → AC → TC` zinciri (`09-izlenebilirlik.md`) ve canlı demo akışına geçiş |
 

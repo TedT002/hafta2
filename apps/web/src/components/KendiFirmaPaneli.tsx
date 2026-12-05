@@ -66,8 +66,9 @@ export function KendiFirmaPaneli({ firmaId }: { firmaId: number | undefined }): 
     try {
       await firmaPasiflestir(firma.firma_id);
       // Sunucu pasifleşen hesabın oturumlarını düşürür (İK-45): açık oturum anlamsızdır,
-      // bir sonraki istekte 401 beklemek yerine giriş ekranına hemen dönülür.
-      oturumSonlandi();
+      // bir sonraki istekte 401 beklemek yerine giriş ekranına hemen dönülür. Neden iletilir:
+      // giriş ekranı "Oturumunuz sona erdi" yerine doğru mesajı (firma pasifleştirildi) gösterir.
+      oturumSonlandi('firmaPasiflestirildi');
     } catch (err) {
       setIslemHatasi(hatayiNormalizeEt(err));
       setPasiflestiriliyor(false);

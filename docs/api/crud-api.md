@@ -45,7 +45,7 @@
 | Sektör ve yetkinlik kategorisi yazma | Ayrı görev (koordinatör yönetimi). |
 | Veri bütünlüğü test paketi | P2-13 test sorumlusu. Bu görevin testleri yalnızca geliştirici testleridir. |
 | Frontend (`apps/web`) | Sonraki görev. |
-| Rate limit | Kapsam dışı. |
+| Rate limit | Sonradan uygulandı (`kayit`, giriş ve rapor kovaları; bkz. `docs/api/kimlik-ve-yetki-api.md`). |
 
 ---
 
@@ -86,7 +86,7 @@ hafta2/
         │   │   └── ortak.ts        modüllerin ortak zod yardımcıları (sayfalama, tarih, metin)
         │   ├── middleware/
         │   │   ├── validate.ts     zod gövde/sorgu doğrulama, id parametresi
-        │   │   ├── authorize.ts    rol kuralı kancası (bu görevde yer tutucu)
+        │   │   ├── authorize.ts    rol kuralı denetimi (`authorize`)
         │   │   ├── request-id.ts   sunucu tarafında X-Request-Id üretimi
         │   │   ├── error-handler.ts
         │   │   └── not-found.ts
@@ -463,7 +463,7 @@ Hatalar: 400 (id), 404 (firma yok).
 
 Eşzamanlı staj kabulü (bilinçli karar, #24): `POST /stajlar` başvuruyu `FOR UPDATE` kilitler; pasifleştirmenin `beklemede` başvuruları reddeden UPDATE'i o satırda bekler. Önce kabul commit olursa satır `kabul` olduğu için atlanır ("önce kabul, sonra pasifleştirme"; İK-48/49 yalnızca `beklemede` başvuruları etkiler, kabul edilen staj pasif firmada kalabilir). Önce pasifleştirme commit olursa başvuru `ret` olur ve kabul 409 `DURUM_CAKISMASI` alır. Kabul, pozisyon/firma aktifliğini ayrıca denetlemez. Her iki sıra testle doğrulanır.
 
-Kapsam notu: Pozisyon tablosuna dokunan SQL, pozisyon modülü henüz olmadığı için `firma.repository.ts` içinde yer alır ve yorumla belgelenir.
+Kapsam notu: Pozisyon tablosuna dokunan SQL (firma pasifleştirme), pozisyon repository'si ayrılmadığı için `firma.repository.ts` içinde yer alır ve yorumla belgelenir.
 
 #### 4.1.7 `POST /api/v1/firmalar/:id/aktiflestir` — yeniden aktifleştirme
 
@@ -715,7 +715,7 @@ Girdi: SQLSTATE, `constraint`, `message`, işlem bağlamı (`ekleme`, `guncellem
 | 23503 | `fk_ogrenci_yetkinlik_yetkinlik` (ekleme) | 422 | `DOGRULAMA_HATASI` | `yetkinlik_id`: "Seçilen yetkinlik bulunamadı" |
 | 23503 | `fk_ogrenci_yetkinlik_seviye` (ekleme) | 422 | `DOGRULAMA_HATASI` | `seviye_id`: "Seçilen seviye bulunamadı" |
 | 23503 | `ekleme`/`guncelleme`, diğer | 422 | `DOGRULAMA_HATASI` | `{}`: "İlişkili kayıt bulunamadı." |
-| 23001 | İK-06 trigger'ı (`trg_ogrenci_yetkinlik_ik06_silme`) | 409 | `KULLANIMDA` | `{}`: "Onaylanmış yetkinlik kaydı silinemez." Bu kapsamda erişilmez; eşleme ileride kullanım için tanımlıdır. |
+| 23001 | İK-06 trigger'ı (`trg_ogrenci_yetkinlik_ik06_silme`) | 409 | `KULLANIMDA` | `{}`: "Onaylanmış yetkinlik kaydı silinemez." `DELETE /ogrenciler/:ogrenciId/yetkinlikler/:id` onaylanmış kaydı silmeye çalışınca üretilir (`ogrenci-yetkinlik.service.ts`). |
 | 23514 | mesaj `İK-(\d+):` ile başlar | 422 | `IS_KURALI_IHLALI` | Bkz. 5.5 |
 | 23514 | `ck_staj_bitis_tarihi` | 422 | `DOGRULAMA_HATASI` | `bitis_tarihi`: "Bitiş tarihi başlangıç tarihinden önce olamaz" |
 | 23514 | diğer `ck_*` | 422 | `DOGRULAMA_HATASI` | `{}`: "Girilen değer kurallara uymuyor." |
@@ -833,7 +833,7 @@ Doğrulama `src/config/env.ts` içinde zod ile yapılır. Doğrulama hatasında 
 | `DATABASE_URL` | evet | — | `postgresql://` ile başlamalı |
 | `TEST_DATABASE_URL` | yalnızca `npm test` için | — | `postgresql://` ile başlamalı; veri tabanı adı `_test` ile bitmeli (aksi halde test başlamaz, bkz. 8.4) |
 | `PORT` | hayır | 3000 | 1..65535 |
-| `HOST` | hayır | `127.0.0.1` | Dinlenecek arayüz. Yetkilendirme uygulanana kadar yalnızca loopback (`127.0.0.1`, `::1`, `localhost`) kabul edilir; başka değer (ör. `0.0.0.0`) `NODE_ENV`'den bağımsız olarak başlatmayı reddeder. Konteyner içinde `0.0.0.0` gerekse bile bu kısıt, yetkilendirme eklenene kadar geçerlidir |
+| `HOST` | hayır | `127.0.0.1` | Dinlenecek arayüz. Development ve test ortamında yalnızca loopback (`127.0.0.1`, `::1`, `localhost`) kabul edilir; başka değer (ör. `0.0.0.0`) başlatmayı reddeder. Loopback dışı HOST yalnızca `NODE_ENV=production` ile ve üretim önkoşulları (TLS, `COOKIE_SECURE`, `IZINLI_HOSTLAR`, https CORS) sağlanınca kabul edilir |
 | `NODE_ENV` | hayır | `development` | `development` \| `test` \| `production`. Kimlik doğrulama uygulanana kadar `production` değeriyle uygulama başlamaz (fail-closed) |
 | `CORS_ORIGIN` | hayır | boş (CORS kapalı) | virgülle ayrılmış tam origin listesi; her biri `http(s)://` ile başlar |
 | `IZINLI_HOSTLAR` | hayır | `localhost,127.0.0.1,[::1]` | Kabul edilen Host başlığı adları (port'suz, virgülle ayrılmış, küçük harfe çevrilir). Bkz. 6.5 |
@@ -850,7 +850,7 @@ Doğrulama `src/config/env.ts` içinde zod ile yapılır. Doğrulama hatasında 
 ```
 # --- API (apps/api) ---
 PORT=3000
-# Yetkilendirme uygulanana kadar yalnızca loopback (127.0.0.1, ::1, localhost)
+# Development/test'te yalnızca loopback (127.0.0.1, ::1, localhost); production'da önkoşullarla ağa açılabilir
 HOST=127.0.0.1
 NODE_ENV=development
 # Virgülle ayrılmış tam origin listesi; web arayüzünün adresi
@@ -1010,7 +1010,7 @@ Her madde test ile veya bağımsız denetimle (kod incelemesi) işaretlenir.
 5. **`staj` kabulünde `karar_aciklama`** `basvuru` tablosunda tutulur (firma notu). Staj tablosunda böyle bir alan yoktur ve eklenmez.
 6. **Staj durum geçişleri şemada tanımlı değildir.** Geçiş tablosu sözlük Bölüm 2.14'ten türetilmiştir ve bu sözleşmede bağlayıcıdır (4.3.4).
 7. **İK-22 normal akışta tetiklenmez.** Kabul ve staj aynı transaction'da oluşur; kontrol yalnızca COMMIT aşamasında bir hata varsa görünür.
-8. **Firma pasifleştirme sırasında `pozisyon` tablosuna dokunan SQL** `firma.repository.ts` içindedir. Pozisyon modülü ayrı görev olduğunda bu SQL pozisyon repository'sine taşınır; davranış değişmez.
+8. **Firma pasifleştirme sırasında `pozisyon` tablosuna dokunan SQL** `firma.repository.ts` içindedir. Pozisyon repository'si ayrıldığında bu SQL oraya taşınabilir; davranış değişmez.
 
 ### 10.2 Bu sözleşmenin eklediği kararlar (sözlükte veya gereksinimde doğrudan karşılığı olmayan)
 
@@ -1025,10 +1025,10 @@ Her madde test ile veya bağımsız denetimle (kod incelemesi) işaretlenir.
 | Parola uzunluğu 8..72 bayt | FR-03 minimumu + bcrypt sınırı | FR-03, bcrypt teknik sınırı |
 | Sıralamalar sabit | Firma: ad; yetkinlik: ad; staj: staj_id DESC | Dinamik sıralama bu görevde yoktur (SQL enjeksiyon yüzeyi) |
 | Test veri tabanı sıfırlama | Temiz veri tabanı + TRUNCATE; `_test` güvenlik kapısı | Servislerin kendi transaction'ı var |
-| Yetkilendirme kancası | Yer tutucu middleware, kural adları tanımlı | Kapsam dışı; takılma noktası zorunlu |
+| Yetkilendirme kancası | Uygulandı: `authorize(kural)` varsayılan red ile çalışır | Kural tablosu 6.4 |
 | `LOG_LEVEL` ortam değişkeni | Eklendi | Log seviyesinin ortamdan ayarlanması |
-| `HOST` ortam değişkeni, varsayılan `127.0.0.1` | Eklendi | Kimliksiz API'nin yerel ağa açılmaması |
-| `NODE_ENV=production` ile başlatma engeli | Eklendi | Yetkilendirme gelmeden üretime çıkışı teknik olarak önler |
+| `HOST` ortam değişkeni, varsayılan `127.0.0.1` | Eklendi | Geliştirme ortamında API'nin yerel ağa açılmaması |
+| `NODE_ENV=production` ile başlatma engeli | Eklendi | Production'da başlatma önkoşulları denetlenir (TLS, güvenli çerez, host listesi, https CORS) |
 | Zaman damgası biçimi | ISO 8601, UTC (`...Z`) | Saat dilimi istemcide gösterim sırasında uygulanır |
 | `HERKESE_ACIK` kural adı | Eklendi | Firma kaydı kimliksiz yapılır (İK-30) |
 
@@ -1036,9 +1036,9 @@ Her madde test ile veya bağımsız denetimle (kod incelemesi) işaretlenir.
 
 | Risk | Etki | Azaltma |
 |---|---|---|
-| Yetkilendirme yokken uç noktalar kimliksizdir | Herhangi biri firma, staj ve yetkinlik kaydını değiştirebilir | Yetkilendirme görevi tamamlanmadan üretime alınmaz (6.4); bu belge ile ilgili görev kapanış koşulu olarak işaretlenir |
+| Yetkilendirme (kapandı) | Önceki risk: uç noktaların kimliksiz olması | Uygulandı (6.4, `docs/api/kimlik-ve-yetki-api.md`); yalnızca kayıt, giriş, çıkış ve `GET /health` kimliksizdir |
 | Yetkinlik ve firma adlarında büyük/küçük harf tekrarı | Aynı kavramın iki kaydı | 10.1 madde 2 öneri; şema sahibi kararı |
-| İK-18, İK-20, İK-25, İK-27 aktör kuralları bu görevde yok | Başvuru ve staj kararlarında sahiplik kontrolü yok | Yetkilendirme görevi; 6.4 tablosu |
+| İK-20, İK-25, İK-27 aktör kuralları (kapandı) | Önceki risk: sahiplik kontrolü yokluğu | Servis SQL'inde zorlanır (6.4 tablosu) |
 | Test veri tabanının docker sunucusunda ayrı oluşturulması gerekir | `npm test` ilk çalıştırmada başarısız olabilir | README'de oluşturma komutu; global setup açık hata mesajı verir |
 | `pg` ve `zod` sürüm uyumu | Tip ve hata alanı farkları | Uygulama başlangıcında sürümler sabitlenir (`package.json` tam sürüm); geliştirici kurulumdan sonra sürümleri belgeye not eder |
 | 23505 `constraint` değerinin index adı olması | Eşleme varsayımı | AK-03 ve pg-error-map testi ile doğrulanır; farklı çıkarsa eşleme tablosu güncellenir |

@@ -65,12 +65,12 @@ Durum makinesi saf fonksiyondur (`apps/web/src/utils/oturum.ts`, `oturumGecisi`)
 |---|---|---|
 | `yukleniyor` | Sayfa açılışı, `GET /oturum/ben` bekleniyor | "Oturum denetleniyor…" |
 | `oturumsuz` | `ben` 401, çıkış veya çalışırken 401 | Giriş ekranı |
-| `oturumsuzMod` | `ben` 404 (oturum uçları henüz yok) | Bugünkü uygulama: tüm sekmeler, kullanıcı menüsü yok |
+| `oturumsuzMod` | `ben` 404 (yalnızca oturum uçları hiç sunulmayan bir arka uçta) | Geriye uyum için kodda durur; oturum uçları mevcut olduğundan normal akışta oluşmaz |
 | `sifreDegisimi` | `sifre_degistirilmeli = true` (İK-32) | Yalnızca zorunlu şifre değiştirme ekranı ve "Çıkış" |
 | `oturumlu` | `ben` / giriş 200 | Rolün sekmeleri, kullanıcı adı, rol etiketi, "Şifre değiştir", "Çıkış" |
 | `hata` | `ben` ağ hatası veya 5xx | Mesaj ve "Tekrar dene" |
 
-`ben` yanıtı: 200 → oturum; 401 → giriş ekranı; 404 → geriye uyum modu; diğerleri → `hata` (sessizce oturumsuz varsayılmaz).
+`ben` yanıtı: 200 → oturum; 401 → giriş ekranı; 404 → `oturumsuzMod` (normal akışta oluşmaz; oturum uçları arka uçta vardır); diğerleri → `hata` (sessizce oturumsuz varsayılmaz).
 
 ### 5.2 Giriş, CSRF, hata yönetimi
 

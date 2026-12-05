@@ -150,8 +150,8 @@ const AKTIFLESTIR_FIRMA_SQL = `
    WHERE k.kullanici_id = o.kullanici_id
   RETURNING o.onceki`;
 
-// Pozisyon modülü henüz olmadığı için pozisyon/başvuru SQL'i burada durur
-// (sözleşme 4.1.6 ve 10.1 madde 8); pozisyon repository'si yazılınca taşınır.
+// Pozisyon/başvuru SQL'i, ayrı bir pozisyon repository'si olmadığından burada durur
+// (sözleşme 4.1.6 ve 10.1 madde 8); ayrıldığında oraya taşınabilir.
 // İK-49 + İK-48: yalnızca aktif olanlar kapatılır; firma_id araması
 // uq_pozisyon_firma_baslik indeksinin ilk sütununu kullanır.
 const PASIFLESTIR_POZISYONLAR_SQL = `

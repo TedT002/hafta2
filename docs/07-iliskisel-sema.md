@@ -1,7 +1,7 @@
 # 07 — İlişkisel Şema ve İlişki Matrisi
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v1.3
+**Belge sürümü:** v1.4
 **Hazırlayan:** Geliştirici — Tarık Kılıç
 **Güncelleyen:** Dokümantasyon ve Sunum — Leyla Kurt (P2-17, #28)
 **Tarih:** 02.12.2026
@@ -171,12 +171,12 @@ Kural kodları `06-veri-sozlugu.md` Bölüm 3 ile eşleşir. Trigger hata kodlar
 
 | İK | Fonksiyon | Trigger | Tablo / olay |
 |---|---|---|---|
-| İK-04 | `fn_ik04_seviye_artisi_kontrol` | `trg_ogrenci_yetkinlik_ik04_seviye` | ogrenci_yetkinlik / INSERT, UPDATE OF ogrenci_id, yetkinlik_id, seviye_id |
+| İK-04 | `fn_ik04_seviye_artisi_kontrol` | `trg_ogrenci_yetkinlik_ik04_seviye` | ogrenci_yetkinlik / INSERT, UPDATE OF ogrenci_id, yetkinlik_id, seviye_id, koordinator_durum, firma_durum: kayıt sayılmayan durumdan sayılana geçerken (reddi geri alma) de aynı denetim çalışır |
 | İK-06 | `fn_ik06_onayli_kayit_silme_kontrol` | `trg_ogrenci_yetkinlik_ik06_silme` | ogrenci_yetkinlik / DELETE: firma onaylı veya firma reddi olmayan koordinatör onaylı kayıt silinemez (öğrenci silinmesinden gelen CASCADE hariç) |
 | İK-11, İK-37 (kısmen) | `fn_ik11_firma_karar_kontrol` | `trg_ogrenci_yetkinlik_ik11_firma_karar` | ogrenci_yetkinlik / INSERT, UPDATE OF firma_durum, onaylayan_firma_id, ogrenci_id (başka firmanın kararını doğrudan ezmek de reddedilir) |
 | İK-22 | `fn_ik22_kabul_staj_kontrol` | `trg_basvuru_ik22_kabul_staj` | basvuru / AFTER INSERT, UPDATE OF durum — CONSTRAINT TRIGGER, `DEFERRABLE INITIALLY DEFERRED`: commit anında kabul edilen başvurunun stajı yoksa işlem geri alınır |
 | İK-18 | `fn_ik18_aktif_pozisyon_kontrol` | `trg_basvuru_ik18_aktif_pozisyon` | basvuru / INSERT, UPDATE OF pozisyon_id |
-| İK-23 | `fn_ik23_staj_basvuru_kontrol` | `trg_staj_ik23_kabul_basvuru` | staj / INSERT, UPDATE OF basvuru_id |
+| İK-23 | `fn_ik23_staj_basvuru_kontrol` | `trg_staj_ik23_kabul_basvuru` | staj / INSERT, UPDATE OF basvuru_id: UPDATE'te `basvuru_id` değişikliği doğrudan reddedilir (staj başka başvuruya taşınamaz; `check_violation`) |
 | İK-23 | `fn_ik23_kabul_geri_alma_kontrol` | `trg_basvuru_ik23_kabul_geri_alma` | basvuru / UPDATE OF durum (kabulden çıkışta staj varsa; `kabul → kapandi` hariç, bkz. İK-51) |
 | İK-51 | `fn_ik51_staj_sonu_basvuru_kapat` | `trg_staj_ik51_basvuru_kapat` | staj / AFTER INSERT, UPDATE OF durum: staj `tamamlandi`/`iptal` olunca başvuru `kabul → kapandi` |
 | İK-51 | `fn_ik51_basvuru_kapanma_kontrol` | `trg_basvuru_ik51_kapanma` | basvuru / INSERT, UPDATE OF durum: `kapandi` yalnızca stajı sonlanmış kabulden oluşur ve geri alınamaz |
@@ -199,6 +199,26 @@ Kural kodları `06-veri-sozlugu.md` Bölüm 3 ile eşleşir. Trigger hata kodlar
 
 1. İK-37: Hangi firmanın işlem yaptığını veri tabanı bilemediğinden "yalnızca kendi kararını geri alma" uygulama katmanındadır. Veri tabanı iki şeyi zorlar: karar geri alındığında alanların temizlenmesi (`ck_ogrenci_yetkinlik_firma_karar`) ve bir firmanın başka firmanın kararını önce geri almadan ezememesi (`fn_ik11_firma_karar_kontrol`).
 2. İK-22: Başvurunun kabulü ve staj kaydı uygulama tarafından tek transaction'da yazılır; `trg_basvuru_ik22_kabul_staj` ertelenmiş trigger'ı commit anında stajı olmayan kabulü reddeder.
+
+
+### 5.4 Uygulama rolü ve sütun düzeyi yetki
+
+Uygulama rolü (`staj_app`, `db/roller.sql`) anahtar/FK sütunlarını değiştiremez; `UPDATE` yetkisi tablo düzeyinde değil, yalnızca uygulamanın gerçekten yazdığı sütunlarda verilir. Böylece SQL enjeksiyonu veya mantık hatası stajı başka başvuruya, pozisyonu başka firmaya taşıyamaz (İK-22/İK-23/İK-52 tutarlılığı). Trigger fonksiyonları `SECURITY INVOKER` olduğundan trigger içindeki yazımlar da bu yetkilerle çalışır (İK-51 → `basvuru.durum`, İK-45 → `oturum` silme).
+
+| Tablo | `UPDATE` yetkisi olan sütunlar |
+|---|---|
+| `firma` | `ad`, `sehir`, `web_sitesi`, `aciklama`, `sektor_id` |
+| `pozisyon` | `baslik`, `aciklama`, `pozisyon_turu`, `calisma_sekli`, `sehir`, `aktif_mi` |
+| `pozisyon_yetkinlik` | `min_seviye_id`, `min_onay_duzeyi_id`, `onem` |
+| `basvuru` | `durum`, `karar_tarihi`, `karar_aciklama` |
+| `staj` | `durum`, `baslangic_tarihi`, `bitis_tarihi` |
+| `yetkinlik` | `ad`, `kategori_id`, `aciklama` |
+| `ogrenci_yetkinlik` | `koordinator_durum`, `koordinator_karar_tarihi`, `koordinator_aciklama` |
+| `oturum` | `son_erisim` |
+| `kullanici` | `aktif_mi`, `sifre_hash`, `sifre_degistirilmeli` |
+| `ogrenci`, `koordinator` | yalnızca kimlik sütunu (satır kilidi için; fiilen yazma yetkisi doğmaz) |
+
+Satır kilidi (`FOR UPDATE/SHARE/NO KEY UPDATE`) PostgreSQL'de tabloda en az bir sütunda `UPDATE` yetkisi ister; kilitlenen her tabloda bu yetki bulunur.
 
 ---
 

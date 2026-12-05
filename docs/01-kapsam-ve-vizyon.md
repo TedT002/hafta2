@@ -1,7 +1,7 @@
 # 01 — Kapsam ve Vizyon
 
 **Proje:** Staj ve Sektör Yetkinlik Haritası (Proje 2)
-**Belge sürümü:** v0.8 (taslak, ekip incelemesine açık)
+**Belge sürümü:** v0.9 (taslak, ekip incelemesine açık)
 **Hazırlayan:** Analist — Tahir TAŞ
 **Tarih:** 28.11.2026
 **İlgili görev:** P2-01, P2-02 (hazırlık)
@@ -16,6 +16,7 @@
 | v0.6 | 26.11.2026 | Tüm roller için kendi kendine kayıt olma kapsama alındı | Tahir TAŞ |
 | v0.7 | 27.11.2026 | Koordinatörler yönetici oldu, kayıt yalnızca öğrenci ve firmaya açık; otomatik koordinatör atama; öğrenci–sektör karşılaştırması ve profil özeti; karar geri alma; ret sonrası yeniden başvuru; sektör talebi; ana sayfa sayaçları | Tahir TAŞ |
 | v0.8 | 28.11.2026 | Firma reddinin önceliği; pasifleştirmenin başvurulara etkisi | Tahir TAŞ |
+| v0.9 | 05.12.2026 | Bağımlılık satırına seçilen teknoloji yığını işlendi | Tarık Kılıç |
 
 ---
 
@@ -151,7 +152,7 @@ Ayrıntılı iş kuralları: `06-veri-sozlugu.md`, Bölüm 3.
 | Varsayım | Öğrenci ve pozisyon aynı yetkinlik sözlüğünü kullanır; serbest metin yetkinlik girilmez |
 | Varsayım | Sektörün talep ettiği yetkinlikler, o sektördeki firmaların pozisyon beklentilerinden türetilir |
 | Varsayım | Seviyeler nihayetinde beyana ve onaya dayanır; objektif bir sınav değildir (raporda sınırlılık olarak belirtilecek) |
-| Bağımlılık | Backend teknolojisi henüz seçilmedi; veri modeli bundan bağımsızdır, ancak CRUD geliştirme (P2-09) bu karara bağlıdır |
+| Bağımlılık | Backend teknolojisi başlangıçta seçilmemişti; veri modeli bundan bağımsızdır. Karar: TypeScript, Express 5, ham SQL + pg, PostgreSQL 16; web arayüzü Vite + React. CRUD geliştirme (P2-09) bu yığınla yapılmıştır |
 
 ## 6. Başarı ölçütleri (asgari kabul koşulları ile eşleşme)
 

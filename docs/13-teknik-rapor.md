@@ -123,9 +123,9 @@ Test stratejisi ([00-test-plani.md](test/00-test-plani.md)), gereksinim izlenebi
 
 | Katman / Araç | Test Sayısı | Sonuç |
 |---|---|---|
-| API (Vitest + Supertest): DB bütünlük (P2-13), güvenlik ve AST analizi (P2-14), temiz kurulum ve performans, birim ve entegrasyon testleri | 2023 (toplam) | 2023/2023 Geçti |
+| API (Vitest + Supertest): DB bütünlük (P2-13), güvenlik ve AST analizi (P2-14), temiz kurulum ve performans, birim ve entegrasyon testleri | 2053 (toplam) | 2053/2053 Geçti |
 | Uçtan Uca API (P2-15, Playwright) | 111 | 104 Geçti, 7 Bloklu (`test.fixme`) |
-| Web Arayüzü Birim Testleri (`apps/web`, Vitest) | 202 | 202/202 Geçti |
+| Web Arayüzü Birim Testleri (`apps/web`, Vitest) | 212 | 212/212 Geçti |
 
 API satırı tüm API test katmanlarının toplamıdır; önceki sürümdeki katman kırılımı (bütünlük, güvenlik, kurulum ve birim) güncel toplamı yansıtmadığı için kaldırılmıştır. Bloklu E2E testleri, arayüzü veya API ucu bulunmayan gereksinimlere aittir (Bölüm 10).
 

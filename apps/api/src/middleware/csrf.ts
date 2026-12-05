@@ -7,6 +7,13 @@ const DURUM_DEGISTIREN_YONTEMLER = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
 const GIRIS_YOLU = '/api/v1/oturum/giris';
 
+// Express yol eşleştirmesi büyük/küçük harfe ve sondaki '/' işaretine duyarsızdır (strict routing kapalı):
+// '/api/v1/Oturum/giris/' da giriş ucuna gider. Tam eşleşme bu varyantlarla atlatılabildiği için
+// karşılaştırma normalleştirilmiş yolla yapılır. Global strict routing açılmaz: başka istekleri kırar.
+export function girisYoluMu(yol: string): boolean {
+  return yol.toLowerCase().replace(/\/+$/, '') === GIRIS_YOLU;
+}
+
 export const CSRF_BASLIGI = 'x-csrf-token';
 
 // Origin başlığı varsa CORS_ORIGIN listesinde ya da isteğin kendi kökeniyle (Host) aynı olmalıdır.
@@ -46,7 +53,7 @@ export function csrfDenetimi(corsOrigins: readonly string[]) {
     // giriş CSRF'i. Başlığı göndermeyen istemciler (betik, eski tarayıcı) etkilenmez.
     if (
       origin === undefined &&
-      istek.path === GIRIS_YOLU &&
+      girisYoluMu(istek.path) &&
       istek.headers['sec-fetch-site'] === 'cross-site'
     ) {
       sonraki(csrfGecersiz());
@@ -58,7 +65,7 @@ export function csrfDenetimi(corsOrigins: readonly string[]) {
     // İstisna: giriş ucu. Eski/bayat bir çerezle gelen kullanıcı yeniden giriş yapabilmelidir (istemcide
     // token kaybolmuş olabilir); giriş CSRF'ine karşı koruma yukarıdaki Origin denetimidir.
     const oturum = yanit.locals.oturum;
-    if (oturum !== undefined && istek.path !== GIRIS_YOLU) {
+    if (oturum !== undefined && !girisYoluMu(istek.path)) {
       const gelen = istek.headers[CSRF_BASLIGI];
       if (typeof gelen !== 'string' || !sabitSureliEsitMi(gelen, oturum.csrfToken)) {
         sonraki(csrfGecersiz());

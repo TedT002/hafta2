@@ -153,11 +153,13 @@ test.describe('Öğrencinin başvuruları (FR-31)', () => {
       staj_id: number;
       staj_durum: string;
     }>(
+      // b.ogrenci_id <> $1: IDOR denetimi için kabul örneği, ret örneğinden FARKLI öğrenciye ait olmalı.
       `SELECT b.ogrenci_id, b.basvuru_id, s.staj_id, s.durum AS staj_durum
          FROM basvuru b JOIN staj s ON s.basvuru_id = b.basvuru_id
          JOIN ogrenci o ON o.ogrenci_id = b.ogrenci_id JOIN kullanici k ON k.kullanici_id = o.kullanici_id
-        WHERE b.durum IN ('kabul', 'kapandi') AND k.aktif_mi
+        WHERE b.durum IN ('kabul', 'kapandi') AND k.aktif_mi AND b.ogrenci_id <> $1
         ORDER BY b.basvuru_id LIMIT 1`,
+      [retOrnegi.ogrenci_id],
     );
 
     // AC-28.1 + AC-28.2: reddedilmiş başvurusu olan öğrencinin listesi.
@@ -197,23 +199,23 @@ test.describe('Öğrencinin başvuruları (FR-31)', () => {
     expect(kabul?.staj).toEqual({ staj_id: kabulOrnegi.staj_id, durum: kabulOrnegi.staj_durum });
 
     // IDOR: başka öğrencinin kimliğiyle filtre kapsamla kesişir → boş liste (hata veya sızıntı yok).
-    if (kabulOrnegi.ogrenci_id !== retOrnegi.ogrenci_id) {
-      const baskasi = await retOgrenci.get(`${API}/basvurular`, {
-        params: { ogrenci_id: kabulOrnegi.ogrenci_id },
-      });
-      expect(baskasi.status()).toBe(200);
-      const govde = (await baskasi.json()) as BasvuruListesi;
-      expect(govde.veri).toEqual([]);
-      expect(govde.sayfalama.toplam).toBe(0);
-      // Tekil getirmede başkasının başvurusu 404 (varlık sızdırılmaz).
-      await expectTemizHata(
-        await retOgrenci.get(`${API}/basvurular/${String(kabulOrnegi.basvuru_id)}`),
-        {
-          durum: 404,
-          kod: 'KAYIT_BULUNAMADI',
-          mesajIcerir: 'Başvuru bulunamadı',
-        },
-      );
-    }
+    // Ön koşul: iki örnek FARKLI öğrenciye ait olmalı; yoksa aşağıdaki IDOR denetimi anlamsızlaşır.
+    expect(kabulOrnegi.ogrenci_id).not.toBe(retOrnegi.ogrenci_id);
+    const baskasi = await retOgrenci.get(`${API}/basvurular`, {
+      params: { ogrenci_id: kabulOrnegi.ogrenci_id },
+    });
+    expect(baskasi.status()).toBe(200);
+    const govde = (await baskasi.json()) as BasvuruListesi;
+    expect(govde.veri).toEqual([]);
+    expect(govde.sayfalama.toplam).toBe(0);
+    // Tekil getirmede başkasının başvurusu 404 (varlık sızdırılmaz).
+    await expectTemizHata(
+      await retOgrenci.get(`${API}/basvurular/${String(kabulOrnegi.basvuru_id)}`),
+      {
+        durum: 404,
+        kod: 'KAYIT_BULUNAMADI',
+        mesajIcerir: 'Başvuru bulunamadı',
+      },
+    );
   });
 });

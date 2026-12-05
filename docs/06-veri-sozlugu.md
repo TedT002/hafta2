@@ -18,6 +18,7 @@
 | v0.7 | 28.11.2026 | Talep tablolarını ayırma gerekçesi düzeltildi (normal form ihlali değil, tasarım tercihi); normalizasyon notlarından `08-normalizasyon.md`'ye bağlantı | Tahir TAŞ |
 | v0.8 | 28.11.2026 | Şema incelemesindeki karar noktaları (#17): stajı sonlanan başvuru `kapandi` olur ve yeniden başvuruya açılır (İK-19, İK-51); sonlanmış staj değiştirilemez (İK-52); firmanın reddettiği kayıt koordinatör onaylı olsa da silinebilir (İK-06); boş veya yalnızca boşluktan oluşan ret gerekçesi kabul edilmez; ilişki tablosuna `yetkinlik_talebi.kategori_id` eklendi | Tahir TAŞ |
 | v0.8.1 | 30.11.2026 | İK-41'e firma hesabı aktiflik koşulu açıkça eklendi (İK-49 ile uyum); İK-52 tetikleyici mesajı kurala göre daraltıldı | Tahir TAŞ |
+| v0.8.2 | 05.12.2026 | İK-04 trigger'ı reddedilmiş kaydı yeniden sayılan yapan durum geçişlerini de denetler; İK-23: staj `basvuru_id` değeri değiştirilemez; kullanıcı adı/e-posta benzersizlik ifadesi şemadaki `COLLATE "und-x-icu"` biçimine uyduruldu | Tarık Kılıç |
 
 > Bu belge mantıksal tasarımın temelidir. ER diyagramı (P2-04) ve `schema.sql` (P2-08) bu belgeyle tutarlı olmalıdır.
 
@@ -70,7 +71,7 @@ Tüm roller için ortak giriş bilgileri. Profil bilgileri rol tablolarında tut
 | sifre_degistirilmeli | BOOLEAN | NN, DEFAULT FALSE | Koordinatör tarafından geçici şifreyle oluşturulan hesapta TRUE; ilk girişte şifre değişimi zorunlu |
 | olusturma_tarihi | TIMESTAMPTZ | NN, DEFAULT now() | |
 
-\* Büyük/küçük harf duyarsız benzersizlik: `CREATE UNIQUE INDEX ... ON kullanici (lower(kullanici_adi))` ve `(lower(eposta))`. Böylece `Ali@x.com` ile `ali@x.com` ayrı hesap açamaz.
+\* Büyük/küçük harf duyarsız benzersizlik: `CREATE UNIQUE INDEX ... ON kullanici (lower(kullanici_adi COLLATE "und-x-icu"))` ve `(lower(eposta COLLATE "und-x-icu"))` (ICU kökü: sorgularda aynı ifade kullanılmalıdır, aksi halde indeks devreye girmez). Böylece `Ali@x.com` ile `ali@x.com` ayrı hesap açamaz.
 
 ### 2.2 `koordinator`
 
@@ -341,7 +342,7 @@ Kural numaraları eklenme sırasını izler; konuya göre gruplanmıştır.
 | İK-01 | Seviye yalnızca Başlangıç, Orta, İleri olabilir | DB (FK → seviye) |
 | İK-02 | Öğrenci yetkinliği yalnızca ortak havuzdan seçilir | DB (FK → yetkinlik) |
 | İK-03 | Aynı öğrenci, aynı yetkinliği aynı seviyede iki kez ekleyemez | DB (UQ) |
-| İK-04 | Yeni kayıt, o yetkinlikteki mevcut en yüksek seviyeden yüksek olmalıdır. Hesaplamada yalnızca **sayılan** kayıtlar dikkate alınır; reddedilmiş kayıtlar (bkz. 3.5) hariçtir | TRG / APP |
+| İK-04 | Yeni kayıt, o yetkinlikteki mevcut en yüksek seviyeden yüksek olmalıdır. Hesaplamada yalnızca **sayılan** kayıtlar dikkate alınır; reddedilmiş kayıtlar (bkz. 3.5) hariçtir. Trigger yalnızca eklemede değil, kaydı reddedilmiş (sayılmayan) durumdan sayılan duruma geçiren güncellemelerde de çalışır (`koordinator_durum` reddedildi → bekliyor, `firma_durum` reddedildi → yok); uygulama bu geçişi (reddi geri alma) önceden denetleyip 409 verir, trigger doğrudan SQL'e karşı ikinci savunmadır | TRG / APP |
 | İK-05 | Öğrenci yetkinlik kayıtları düzenlenmez; yalnızca eklenir/silinir | APP (düzenleme ekranı yok); onay alanları hariç |
 | İK-06 | Öğrenci yalnızca sayılan onayı olmayan kayıtlarını silebilir. Silinemeyen kayıt: `firma_durum = 'onaylandi'` **veya** (`koordinator_durum = 'onaylandi'` **ve** `firma_durum <> 'reddedildi'`). Firmanın reddettiği kayıt koordinatör onaylı olsa bile hiçbir hesapta sayılmadığı için (İK-47) silinebilir ve İK-46'ya göre yeniden eklenebilir | TRG / APP |
 | İK-07 | Kanıt isteğe bağlıdır | DB (NULL olabilir) |
@@ -377,7 +378,7 @@ Kural numaraları eklenme sırasını izler; konuya göre gruplanmıştır.
 | İK-20 | Firma yalnızca kendi pozisyonlarına gelen başvurulara karar verir | APP |
 | İK-21 | Öğrenci, karar verilmemiş başvurusunu geri çekebilir | APP |
 | İK-22 | Başvuru kabul edildiğinde staj kaydı aynı işlemde oluşturulur | APP (transaction) / TRG |
-| İK-23 | Staj kaydı yalnızca durumu `kabul` olan başvurudan oluşturulabilir; öğrenci ve koordinatör doğrudan staj oluşturamaz | TRG / APP |
+| İK-23 | Staj kaydı yalnızca durumu `kabul` olan başvurudan oluşturulabilir; öğrenci ve koordinatör doğrudan staj oluşturamaz. Oluşmuş stajın `basvuru_id` değeri sonradan değiştirilemez (başka başvuruya taşıma trigger'da reddedilir; ayrıca uygulama rolünün bu sütunda UPDATE yetkisi yoktur, `db/roller.sql`) | TRG / APP |
 | İK-24 | Bir başvurudan en fazla bir staj oluşur | DB (UQ) |
 | İK-25 | Staj durumunu yalnızca ilgili firma günceller | APP |
 | İK-26 | Staj bitiş tarihi başlangıçtan önce olamaz | DB (CHECK) |
@@ -521,7 +522,7 @@ FK sütunu her zaman başvurduğu anahtarla **aynı tiptedir** (ör. `ogrenci.ko
 | Durum alanları `VARCHAR(n)` + `CHECK` | Okunaklı, kolay açıklanır ve değer eklemek tek bir CHECK değişikliğidir. PostgreSQL `ENUM` tipi de kullanılabilirdi; ancak değer eklemek/çıkarmak zahmetlidir ve diğer veri tabanlarına taşınamaz |
 | Seviye ve onay düzeyi için sözlük tablosu | Sayısal kimlikler sayesinde `seviye_id >= min_seviye_id` gibi doğrudan karşılaştırma yapılır; adlar tek yerde tutulur |
 | `VARCHAR(n)` uzunlukları | PostgreSQL'de `VARCHAR(n)` ile `TEXT` aynı biçimde saklanır; uzunluk sınırı performans için değil, **veri doğrulaması** içindir |
-| `lower()` ile benzersiz indeks | Kullanıcı adı ve e-postada büyük/küçük harf farkıyla mükerrer hesap açılmasını engeller |
+| `lower(... COLLATE "und-x-icu")` ile benzersiz indeks | Kullanıcı adı ve e-postada büyük/küçük harf farkıyla mükerrer hesap açılmasını engeller |
 
 ### 6.3 İndeksler
 

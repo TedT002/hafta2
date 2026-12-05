@@ -54,7 +54,7 @@ Aşağıdaki sayılar `apps/api/test/kurulum/temiz-kurulum.test.ts` (`TC-N10.1`)
 ### 1.4 Uygulama Veri Tabanı Rolü (`db/roller.sql`)
 
 - **Ayrım:** Şema ve seed, sahibi olan `staj_admin` (süper kullanıcı) ile kurulur. API ise yalnızca `staj_app` rolüyle bağlanır (`DATABASE_URL`).
-- **Yetkiler:** `staj_app` yalnızca uygulamanın gerçekten yazdığı tablolarda gereken satır işlemlerini (`SELECT/INSERT/UPDATE/DELETE`, bazı tablolarda yalnızca belirli sütunlarda `UPDATE`) yapabilir. Tablo oluşturma/silme, `TRUNCATE` ve rol yönetimi yetkisi yoktur. Tablo bazında yetki matrisi `db/roller.sql` başlığındadır.
+- **Yetkiler:** `staj_app` yalnızca uygulamanın gerçekten yazdığı tablolarda gereken satır işlemlerini (`SELECT/INSERT/UPDATE/DELETE`, `firma`, `pozisyon`, `basvuru`, `staj`, `ogrenci_yetkinlik` gibi tablolarda yalnızca uygulamanın yazdığı sütunlarda `UPDATE`; anahtar/FK sütunları, örn. `staj.basvuru_id`, `pozisyon.firma_id`, değiştirilemez) yapabilir. Tablo oluşturma/silme, `TRUNCATE` ve rol yönetimi yetkisi yoktur. Tablo bazında yetki matrisi `db/roller.sql` başlığındadır.
 - **Parola:** Dosyada parola yoktur. `APP_DB_PASSWORD` ortam değişkeninden psql değişkeni olarak okunur. Betik idempotenttir: rol varsa aynı duruma getirilir (parola değiştirmek için de kullanılır).
 - **Şema sayılarına etkisi yoktur:** Rol ve yetkiler Bölüm 1.2'deki tablo, kısıt, fonksiyon ve trigger sayılarını değiştirmez. Davranış `apps/api/test/integration/db-rolu.integration.test.ts` ile doğrulanır.
 
