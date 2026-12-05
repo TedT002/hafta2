@@ -15,3 +15,6 @@ export const SEED_YETKINLIK_AD = 'Python';
 
 /** db/seed.sql: SEED_YETKINLIK_AD'ın bağlı olduğu yetkinlik kategorisi. */
 export const SEED_KATEGORI_AD = 'Programlama Dili';
+
+/** db/seed.sql: karşılaştırma ve rapor testlerinin kullandığı, çok sayıda aktif pozisyonu olan sektör. */
+export const SEED_SEKTOR_AD = 'Yazılım';

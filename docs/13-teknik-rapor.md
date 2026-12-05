@@ -3,10 +3,10 @@
 | Alan | Değer |
 |---|---|
 | Proje | Staj ve Sektör Yetkinlik Haritası (Yazılım Geliştirme — Proje 2, Grup 2) |
-| Belge sürümü | v1.0 |
+| Belge sürümü | v1.1 |
 | Derleyen | Leyla Kurt — Dokümantasyon ve Sunum |
 | Ekip | Tarık Kılıç (Lider/Geliştirici) · Tahir Taş (Analist/Geliştirici) · Nilay Sezin Yalçın (Test/Kalite/Geliştirici) · Leyla Kurt (Dokümantasyon/Sunum/Geliştirici) |
-| Tarih | 04.12.2026 |
+| Tarih | 04.12.2026 (v1.1: 05.12.2026) |
 | İlgili görev | P2-18 — Kullanıcı kılavuzu ve teknik rapor hazırla (#29) |
 | Bağlantılı belgeler | [01 Kapsam](01-kapsam-ve-vizyon.md) · [02 Paydaşlar](02-paydaslar-ve-personalar.md) · [03 Hikâyeler](03-kullanici-hikayeleri.md) · [05 Gereksinimler](05-gereksinimler.md) · [06 Veri Sözlüğü](06-veri-sozlugu.md) · [07 İlişkisel Şema](07-iliskisel-sema.md) · [08 Normalizasyon](08-normalizasyon.md) · [09 İzlenebilirlik](09-izlenebilirlik.md) · [10 SQL ve Kurulum](10-sql-sorgulari-ve-kurulum-dogrulama.md) · [Test Özeti](test/05-test-sonuc-ozeti.md) |
 
@@ -19,11 +19,11 @@ Staj ve giriş seviyesi pozisyon arayan öğrenciler, kendi yetkinliklerinin ila
 Bu soruna çözüm olarak **Staj ve Sektör Yetkinlik Haritası**, öğrenci profillerini ve firma pozisyon beklentilerini **ortak bir yetkinlik sözlüğü** ve **üç kademeli seviye ölçeği** (`Başlangıç`, `Orta`, `İleri`) üzerinden eşleştiren, beyan edilen yetkinlikleri **koordinatör ve firma onayıyla** doğrulatan, ilişkisel veri tabanı merkezli bir web uygulaması olarak tasarlanmıştır.
 
 Temel proje hedefleri (`H-1`–`H-8`):
-1. Öğrencinin yetkinlik profilini yönetebilmesi ve pozisyon/sektör beklentileriyle karşılaştırabilmesi (`H-1`, `H-3`).
+1. Öğrencinin yetkinlik profilini yönetebilmesi ve pozisyon/sektör beklentileriyle karşılaştırabilmesi (`H-1`, `H-3`). Yetkinlik kaydı API düzeyindedir; arayüzde yalnızca sektör karşılaştırması vardır, pozisyon bazlı boşluk analizi (`FR-24`) uygulanmamıştır.
 2. Firma pozisyon beklentilerinin minimum seviye ve onay düzeyiyle yapılandırılmış biçimde tutulması (`H-2`).
-3. Karar destekleyici raporların (en çok talep edilen yetkinlikler, öğrenci–sektör karşılaştırması) üretilmesi (`H-4`).
-4. Veri bütünlüğünün veri tabanı düzeyinde PK, FK, UNIQUE, CHECK ve trigger'larla korunması (`H-5`, `H-6`).
-5. Başvuru ve staj sürecinin izlenmesi (`H-7`) ile koordinatör düzeyinde yönetim (`H-8`).
+3. Karar destekleyici raporların (en çok talep edilen yetkinlikler ve grup yetkinlik boşlukları) üretilmesi (`H-4`); bunlardan yalnızca ilki uygulanmıştır, grup yetkinlik boşlukları raporu (`FR-28`) Bölüm 10'da sınırlama olarak belirtilmiştir.
+4. Veri bütünlüğünün veri tabanı düzeyinde PK, FK, UNIQUE, CHECK ve trigger'larla korunması (`H-5`) ve beyan edilen yetkinliklerin koordinatör ve firma tarafından doğrulanabilmesi (`H-6`; API düzeyinde, firma onayı uygulanmamıştır).
+5. Başvuru ve staj sürecinin izlenmesi (`H-7`) ile koordinatör düzeyinde yönetim (`H-8`). Başvuru API düzeyindedir; koordinatör hesabı ekleme, hesap pasifleştirme ve öğrenci aktarma uygulanmamıştır (Bölüm 10).
 
 ---
 
@@ -119,16 +119,15 @@ Veri modeli, veri sözlüğündeki ([06-veri-sozlugu.md](06-veri-sozlugu.md)) **
 
 ## 8. Test Stratejisi, İzlenebilirlik ve Performans Sonuçları
 
-Test stratejisi ([00-test-plani.md](test/00-test-plani.md)), gereksinim izlenebilirliği ([09-izlenebilirlik.md](09-izlenebilirlik.md)) ve 01.12.2026 tam koşu kayıtları ([05-test-sonuc-ozeti.md](test/05-test-sonuc-ozeti.md)) aşağıdaki sonuçları ortaya koymaktadır:
+Test stratejisi ([00-test-plani.md](test/00-test-plani.md)), gereksinim izlenebilirliği ([09-izlenebilirlik.md](09-izlenebilirlik.md)) ve test kayıtları ([05-test-sonuc-ozeti.md](test/05-test-sonuc-ozeti.md)) aşağıdaki sonuçları ortaya koymaktadır. Sayılar 05.12.2026 tarihli `main` CI koşusuna aittir:
 
-| Katman / Araç | Dosya | Test Sayısı | Sonuç |
-|---|---|---|---|
-| DB Bütünlük (P2-13, Vitest) | 10 | 400 | 400/400 Geçti (227 TC) |
-| Güvenlik & AST Analizi (P2-14, Vitest + Supertest) | 5 | 167 | 167/167 Geçti (32 TC) |
-| Temiz Kurulum & Performans (Vitest) | 2 | 13 | 13/13 Geçti (10 TC) |
-| API Birim & Entegrasyon (Vitest + Supertest) | 19 | 574 | 574/574 Geçti |
-| Uçtan Uca API (P2-15, Playwright) | 9 | 107 | 81 Geçti, 26 Bloklu (`test.fixme`), 0 Kaldı |
-| Web Arayüzü Birim Testleri (`apps/web`, Vitest) | 15 | 202 | 202/202 Geçti (04.12.2026 `main` koşusu) |
+| Katman / Araç | Test Sayısı | Sonuç |
+|---|---|---|
+| API (Vitest + Supertest): DB bütünlük (P2-13), güvenlik ve AST analizi (P2-14), temiz kurulum ve performans, birim ve entegrasyon testleri | 2023 (toplam) | 2023/2023 Geçti |
+| Uçtan Uca API (P2-15, Playwright) | 111 | 104 Geçti, 7 Bloklu (`test.fixme`) |
+| Web Arayüzü Birim Testleri (`apps/web`, Vitest) | 202 | 202/202 Geçti |
+
+API satırı tüm API test katmanlarının toplamıdır; önceki sürümdeki katman kırılımı (bütünlük, güvenlik, kurulum ve birim) güncel toplamı yansıtmadığı için kaldırılmıştır. Bloklu E2E testleri, arayüzü veya API ucu bulunmayan gereksinimlere aittir (Bölüm 10).
 
 - **Kapsam Meta-Testi (`kapsam.test.ts`):** `pg_constraint` ve `pg_trigger` kataloglarını okuyarak şemadaki her PK, FK, UNIQUE, CHECK ve trigger'ın en az bir TC ile sınandığını otomatik doğrular.
 - **Performans (`NFR-07`):** Seed hacminde (`≥200` öğrenci, `≥50` pozisyon, `≥2000` öğrenci yetkinliği) rapor sorguları `0,1 – 1,4 ms`, liste API uçları (`limit=100`) `2 – 5 ms` aralığında yanıt vermiş olup `2000 ms` hedefinin çok altındadır.
@@ -143,3 +142,41 @@ Proje 4 kişilik ekip tarafından haftalık milestone'lar, Conventional Commits 
 - **Tahir Taş (`@rumeyus` — Analist/Geliştirici):** Kapsam, personalar, 39 hikâye, 42 FR/11 NFR, veri sözlüğü, ER diyagramı, normalizasyon ve rapor SQL sorguları.
 - **Nilay Sezin Yalçın (`@nilaysezinyalcin-collab` — Test/Kalite/Geliştirici):** Test planı, katalog meta-testli bütünlük testleri, SQL güvenlik/AST testleri, Playwright E2E, izlenebilirlik matrisi ve demo doğrulama senaryoları.
 - **Leyla Kurt (`@lilahoshi` — Dokümantasyon/Sunum/Geliştirici):** Temel web arayüzü (`apps/web`), ekran/hata dokümantasyonu, şema/sorgu/kurulum doğrulama belgesi, kullanıcı kılavuzu, teknik rapor ve ekip sunumu.
+
+---
+
+## 10. Bilinen Sınırlamalar ve Gelecek Çalışmalar
+
+Aşağıdaki başlıklar teslim anındaki kapsamı dürüst biçimde özetler. Ayrıntılı gereksinim–test eşlemesi [09-izlenebilirlik.md](09-izlenebilirlik.md) belgesindedir.
+
+**Uygulanmamış zorunlu (M) gereksinimler**
+
+- `FR-05` öğrenci profil (hakkımda) düzenleme, `FR-29` profil özeti, `FR-34` koordinatörün tam öğrenci profili, `FR-36` firmanın başvuran profilini görmesi.
+- `FR-24` pozisyon bazlı yetkinlik boşluk analizi (Karşılanıyor, Onay yetersiz, Seviye yetersiz, Eksik); mevcut karşılaştırma yalnızca sektör bazlıdır (`FR-30`).
+- `FR-28` koordinatör grup yetkinlik boşlukları raporu; `H-4` hedefindeki ikinci rapor bu nedenle eksiktir.
+- `FR-37` koordinatör hesabı oluşturma ve geçici şifre verme; geçici şifre bayrağı (`İK-32`) API'de zorlanır, ancak hesap açma ucu yoktur.
+- `FR-14` kısmen: yetkinlik CRUD'u vardır, kategori ve sektör kayıtlarının yazma uçları yoktur.
+
+**Uygulanmamış Olmalı (S) ve Zaman kalırsa (C) gereksinimler**
+
+- `FR-10` CV (C), `FR-13` firmanın yetkinlik onayı, `FR-15` ve `FR-16` firma talepleri, `FR-35` koordinatör profili, `FR-38` öğrenci ve koordinatör hesabı pasifleştirme uçları, `FR-39` öğrenci aktarma, `FR-41` firmanın kararını geri alma, `FR-42` ana sayfa sayaçları.
+
+**API düzeyinde olup arayüzü bulunmayan akışlar**
+
+- Başvuru oluşturma, geri çekme ve reddetme.
+- Öğrenci yetkinlik kaydı ekleme, silme ve onaya gönderme; koordinatörün onay, ret, geri alma ve toplu onayı.
+- Pozisyon oluşturma, güncelleme, pasifleştirme ve pozisyon yetkinlik beklentileri.
+
+Bu akışlar entegrasyon ve E2E testleriyle doğrulanmıştır; web arayüzü yalnızca okuma ekranlarını, firma, öğrenci ve yetkinlik yönetimini ve staj kayıtlarını kapsar.
+
+**Doğrulama sınırları**
+
+- `NFR-10`: README adımlarıyla temiz bir makinede 15 dakika içinde kurulum, manuel ölçüm gerektirir; otomatik temiz kurulum testleri şema ve seed yüklemesini doğrular, ancak bu süre ölçümü yapılmamıştır.
+- `NFR-11`: Chrome ve Firefox'ta manuel tarayıcı testi gerektirir; bu test henüz yürütülmemiştir, arayüz birim testleri tarayıcı uyumluluğunu kanıtlamaz.
+- Performans ölçümleri (`NFR-07`) tek makinede ve seed hacminde alınmıştır.
+
+**Açık karar**
+
+- Pasif öğrencinin koordinatör ve firma ekranlarında görünürlüğüne ilişkin kural, analist onayı beklemektedir (#22, `İK-53` önerisi). Karar verilene kadar mevcut davranış korunur.
+
+**Gelecek çalışma önceliği:** `FR-24` ve `FR-28` boşluk analizi ekranları, başvuru ve yetkinlik onay akışlarının arayüzü, ardından koordinatör hesap yönetimi.

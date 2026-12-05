@@ -3,15 +3,17 @@
 | Alan | Değer |
 |---|---|
 | Proje | Staj ve Sektör Yetkinlik Haritası (Proje 2, Grup 2) |
-| Belge sürümü | v1.1 |
+| Belge sürümü | v1.2 |
 | Hazırlayan | Leyla Kurt — Dokümantasyon ve Sunum |
-| Tarih | 02.12.2026 (v1.1: 04.12.2026) |
+| Tarih | 02.12.2026 (v1.1: 04.12.2026, v1.2: 05.12.2026) |
 | İlgili görev | P2-17 — Şema, sorgu ve kurulum belgelerini tamamla (#28) |
 | Bağlantılı kaynaklar | [`db/schema.sql`](../db/schema.sql) · [`db/seed.sql`](../db/seed.sql) · [`db/roller.sql`](../db/roller.sql) · [`db/queries/`](../db/queries/) · [ER Diyagramı](er-diyagrami.md) · [İlişkisel Şema](07-iliskisel-sema.md) · [Normalizasyon](08-normalizasyon.md) |
 
 Bu belge; ER diyagramı, DDL şeması (`db/schema.sql`), örnek rapor/JOIN sorguları (`db/queries/` ve `apps/api`) ile temiz ortamda şema/seed kurulum adımlarını tek bir referans altında toplar.
 
 **Sürüm notu (v1.1):** En az yetkili uygulama rolü `staj_app` (`db/roller.sql`, #62) Bölüm 1.4'e, kurulum adımlarına (Bölüm 4.1 ve 4.2) eklendi.
+
+**Sürüm notu (v1.2):** `aktif_pozisyon` CTE kapsamı ve CI kurulum adımı açıklamaları kaynak dosya ve iş akışıyla uyumlu hale getirildi (değiştiren: Tarık Kılıç, 05.12.2026).
 
 ---
 
@@ -75,7 +77,7 @@ Performans ölçümleri [docs/test/05-test-sonuc-ozeti.md](test/05-test-sonuc-oz
 
 ### 2.2 Uygulanan Kritik İş Kuralları
 
-- **Aktif Pozisyon Kapsamı (`İK-41`, `İK-49`):** Tüm sorgularda ortak `aktif_pozisyon` CTE'si hem pozisyonun (`p.aktif_mi`) hem de firmanın kullanıcı hesabının (`k.aktif_mi`) aktif olmasını şart koşar.
+- **Aktif Pozisyon Kapsamı (`İK-41`, `İK-49`):** `aktif_pozisyon` CTE'si (`rapor-en-cok-talep-edilen-yetkinlikler.sql`, `sektor-beklentisi.sql`, `ogrenci-sektor-karsilastirma.sql`) ve `sektor-aktif-pozisyon-sayisi.sql` içindeki eşdeğer `WHERE` koşulu hem pozisyonun (`p.aktif_mi`) hem de firmanın kullanıcı hesabının (`k.aktif_mi`) aktif olmasını şart koşar.
 - **Yuvarlamasız %30 Eşiği (`İK-41`):** `HAVING 10 * count(*) >= 3 * (SELECT pozisyon_sayisi FROM toplam)` tam sayı karşılaştırmasıyla ondalık yuvarlama hatası önlenir.
 - **Eşitlikte Düşük Seviye (`İK-42`):** `mode()` yerine `ROW_NUMBER() OVER (PARTITION BY yetkinlik_id ORDER BY count(*) DESC, min_seviye_id ASC)` kullanılır.
 - **Sayılan Yetkinlik Kuralı (`İK-43`, `İK-47`):** `ogrenci-sektor-karsilastirma.sql` içinde `DISTINCT ON (oy.yetkinlik_id)` ile en yüksek seviyeli sayılan kayıt seçilir; firmanın reddettiği kayıt (koordinatör onaylı olsa bile) elenir.
@@ -165,7 +167,7 @@ psql -d staj_yetkinlik -v ON_ERROR_STOP=1 -f db/seed.sql
 psql -d staj_yetkinlik -v ON_ERROR_STOP=1 -c '\getenv app_sifre APP_DB_PASSWORD' -f db/roller.sql
 ```
 
-CI aynı adımları tek kullanımlık `kurulum_dogrulama` veri tabanında, geçici bir uygulama şifresiyle çalıştırır ve sonunda veri tabanını siler. Son komut için `APP_DB_PASSWORD` ortam değişkeninin tanımlı olması gerekir; tanımlı değilse betik rol oluşturmadan hata ile durur.
+CI aynı adımları tek kullanımlık `kurulum_dogrulama` veri tabanında çalıştırır ve sonunda veri tabanını siler. CI'daki fark: rol betiği `\getenv` yerine `-v app_sifre=<geçici şifre> -f db/roller.sql` ile, sabit bir geçici uygulama şifresiyle çalıştırılır. Yukarıdaki son komut için `APP_DB_PASSWORD` ortam değişkeninin tanımlı olması gerekir; tanımlı değilse betik rol oluşturmadan hata ile durur.
 
 Kurulum sonrası hızlı doğrulama sorgusu:
 

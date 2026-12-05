@@ -613,7 +613,7 @@ describe('GET /pozisyonlar/:id', () => {
     }
   });
 
-  it('PUT /pozisyonlar → 405 ve Allow: GET, POST; POST /pozisyonlar/:id → 405 (yazma uçları EKS-03)', async () => {
+  it('PUT /pozisyonlar → 405 ve Allow: GET, POST; POST /pozisyonlar/:id → 405 (yazma uçları pozisyon yönetimi sözleşmesinde tanımlıdır)', async () => {
     const ilk = await koordinator.put(YOL).send({}).expect(405);
     expect(ilk.headers.allow).toBe('GET, POST');
     expect(hataGovdesi(ilk).hata.kod).toBe('YONTEM_DESTEKLENMIYOR');
