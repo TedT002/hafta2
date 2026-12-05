@@ -174,4 +174,30 @@ describe('Sec-Fetch-Site (giriş ucu)', () => {
       .send({})
       .expect(422);
   });
+
+  // Express yol eşleştirmesi büyük/küçük harf ve sondaki '/' için duyarsızdır; tam eşleşmeli denetim
+  // bu varyantlarla atlatılabiliyordu.
+  it('TC-22.49 [N] giriş yolunun büyük/küçük harf ve sondaki "/" varyantları da cross-site reddini atlayamaz', async () => {
+    for (const yol of [
+      '/api/v1/Oturum/giris',
+      '/api/v1/OTURUM/GIRIS',
+      '/api/v1/oturum/giris/',
+      '/api/v1/Oturum/giris/',
+    ]) {
+      const yanit = await request(app)
+        .post(yol)
+        .set('Sec-Fetch-Site', 'cross-site')
+        .send(giris)
+        .expect(403);
+      expect(hataGovdesi(yanit).hata.kod).toBe('CSRF_GECERSIZ');
+    }
+  });
+
+  it('TC-22.49 [P] varyant yollarda same-origin giriş denemesi normal akışa girer (401)', async () => {
+    await request(app)
+      .post('/api/v1/Oturum/giris/')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .send(giris)
+      .expect(401);
+  });
 });

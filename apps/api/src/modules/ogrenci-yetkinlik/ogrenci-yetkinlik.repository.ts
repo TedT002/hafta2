@@ -296,6 +296,28 @@ export async function onayaGonder(db: Queryable, ogrenciId: number): Promise<num
 
 // ---- Koordinatör kararı ---------------------------------------------------
 
+// Kilit sırası kuralı (önce öğrenci, sonra kayıt) için: kaydın öğrencisi KİLİTSİZ okunur. Kapsam koşulu
+// (koordinatör sahipliği) burada da uygulanır; kapsam dışı/yok kayıt null döner (404 davranışı korunur).
+// Okuma ile kilit arasında kayıt silinebilir; çağıran kilitten sonra lockKayit ile yeniden doğrular.
+const KAYDIN_OGRENCISI_SQL = `
+  SELECT oy.ogrenci_id
+    FROM ogrenci_yetkinlik AS oy
+    JOIN ogrenci           AS o ON o.ogrenci_id = oy.ogrenci_id
+   WHERE oy.ogrenci_yetkinlik_id = $1
+     AND o.koordinator_id        = $2`;
+
+export async function kayitOgrenciKimligiOku(
+  db: Queryable,
+  id: number,
+  koordinatorId: number,
+): Promise<number | null> {
+  const satir = await queryOne<{ ogrenci_id: number }>(db, KAYDIN_OGRENCISI_SQL, [
+    id,
+    koordinatorId,
+  ]);
+  return satir?.ogrenci_id ?? null;
+}
+
 // Sahiplik (kayıt → öğrenci → koordinatör) kilitle aynı ifadededir: başka koordinatörün öğrencisinin
 // kaydı "yok" gibi görünür (404) ve kilitlenmez. FOR UPDATE OF oy: öğrenci satırı yalnızca okunur.
 const LOCK_KAYIT_SQL = `

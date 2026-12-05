@@ -29,6 +29,20 @@ function govdeHatasiMi(hata: unknown): hata is { status: number; expose: true } 
   );
 }
 
+// Express 5 router, çözülemeyen yüzde kodlamalı yol parametresinde (ör. /basvurular/%E0) URIError
+// fırlatır ve ona status 400 ekler; ancak 'expose' işareti YOKTUR. Bu bir istemci hatasıdır, sunucu
+// hatası değil: 500 + error log yerine 400 dönmeli. Yalnızca URIError ve 4xx status'u birlikte
+// aranır; böylece rastgele bir kodun status alanı taşıması 4xx'e çevrilmez.
+function yolKodlamaHatasiMi(hata: unknown): boolean {
+  return (
+    hata instanceof URIError &&
+    'status' in hata &&
+    typeof hata.status === 'number' &&
+    hata.status >= 400 &&
+    hata.status < 500
+  );
+}
+
 // Her hatayı istemciye güvenli AppError'a indirger. Ham pg hatası burada da
 // kalmaz: eşlenemeyen her şey 500 SUNUCU_HATASI olur (sözleşme 5.1, NFR-08).
 function normallestir(hata: unknown): AppError {
@@ -36,6 +50,7 @@ function normallestir(hata: unknown): AppError {
   if (govdeHatasiMi(hata)) {
     return hata.status === 413 ? icerikCokBuyuk() : gecersizIstek(MESAJ.genel.bozukJson);
   }
+  if (yolKodlamaHatasiMi(hata)) return gecersizIstek(MESAJ.genel.gecersizKimlik);
   return pgHatasiniEsle(hata) ?? sunucuHatasi();
 }
 
