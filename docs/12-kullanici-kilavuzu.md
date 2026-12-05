@@ -3,9 +3,9 @@
 | Alan | Değer |
 |---|---|
 | Proje | Staj ve Sektör Yetkinlik Haritası (Proje 2, Grup 2) |
-| Belge sürümü | v1.0 |
+| Belge sürümü | v1.1 |
 | Hazırlayan | Leyla Kurt — Dokümantasyon ve Sunum |
-| Tarih | 04.12.2026 |
+| Tarih | 04.12.2026 (v1.1: 05.12.2026) |
 | İlgili görev | P2-18 — Kullanıcı kılavuzu ve teknik rapor hazırla (#29) |
 | İlgili belgeler | [Web Ekranları ve Akış](web/ekranlar-ve-akis.md) · [Kimlik ve Yetki Sözleşmesi](api/kimlik-ve-yetki-api.md) · [Kurulum Doğrulaması](10-sql-sorgulari-ve-kurulum-dogrulama.md) |
 
@@ -31,11 +31,11 @@ npm run dev -w apps/web       # Web Arayüzü: http://localhost:5173
 
 | Rol | Örnek Kullanıcı Adı | Şifre | Açıklama |
 |---|---|---|---|
-| **Koordinatör** | `skaraca` | `StajDemo2026!` | Bölüm staj koordinatörü ve sistem yöneticisi |
+| **Koordinatör** | `skaraca` | `StajDemo2026!` | Bölüm staj koordinatörü; yetkinlik sözlüğünü ve firma kayıtlarını yönetir, bağlı öğrencileri izler |
 | **Firma** | `bulutyazilim` | `StajDemo2026!` | Aktif sektörlü örnek firma hesabı |
-| **Öğrenci** | `ogrenci001` | `StajDemo2026!` | Boşluk analizi için hazırlanmış örnek öğrenci profili |
+| **Öğrenci** | `ogrenci001` | `StajDemo2026!` | Sektör karşılaştırmasında sonuç veren örnek yetkinlik kayıtlarına sahip öğrenci profili |
 
-> **Kendi kendine kayıt:** Giriş ekranındaki kayıt bağlantısından yeni **Öğrenci** veya **Firma** hesabı oluşturulabilir (`POST /api/v1/ogrenciler/kayit`, `POST /api/v1/firmalar`). Öğrenci kaydında sistem en az öğrencisi olan aktif koordinatörü otomatik atar (`İK-33`).
+> **Kendi kendine kayıt:** Giriş ekranındaki kayıt bağlantısından yeni **Öğrenci** veya **Firma** hesabı oluşturulabilir (`POST /api/v1/ogrenciler`, `POST /api/v1/firmalar`). Öğrenci kaydında sistem en az aktif öğrencisi olan aktif koordinatörü otomatik atar (`İK-33`).
 
 ---
 
@@ -44,8 +44,8 @@ npm run dev -w apps/web       # Web Arayüzü: http://localhost:5173
 ### 2.1 Oturum ve Güvenlik Kuralları
 
 - **Oturum (`HttpOnly` Çerez):** Giriş başarılı olduğunda oturum sunucu tarafında (`oturum` tablosu) saklanır. Tarayıcı `localStorage`/`sessionStorage` üzerinde parola veya oturum token'ı tutmaz.
-- **Zorunlu Şifre Değiştirme (`İK-32`):** Yönetici tarafından geçici şifreyle açılan hesaplarda (`sifre_degistirilmeli = true`) giriş sonrası yalnızca **Şifre Değiştir** ekranı ve **Çıkış** düğmesi gösterilir; yeni şifre belirlenmeden diğer sekmelere geçilemez.
-- **Normal Şifre Değiştirme ve Çıkış:** Üst sağdaki kullanıcı menüsünden **Şifre Değiştir** ekranına ulaşılabilir veya **Çıkış** ile oturum sonlandırılabilir.
+- **Zorunlu Şifre Değiştirme (`İK-32`):** Geçici şifreyle açılan hesaplarda (`sifre_degistirilmeli = true`; API bu bayrağı zorlar, ancak koordinatör hesabı açma ucu henüz yoktur) giriş sonrası yalnızca **Şifre değiştir** ekranı ve **Çıkış** düğmesi gösterilir; yeni şifre belirlenmeden diğer sekmelere geçilemez.
+- **Normal Şifre Değiştirme ve Çıkış:** Üst sağdaki kullanıcı menüsündeki **Şifre değiştir** düğmesiyle ilgili ekrana ulaşılabilir veya **Çıkış** ile oturum sonlandırılabilir.
 - **CSRF Koruması:** Tüm oluşturma/güncelleme/silme istekleri `X-CSRF-Token` başlığı ile korunur.
 
 ### 2.2 Rol–Sekme Erişim Matrisi
@@ -56,7 +56,7 @@ npm run dev -w apps/web       # Web Arayüzü: http://localhost:5173
 |---|---|---|---|
 | **Öğrenci Akışı** | Erişebilir | — | Erişebilir |
 | **Yetkinlikler** | Salt okuma (listele/ara) | Salt okuma (listele/ara) | Tam CRUD (ekle/düzenle/sil) |
-| **Firmalar** | — | Yalnızca kendi firma profili ve pasifleştirme | Liste, kayıt, düzenleme, pasifleştirme, aktifleştirme |
+| **Firmalar** | — | Yalnızca kendi firma profili: güncelleme ve hesabı pasifleştirme | Liste, kayıt, düzenleme, pasifleştirme, aktifleştirme |
 | **Stajlar** | Kendi staj kayıtlarını görüntüler | Kendi pozisyonlarının stajlarını görür, oluşturur, günceller | Bağlı öğrencilerinin stajlarını görüntüler |
 | **Pozisyonlar** | Aktif pozisyonları arar ve inceler | Kendi pozisyonlarını listeler ve inceler | Tüm aktif pozisyonları arar ve inceler |
 | **Öğrenci Filtresi** | — | — | Bağlı öğrencileri yetkinlik/seviye/onay düzeyine göre filtreler |
@@ -101,6 +101,7 @@ Mobil cihazlarda karşılaştırma tablosu dar ekrana uyumlu biçimde görüntü
 
 ### 3.4 Öğrenci Akışı ve Staj Durumu Takibi
 
+- Yetkinlik kaydı ekleme, onaya gönderme ve başvuru oluşturma işlemleri arayüzde sunulmaz; bu işlemler API üzerinden yapılır ([API sözleşmeleri](api/ogrenci-yetkinlik-api.md), [başvuru](api/basvuru-ve-kayit-api.md)).
 - **Öğrenci Akışı** sekmesinde tek sayfada 3 adımlı temel senaryoyu (yetkinlik sözlüğünü keşfetme → aktif firmaları inceleme → staj kayıtlarını görüntüleme) takip edebilirsiniz.
 - **Stajlar** sekmesinde kendi stajlarınızın durumunu (`Planlandı`, `Devam Ediyor`, `Tamamlandı`, `İptal`) ve tarih aralıklarını izleyebilirsiniz.
 
@@ -112,9 +113,10 @@ Mobil cihazlarda karşılaştırma tablosu dar ekrana uyumlu biçimde görüntü
    - Firma temsilcisi yalnızca kendi firma kaydını görür.
    - Şehir, web sitesi (`http://` veya `https://`), açıklama ve sektör bilgisini güncelleyebilirsiniz.
    - **Önemli (`İK-39`):** Sektörü seçilmemiş bir firma aktif pozisyon açamaz; sektör atandıktan sonra kaldırılamaz.
+   - Pozisyon oluşturma, güncelleme, pasifleştirme ve yetkinlik beklentilerinin tanımlanması yalnızca API üzerinden yapılır; arayüzde bu işlemler için ekran yoktur ([pozisyon-yonetimi-api.md](api/pozisyon-yonetimi-api.md)). **Pozisyonlar** sekmesi salt okunurdur.
    - Hesabı **Pasifleştir** işlemi satır içi onay ister; onaylandığında firmaya bağlı aktif pozisyonlar kapatılır ve bekleyen başvurular otomatik reddedilir (`İK-49`).
 2. **Staj Kaydı Oluşturma ve Güncelleme (`Stajlar` sekmesi):**
-   - Kabul edilen başvuru için `basvuru_id`, `baslangic_tarihi` ve opsiyonel `bitis_tarihi` ile yeni staj kaydı oluşturulur (`POST /stajlar` — başvuru kabulü ve staj kaydı tek transaction içindedir, `İK-22`).
+   - `beklemede` durumundaki bir başvuru için `basvuru_id`, `baslangic_tarihi` ve opsiyonel `bitis_tarihi` ile yeni staj kaydı oluşturulur. `POST /stajlar` yalnızca `beklemede` başvuruyu kabul eder; başvurunun kabulü ve staj kaydı tek transaction içinde yapılır (`İK-22`). Başvuruların kendisi (oluşturma, geri çekme, ret) şu an yalnızca API üzerinden yapılır; arayüzde başvuru ekranı yoktur.
    - Mevcut stajlarda yalnızca izin verilen durum geçişleri seçilebilir:
      - `Planlandı` → `Devam Ediyor` veya `İptal`
      - `Devam Ediyor` → `Tamamlandı` (bitiş tarihi zorunludur) veya `İptal`
@@ -135,7 +137,8 @@ Mobil cihazlarda karşılaştırma tablosu dar ekrana uyumlu biçimde görüntü
 
 ![Öğrenci filtresi ekranı](ekran-goruntuleri/03-ogrenci-filtresi.png)
 
-3. **Sektör Karşılaştırması ve Firma Yönetimi:**
+3. **Yetkinlik onayı (yalnızca API):** Bağlı öğrencilerin yetkinlik kayıtlarının onayı, reddi, geri alınması ve toplu onayı API düzeyinde vardır; arayüzde ekranı yoktur ([ogrenci-yetkinlik-api.md](api/ogrenci-yetkinlik-api.md)).
+4. **Sektör Karşılaştırması ve Firma Yönetimi:**
    - **Sektör Karşılaştırması** sekmesinde bağlı bir öğrenciyi seçip hedef sektörle karşılaştırabilirsiniz.
    - **Firmalar** sekmesinde tüm firmaları aktif/pasif durumuna göre listeleyebilir, yeni firma kaydı açabilir, pasifleştirme ve yeniden aktifleştirme (`POST /firmalar/:id/aktiflestir`) işlemlerini yapabilirsiniz.
 
@@ -154,6 +157,6 @@ Arayüz, hataları kullanıcı dostu Türkçe başlık ve alan altı mesajlarla 
 | `403 YETKISIZ` | Rolün yetkili olmadığı bir işlem denendi (`NFR-03`) | Yalnızca rolünüze açık sekmelerdeki işlemleri kullanın. |
 | `409 KULLANIMDA` | Pozisyon/öğrenci/talep tarafından kullanılan yetkinlik silinmek istendi | Yetkinliği silmek yerine adını/açıklamasını güncelleyin. |
 | `409 BENZERSIZ_CAKISMA` | Aynı kullanıcı adı, e-posta, firma adı veya yetkinlik adı zaten kayıtlı | Farklı ve benzersiz bir ad/e-posta girin. |
-| `409 DURUM_CAKISMASI` | Kabul edilmiş başvuruya tekrar staj açma veya sonlanmış stajı değiştirme | Kaydı yenileyip güncel durumunu kontrol edin. |
+| `409 DURUM_CAKISMASI` | Zaten kabul edilmiş (`beklemede` olmayan) başvuru için staj açma veya sonlanmış stajı değiştirme | Kaydı yenileyip güncel durumunu kontrol edin. |
 | `429 COK_FAZLA_ISTEK` | Kısa sürede çok fazla giriş veya kayıt isteği gönderildi | Yanıtta belirtilen bekleme süresi dolduktan sonra tekrar deneyin. |
 | `503 VERITABANI_ERISILEMIYOR` / `AG_HATASI` | API sunucusu veya PostgreSQL çalışmıyor | `docker compose ps` ve `npm run dev -w apps/api` durumunu kontrol edip **Tekrar Dene**'ye basın. |

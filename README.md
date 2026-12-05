@@ -10,6 +10,7 @@ Yazılım Geliştirme dersi, Proje 2, Grup 2.
 - [Temel özellikler](#temel-özellikler)
 - [Ekran görüntüleri](#ekran-görüntüleri)
 - [Gereksinimler özeti](#gereksinimler-özeti)
+- [Bilinen sınırlamalar](#bilinen-sınırlamalar)
 - [Veri tabanı yapısı](#veri-tabanı-yapısı)
 - [ER diyagramı](#er-diyagramı)
 - [Teknoloji yığını](#teknoloji-yığını)
@@ -27,21 +28,30 @@ Yazılım Geliştirme dersi, Proje 2, Grup 2.
 
 Hedef kullanıcılar:
 
-- **Öğrenci:** Yetkinlik profilini yönetir, pozisyonlarla karşılaştırır ve başvuru yapar.
-- **Staj koordinatörü / danışman:** Bağlı öğrencilerin yetkinliklerini onaylar, grup düzeyinde raporları inceler ve hesapları yönetir.
-- **Firma:** Pozisyon beklentilerini tanımlar, başvuruları değerlendirir, stajyerlerinin yetkinliklerini onaylar.
+- **Öğrenci:** Pozisyon arar, kendi profilini sektör beklentisiyle karşılaştırır, staj kayıtlarını izler. Yetkinlik kaydı ve başvuru işlemleri API düzeyinde vardır; arayüz ekranı yoktur.
+- **Staj koordinatörü / danışman:** Bağlı öğrencileri yetkinliğe, seviyeye ve onay düzeyine göre filtreler, raporları inceler, yetkinlik sözlüğünü ve firma kayıtlarını yönetir. Yetkinlik onayı API düzeyindedir; arayüz ekranı yoktur.
+- **Firma:** Kendi profilini günceller, staj kayıtlarını oluşturur ve günceller. Pozisyon ve başvuru yönetimi API düzeyindedir; arayüz ekranı yoktur.
 
 ## Temel özellikler
 
-1. **Yetkinlik profili ve onay akışı:** Öğrenci yetkinliklerini Başlangıç, Orta veya İleri seviyesiyle ekler. Koordinatör ve staj yapılan firma her kaydı onaylar ya da gerekçe yazarak reddeder.
-2. **Pozisyon beklentileri:** Firma, her yetkinlik için minimum seviye ve minimum onay düzeyi ile zorunlu veya tercih önemini belirler.
-3. **Yetkinlik boşluğu analizi:** Seçilen öğrenci ve pozisyon için her beklenti "Karşılanıyor", "Onay yetersiz", "Seviye yetersiz" veya "Eksik" olarak sınıflandırılır.
-4. **Sektör karşılaştırması:** Sektördeki aktif pozisyonların en az %30'unda geçen yetkinlikler sektörün beklentisi sayılır ve öğrenci profiliyle karşılaştırılır.
-5. **Filtreleme:** Pozisyonlar sektör, firma, yetkinlik, seviye, çalışma şekli ve şehre göre; öğrenciler yetkinlik, seviye ve onay düzeyine göre filtrelenir.
-6. **Raporlar:** En çok talep edilen yetkinlikler ve grup yetkinlik boşlukları (pozisyon veya sektör bazında).
-7. **Başvuru ve staj süreci:** Öğrenci aktif pozisyona başvurur. Firmanın kabulüyle staj kaydı oluşur ve durumu firma tarafından güncellenir.
-8. **Rol bazlı erişim:** Öğrenci, koordinatör ve firma rolleri; her rol yalnızca yetkili olduğu verilere erişir. Yetkilendirme sunucu tarafında, varsayılan red ilkesiyle ve nesne düzeyinde sahiplik denetimiyle yapılır.
-9. **Oturum ve hesap güvenliği:** Kullanıcı adı ve şifreyle giriş, çıkış ve şifre değiştirme. Oturum sunucu tarafında tutulur (httpOnly çerez); yazma isteklerinde CSRF denetimi, giriş ve kayıt uçlarında hız sınırı uygulanır.
+Aşağıdaki özellikler web arayüzünde kullanılabilir:
+
+1. **Pozisyon araması ve ayrıntısı:** Pozisyonlar sektör, firma, yetkinlik, seviye, çalışma şekli ve şehre göre filtrelenir; her pozisyonun beklentileri minimum seviye ve onay düzeyiyle listelenir.
+2. **Sektör karşılaştırması:** Sektördeki aktif pozisyonların en az %30'unda geçen yetkinlikler sektörün beklentisi sayılır ve öğrenci profiliyle karşılaştırılır (Karşılanıyor, Seviye yetersiz, Eksik).
+3. **Öğrenci filtresi:** Koordinatör, bağlı öğrencileri yetkinlik, en az seviye ve en az onay düzeyine göre listeler.
+4. **Raporlar:** Aktif pozisyonlarda en çok talep edilen yetkinlikler, tüm sektörlerde veya tek sektörde.
+5. **Staj kayıtları:** Firma, `beklemede` durumundaki bir başvuruyu kabul ederek staj kaydı oluşturur ve durumunu izin verilen geçişlerle günceller.
+6. **Yönetim ekranları:** Öğrenci ve firma kaydı, firma profili güncelleme, firma pasifleştirme ve aktifleştirme, yetkinlik sözlüğü yönetimi (koordinatör).
+7. **Rol bazlı erişim:** Öğrenci, koordinatör ve firma rolleri; her rol yalnızca yetkili olduğu verilere erişir. Yetkilendirme sunucu tarafında, varsayılan red ilkesiyle ve nesne düzeyinde sahiplik denetimiyle yapılır.
+8. **Oturum ve hesap güvenliği:** Kullanıcı adı ve şifreyle giriş, çıkış ve şifre değiştirme. Oturum sunucu tarafında tutulur (httpOnly çerez); yazma isteklerinde CSRF denetimi, giriş ve kayıt uçlarında hız sınırı uygulanır.
+
+Aşağıdaki işlemler yalnızca API düzeyinde vardır (entegrasyon testleriyle doğrulanmıştır, arayüz ekranı yoktur):
+
+- Öğrencinin yetkinlik kaydı ekleme, silme ve onaya gönderme; koordinatörün onay, ret, geri alma ve toplu onayı.
+- Pozisyon oluşturma, güncelleme, pasifleştirme ve pozisyon yetkinlik beklentilerinin tanımlanması.
+- Başvuru oluşturma, geri çekme ve firmanın reddetmesi.
+
+Uygulanmamış gereksinimler için [Bilinen sınırlamalar](#bilinen-sınırlamalar) bölümüne bakın.
 
 ## Ekran görüntüleri
 
@@ -101,6 +111,14 @@ Ayrıntılı gereksinimler, kabul kriterleri ve izlenebilirlik için [docs/05-ge
 | Bütünlük | NFR-06 | Geçmişi olan kayıtlar silinmez, pasifleştirilir. |
 | Performans | NFR-07 | En az 200 öğrenci, 50 pozisyon ve 2000 öğrenci–yetkinlik kaydı ile analiz, filtre ve rapor ekranları 2 saniyenin altında yanıt verir. |
 | Gizlilik | NFR-09 | Yalnızca sentetik veya anonim veri kullanılır; T.C. kimlik no, telefon ve adres tutulmaz. |
+
+## Bilinen sınırlamalar
+
+Aşağıdaki işlevsel gereksinimler uygulanmamıştır; API'de de arayüzde de karşılıkları yoktur. Gereksinim–test eşlemesi için [docs/09-izlenebilirlik.md](docs/09-izlenebilirlik.md) belgesine bakın.
+
+- Zorunlu (M) gereksinimler: FR-05 (öğrenci profil düzenleme), FR-24 (pozisyon bazlı yetkinlik boşluğu analizi), FR-28 (koordinatör grup yetkinlik boşlukları raporu), FR-29 (profil özeti), FR-34 (koordinatörün tam öğrenci profili), FR-36 (firmanın başvuran profilini görmesi), FR-37 (koordinatör hesabı oluşturma ve geçici şifre; geçici şifre bayrağı API'de zorlanır, hesap açma ucu yoktur) ve FR-14'ün kategori ile sektör yazma kısmı (yetkinlik CRUD'u vardır).
+- Olmalı (S) ve Zaman kalırsa (C) gereksinimler: FR-10 (CV, C), FR-13 (firmanın yetkinlik onayı), FR-15 ve FR-16 (firma talepleri), FR-35, FR-38 (öğrenci ve koordinatör hesabı pasifleştirme uçları; firma pasifleştirme vardır, pasif hesabın girişi engellenir), FR-39 (öğrenci aktarma), FR-41 (firmanın kararını geri alma), FR-42 (ana sayfa sayaçları).
+- Öğrenci ile pozisyon arasında boşluk analizi yoktur; yalnızca öğrenci ile sektör karşılaştırması (FR-30) sunulur.
 
 ## Veri tabanı yapısı
 
@@ -330,7 +348,7 @@ Ekranların ve uçtan uca öğrenci kullanım akışının özeti: [docs/web/ekr
 
 Tüm demo hesapların şifresi aynıdır: `StajDemo2026!`
 
-`ogrenci001` hesabı, boşluk analizi için hazırlanmış örnek yetkinlik ve pozisyon verisine sahiptir.
+`ogrenci001` hesabı, Sektör Karşılaştırması ekranında sonuç veren örnek yetkinlik kayıtlarına sahiptir.
 
 > **Uyarı:** Demo şifre ve hesaplar yalnızca yerel geliştirme içindir. Seed, paylaşılan veya yayındaki bir ortamda çalıştırılmamalıdır.
 
