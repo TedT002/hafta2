@@ -19,6 +19,7 @@
 | v0.8 | 28.11.2026 | Şema incelemesindeki karar noktaları (#17): stajı sonlanan başvuru `kapandi` olur ve yeniden başvuruya açılır (İK-19, İK-51); sonlanmış staj değiştirilemez (İK-52); firmanın reddettiği kayıt koordinatör onaylı olsa da silinebilir (İK-06); boş veya yalnızca boşluktan oluşan ret gerekçesi kabul edilmez; ilişki tablosuna `yetkinlik_talebi.kategori_id` eklendi | Tahir TAŞ |
 | v0.8.1 | 30.11.2026 | İK-41'e firma hesabı aktiflik koşulu açıkça eklendi (İK-49 ile uyum); İK-52 tetikleyici mesajı kurala göre daraltıldı | Tahir TAŞ |
 | v0.8.2 | 05.12.2026 | İK-04 trigger'ı reddedilmiş kaydı yeniden sayılan yapan durum geçişlerini de denetler; İK-23: staj `basvuru_id` değeri değiştirilemez; kullanıcı adı/e-posta benzersizlik ifadesi şemadaki `COLLATE "und-x-icu"` biçimine uyduruldu | Tarık Kılıç |
+| v0.9 | 07.12.2026 | Pasif öğrencinin görünürlüğü (İK-53, #22): öğrenci merkezli veriler yalnızca koordinatörüne görünür; firmanın başvuru ve staj geçmişi korunur | Tahir TAŞ |
 
 > Bu belge mantıksal tasarımın temelidir. ER diyagramı (P2-04) ve `schema.sql` (P2-08) bu belgeyle tutarlı olmalıdır.
 
@@ -393,6 +394,7 @@ Kural numaraları eklenme sırasını izler; konuya göre gruplanmıştır.
 |---|---|---|
 | İK-28 | `ogrenci`, `koordinator`, `firma` kayıtları yalnızca ilgili roldeki kullanıcıya bağlanabilir | TRG / APP |
 | İK-45 | Pasif hesap giriş yapamaz | APP |
+| İK-53 | Pasif öğrencinin öğrenci merkezli verileri (yetkinlik kayıtları, sektör karşılaştırması) yalnızca öğrencinin koordinatörüne görünür; diğer kullanıcılar için öğrenci yokmuş gibi davranılır. Firmanın başvuru ve staj kayıtlarında pasif öğrencinin geçmiş kayıtları görünür kalır | APP |
 | İK-29 | Şifreler yalnızca hash olarak saklanır; şifre değişiminde mevcut şifre doğrulanır | APP |
 | İK-30 | Kayıt formu yalnızca öğrenci ve firma rollerine açıktır; `kullanici` ve rol profili tek transaction içinde oluşturulur. Firma kaydında sektör istenmez | APP (transaction) |
 
