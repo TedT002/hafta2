@@ -590,7 +590,7 @@ Her test dosyasında `request(app)` çağrısı, uçun kuralına uygun aktörün
 | CSRF yöntemi | Oturumdan türetilen başlık token'ı + Origin denetimi | Ek çerez ve sır yok; gövdesiz uçları da kapsar |
 | Pasif hesap mesajı | Genel "Kullanıcı adı veya şifre hatalı" | Hesap durumunu sızdırmaz. AC-01.3 yalnızca reddi şart koşar |
 | Koordinatörün başvuru/staj görünürlüğü | Bağlı öğrencilerle sınırlı (İK-27) | `basvuru-ve-kayit-api.md` 9. bölümdeki "koordinatör hepsi" ifadesiyle çelişir; sözlük kuralı esas alındı. Analist onayı gerekir |
-| Pasif öğrencinin firma görünümündeki geçmişi | Görünür kalır | İş kuralı değişikliği; veri sözlüğüne analist onayıyla işlenecektir |
+| Pasif öğrencinin firma görünümündeki geçmişi | Görünür kalır | Analist onayıyla veri sözlüğüne İK-53 olarak işlendi (v0.9); öğrenci merkezli veriler yalnızca koordinatörüne görünür |
 | Demo hesaplarında `sifre_degistirilmeli` | Mevcut değerler korunur (yalnızca `gakinci` TRUE) | Hepsi TRUE olursa her demo oturumunda şifre değişimi gerekir ve belgedeki demo şifresi geçersizleşir; üretim riski 4.9 korumasıyla kapatılır |
 | Kayıt ucunda alan belirten çakışma mesajı | Korunur | AC-25.3; hesap varlığı sızıntısı `kayit` hız sınırıyla azaltılır |
 | Firma yanıtındaki `kullanici_id` | Bu turda korunur | Kaldırmak kırıcı değişikliktir; ayrı değerlendirilecektir |

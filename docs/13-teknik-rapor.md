@@ -175,8 +175,8 @@ Bu akışlar entegrasyon ve E2E testleriyle doğrulanmıştır; web arayüzü ya
 - `NFR-11`: Chrome ve Firefox'ta manuel tarayıcı testi gerektirir; bu test henüz yürütülmemiştir, arayüz birim testleri tarayıcı uyumluluğunu kanıtlamaz.
 - Performans ölçümleri (`NFR-07`) tek makinede ve seed hacminde alınmıştır.
 
-**Açık karar**
+**Karara bağlanan madde**
 
-- Pasif öğrencinin koordinatör ve firma ekranlarında görünürlüğüne ilişkin kural, analist onayı beklemektedir (#22, `İK-53` önerisi). Karar verilene kadar mevcut davranış korunur.
+- Pasif öğrencinin görünürlüğü analist onayıyla `İK-53` olarak veri sözlüğüne işlenmiştir (#22): öğrenci merkezli veriler yalnızca öğrencinin koordinatörüne görünür, firmanın başvuru ve staj geçmişi korunur. Mevcut davranış bu kuralla uyumludur; açık karar kalmamıştır.
 
 **Gelecek çalışma önceliği:** `FR-24` ve `FR-28` boşluk analizi ekranları, başvuru ve yetkinlik onay akışlarının arayüzü, ardından koordinatör hesap yönetimi.
