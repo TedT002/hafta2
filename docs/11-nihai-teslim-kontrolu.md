@@ -122,4 +122,4 @@ Teslimden önce depo baştan incelendi: kod ve CI, belgelerin koda göre doğrul
 
 - **Uygulanmamış gereksinimler:** Zorunlu (M) gereksinimlerden FR-05, FR-24, FR-28, FR-29, FR-34, FR-36, FR-37 uygulanmadı; FR-14 kısmen uygulandı. Ayrıntı ve S/C öncelikli eksikler: [13-teknik-rapor.md](13-teknik-rapor.md) "Bilinen sınırlamalar" ve [09-izlenebilirlik.md](09-izlenebilirlik.md). Asgari kabul kriterleri bu eksiklerden etkilenmez.
 - **Yalnızca API düzeyinde sunulan akışlar:** Başvuru, öğrenci yetkinlik kaydı ve onay akışı, pozisyon yönetimi; uçları ve entegrasyon testleri var, web ekranı yok.
-- **Pasif öğrencinin görünürlüğü (#22):** Kod tarafı hazır; İK-53 kuralı analist onayıyla veri sözlüğüne işlenecek.
+- **Pasif öğrencinin görünürlüğü (#22):** Analist onayıyla İK-53 olarak veri sözlüğüne işlendi (#77); kod davranışı kuralla uyumlu. Açık madde kalmadı.
