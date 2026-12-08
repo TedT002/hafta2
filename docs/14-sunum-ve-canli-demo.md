@@ -3,10 +3,10 @@
 | Alan | Değer |
 |---|---|
 | Proje | Staj ve Sektör Yetkinlik Haritası (Proje 2, Grup 2) |
-| Belge sürümü | v1.1 |
+| Belge sürümü | v1.2 |
 | Derleyen | Leyla Kurt — Dokümantasyon ve Sunum |
 | Sunum ekibi | Tahir Taş · Tarık Kılıç · Leyla Kurt · Nilay Sezin Yalçın |
-| Tarih | 04.12.2026 (v1.1: 05.12.2026) |
+| Tarih | 04.12.2026 (v1.1: 05.12.2026, v1.2: 08.12.2026) |
 | İlgili görev | P2-19 — Ekip sunumu ve canlı demo senaryosu hazırla (#30) |
 | Bağlantılı belge | [06 — Demo Doğrulama Senaryoları](test/06-demo-dogrulama-senaryolari.md) |
 
@@ -55,6 +55,10 @@ Notlar:
 - Yerel API portu `.env.example` ile 3000'dir; Vite geliştirme sunucusu `/api` isteklerini `127.0.0.1:3000` adresine yönlendirir.
 - Demo hesaplarla giriş için API `NODE_ENV=production` ile çalışmamalıdır. Production modunda demo hesap koruması ortak parola özetli hesapların girişini reddeder ve seed yüklüyse API başlamaz (`apps/api/src/server.ts`, `demoHesapKorumasi`).
 - Başvuru ve yetkinlik onayı akışlarının arayüz ekranı yoktur; bunlar canlı demoda gösterilmez, yalnızca slaytta veya API çağrısıyla anlatılır.
+- Demo veriyi değiştirir (Adım 3'te staj durumu ilerletilir; geçiş geri alınamaz). Prova yapıldıysa sunumdan önce veri tabanı seed'le yeniden kurulur: `docker compose down -v && docker compose up -d`, ardından `docker compose ps` ile `healthy` beklenir. Açık oturumlar da bu işlemle silinir; tarayıcıda yeniden giriş yapılır.
+- Tarayıcı konsolunda girişten önce görülen tek `401` kaydı beklenen davranıştır: uygulama açılışta `GET /oturum/ben` ile mevcut oturumu sorar.
+
+**Prova kaydı (08.12.2026, `main` `eace409`):** Adım 1–4 temiz kurulum (şema + seed) üzerinde Vite proxy'si üzerinden API ve tarayıcıyla baştan sona denendi; tüm adımlar beklenen çıktıyı verdi.
 
 ### 2.2 Adım 1 — Öğrenci Oturumu (`ogrenci001`, Süre: ~2 dk, Sunan: Leyla Kurt / Tahir Taş)
 
@@ -74,8 +78,18 @@ Notlar:
 
 ### 2.4 Adım 3 — Firma Oturumu (`bulutyazilim`, Süre: ~1,5 dk, Sunan: Tarık Kılıç)
 
-1. `bulutyazilim` ile giriş yapılır; **Firmalar** sekmesinde yalnızca kendi firma kaydının göründüğü (nesne düzeyinde sahiplik) gösterilir.
-2. **Stajlar** sekmesinde firmanın pozisyonuna ait bir staj kaydı güncellenir (`PATCH /stajlar/:id` — yalnızca izin verilen durum geçişleri); silme düğmesinin bulunmadığı (`FR-22`) vurgulanır.
+1. `bulutyazilim` ile giriş yapılır; **Firmalar** sekmesinin firma rolünde liste yerine yalnızca "Firmam" profil formunu gösterdiği vurgulanır. Firma kataloğu (ad, şehir, sektör) oturum açan her role açık bilgidir; asıl **nesne düzeyinde sahiplik** yazma işlemlerinde zorlanır: başka bir firmanın kaydını güncelleme veya pasifleştirme isteği API'de `404 "Firma bulunamadı"` ile reddedilir (isteğe bağlı gösterim; `API=http://127.0.0.1:3000/api/v1`):
+
+   ```bash
+   CSRF_F=$(curl -s -c /tmp/demo-firma.txt -H 'Content-Type: application/json' \
+     -d '{"kullanici_adi":"bulutyazilim","sifre":"StajDemo2026!"}' "$API/oturum/giris" \
+     | node -e "process.stdin.on('data',d=>console.log(JSON.parse(d).csrf_token))")
+   curl -s -b /tmp/demo-firma.txt -X PATCH -H "X-CSRF-Token: $CSRF_F" -H 'Content-Type: application/json' \
+     -d '{"sehir":"Ankara"}' -w "\n%{http_code}\n" "$API/firmalar/7"   # 404: firma 7 başka firmanın kaydı
+   ```
+
+   Aynı istek koordinatör oturumuyla (`skaraca`) yapılırsa başarılı olur; koordinatör tüm firmalarda yetkilidir.
+2. **Stajlar** sekmesinde firmanın pozisyonuna ait `planlandi` durumundaki bir staj `devam_ediyor` durumuna geçirilir (`PATCH /stajlar/:id`). Geri yönlü geçiş (`devam_ediyor → planlandi`) `409 DURUM_CAKISMASI` ile reddedilir; silme düğmesinin bulunmadığı ve API'de silmenin `405` döndüğü (`FR-22`) vurgulanır.
 
 ### 2.5 Adım 4 — Veri Tabanı, SQL ve Güvenlik Doğrulaması (Süre: ~2,5 dk, Sunan: Nilay Sezin Yalçın)
 
