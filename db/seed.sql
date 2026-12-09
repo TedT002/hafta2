@@ -666,6 +666,12 @@ VALUES
 
 -- 7.2 Üretilen öğrenciler (i = 9..200). Ad/soyad, sabit listelerden asal
 -- adımlarla (7, 13) seçilir; böylece ardışık öğrenciler farklı ad alır.
+-- İki liste de 40 elemanlıdır: yalnızca i'ye bağlı seçim 40 öğrencide bir aynı
+-- ad-soyad çiftini üretirdi (i ile i+40 aynı kişi gibi görünürdü; koordinatör
+-- ataması da 4'e bölündüğü için bu "ikizler" aynı koordinatöre düşerdi).
+-- Soyada her 40'lık turda 7 adım kaydırma eklenir: ad i mod 40'ı belirler,
+-- soyad ise tur sayısına (i / 40 = 0..5) göre farklılaşır; böylece 192
+-- öğrencinin her birinin ad-soyad çifti benzersizdir.
 INSERT INTO tmp_ogrenci (i, ad, soyad, bolum, sinif, iz, aktif, hakkimda)
 SELECT g.i,
        (ARRAY['Ahmet','Ayşe','Mehmet','Fatma','Mustafa','Elif','Ali','Zehra','Hüseyin','Merve',
@@ -675,7 +681,7 @@ SELECT g.i,
        (ARRAY['Aksoy','Bulutçu','Çelikkaya','Doğanay','Erkoç','Gündoğdu','Hasçelik','Işıkdemir','Kaplanoğlu','Karadağlı',
               'Kocabaş','Kurtuluş','Mutlucan','Nalbantoğlu','Ozanoğlu','Önderli','Pekcan','Sarıgül','Sevindik','Soykan',
               'Şahinbaş','Taşkıran','Tekinalp','Toprakçı','Uçarlı','Uysalkan','Vuralhan','Yazıcıoğlu','Yeşilbaş','Yıldırımtaş',
-              'Zorluoğlu','Akbulutlu','Bayraktaroğlu','Cevahiroğlu','Demirkol','Ekincioğlu','Fidancı','Gürsoylu','Ilgazlı','Karakuşlu'])[(g.i * 13) % 40 + 1],
+              'Zorluoğlu','Akbulutlu','Bayraktaroğlu','Cevahiroğlu','Demirkol','Ekincioğlu','Fidancı','Gürsoylu','Ilgazlı','Karakuşlu'])[(g.i * 13 + (g.i / 40) * 7) % 40 + 1],
        CASE WHEN z.iz = 'gomulu' THEN 'Elektrik-Elektronik Mühendisliği'
             ELSE (ARRAY['Bilgisayar Mühendisliği','Yazılım Mühendisliği',
                         'Yönetim Bilişim Sistemleri','Bilgisayar Mühendisliği'])[(g.i * 3) % 4 + 1]
