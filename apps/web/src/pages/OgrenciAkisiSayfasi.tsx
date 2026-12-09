@@ -10,11 +10,19 @@ import {
   firmaGetir,
   firmalariListele,
   kategorileriGetir,
+  ogrencileriFiltrele,
   saglikKontrol,
   stajlariListele,
   yetkinlikleriListele,
 } from '../api/client';
-import type { FirmaDTO, KategoriDTO, SaglikYaniti, StajDTO, YetkinlikDTO } from '../api/types';
+import type {
+  FirmaDTO,
+  KategoriDTO,
+  OgrenciListeDTO,
+  SaglikYaniti,
+  StajDTO,
+  YetkinlikDTO,
+} from '../api/types';
 import { AlanHatasi } from '../components/AlanHatasi';
 import { AktiflikRozeti, StajDurumRozeti } from '../components/DurumRozeti';
 import { HataKutusu } from '../components/HataKutusu';
@@ -54,7 +62,12 @@ export function OgrenciAkisiSayfasi(): ReactElement {
   const [secilenFirma, setSecilenFirma] = useState<FirmaDTO | null>(null);
 
   // Adım 3: Öğrenci staj takibi
-  const [ogrenciIdMetni, setOgrenciIdMetni] = useState<string>('1');
+  // Koordinatör öğrenciyi kimlik yazarak değil, bağlı öğrencilerinin listesinden seçer: Stajlar
+  // ekranında görünen numara staj kimliğidir ve öğrenci kimliğiyle karıştırılıyordu.
+  const [ogrenciIdMetni, setOgrenciIdMetni] = useState<string>('');
+  const [ogrenciSecenekleri, setOgrenciSecenekleri] = useState<OgrenciListeDTO[]>([]);
+  const [ogrenciToplami, setOgrenciToplami] = useState<number>(0);
+  const [ogrenciListesiHatasi, setOgrenciListesiHatasi] = useState<ApiIstemciHatasi | null>(null);
   const [ogrenciIdAlanHatasi, setOgrenciIdAlanHatasi] = useState<string | undefined>(undefined);
   const [stajlar, setStajlar] = useState<StajDTO[]>([]);
   const [stajYukleniyor, setStajYukleniyor] = useState<boolean>(false);
@@ -67,6 +80,7 @@ export function OgrenciAkisiSayfasi(): ReactElement {
   const firmaIstegi = useRef<AbortController | null>(null);
   const firmaDetayIstegi = useRef<AbortController | null>(null);
   const stajIstegi = useRef<AbortController | null>(null);
+  const ogrenciListeIstegi = useRef<AbortController | null>(null);
 
   const saglikYukle = useCallback(async () => {
     const signal = yeniIstek(saglikIstegi);
@@ -138,6 +152,35 @@ export function OgrenciAkisiSayfasi(): ReactElement {
     }
   }, []);
 
+  // GET /ogrenciler yalnızca koordinatöre açıktır ve kapsamı oturumdan alır (yalnızca bağlı öğrenciler).
+  // Sayfa sınırı 100'dür; bir koordinatörün öğrenci sayısı bunun altındadır, aşılırsa kullanıcıya bildirilir.
+  const ogrencileriYukle = useCallback(async () => {
+    const signal = yeniIstek(ogrenciListeIstegi);
+    setOgrenciListesiHatasi(null);
+    try {
+      const yanit = await ogrencileriFiltrele({ limit: 100, offset: 0 }, signal);
+      if (signal.aborted) return;
+      setOgrenciSecenekleri(yanit.veri);
+      setOgrenciToplami(yanit.sayfalama.toplam);
+      // İlk öğrenci önceden seçilir; kullanıcı tek tıkla sorgulayabilir.
+      const ilk = yanit.veri[0];
+      setOgrenciIdMetni((onceki) =>
+        onceki === '' && ilk !== undefined ? String(ilk.ogrenci_id) : onceki,
+      );
+    } catch (hata) {
+      if (signal.aborted) return;
+      setOgrenciListesiHatasi(hatayiNormalizeEt(hata));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sabitOgrenciId !== undefined) return;
+    void ogrencileriYukle();
+    return () => {
+      ogrenciListeIstegi.current?.abort();
+    };
+  }, [sabitOgrenciId, ogrencileriYukle]);
+
   const baslangicVerileriniYukle = useCallback(() => {
     // Üç kaynak bağımsızdır: sağlık kontrolü düşse de sözlük ve firmalar yüklenmeyi dener.
     void saglikYukle();
@@ -183,7 +226,7 @@ export function OgrenciAkisiSayfasi(): ReactElement {
       // Süren geçerli sorgunun yanıtı geç gelip geçersiz girişin üstüne yazmasın.
       stajIstegi.current?.abort();
       setStajYukleniyor(false);
-      setOgrenciIdAlanHatasi('Öğrenci ID pozitif bir tam sayı olmalıdır (ör. demo hesap için 1).');
+      setOgrenciIdAlanHatasi('Lütfen bir öğrenci seçin.');
       document.getElementById('akis-ogrenci-id')?.focus();
       return;
     }
@@ -445,14 +488,9 @@ export function OgrenciAkisiSayfasi(): ReactElement {
           <div>
             <h3>Adım 3 — Öğrenci Staj Durumunu Takip Et</h3>
             <p className="alt-metin">
-              {sabitOgrenciId === undefined ? (
-                <>
-                  Öğrenci ID girerek (ör. demo öğrenci <code>ogrenci001</code> için <code>1</code>)
-                  staj kayıtlarını ve güncel durumlarını kontrol edin.
-                </>
-              ) : (
-                'Staj kayıtlarınızı ve güncel durumlarını kontrol edin.'
-              )}
+              {sabitOgrenciId === undefined
+                ? 'Bağlı öğrencilerinizden birini seçerek staj kayıtlarını ve güncel durumlarını kontrol edin.'
+                : 'Staj kayıtlarınızı ve güncel durumlarını kontrol edin.'}
             </p>
           </div>
         </div>
@@ -466,11 +504,9 @@ export function OgrenciAkisiSayfasi(): ReactElement {
         >
           {sabitOgrenciId === undefined && (
             <div className="form-alani">
-              <label htmlFor="akis-ogrenci-id">Öğrenci ID</label>
-              <input
+              <label htmlFor="akis-ogrenci-id">Öğrenci</label>
+              <select
                 id="akis-ogrenci-id"
-                type="text"
-                inputMode="numeric"
                 required
                 value={ogrenciIdMetni}
                 {...alanOzellikleri('akis-ogrenci-id', ogrenciIdAlanHatasi)}
@@ -478,7 +514,20 @@ export function OgrenciAkisiSayfasi(): ReactElement {
                   setOgrenciIdMetni(e.target.value);
                   setOgrenciIdAlanHatasi(undefined);
                 }}
-              />
+              >
+                <option value="">Öğrenci seçin…</option>
+                {ogrenciSecenekleri.map((o) => (
+                  <option key={o.ogrenci_id} value={String(o.ogrenci_id)}>
+                    {o.ad} {o.soyad} — {o.ogrenci_no}
+                  </option>
+                ))}
+              </select>
+              {ogrenciToplami > ogrenciSecenekleri.length && (
+                <p className="alt-metin">
+                  İlk {String(ogrenciSecenekleri.length)} öğrenci listelendi (toplam{' '}
+                  {String(ogrenciToplami)}).
+                </p>
+              )}
               <AlanHatasi id="akis-ogrenci-id-hata" mesaj={ogrenciIdAlanHatasi} />
             </div>
           )}
@@ -488,6 +537,13 @@ export function OgrenciAkisiSayfasi(): ReactElement {
             </button>
           </div>
         </form>
+
+        <HataKutusu
+          hata={ogrenciListesiHatasi}
+          kapat={() => {
+            setOgrenciListesiHatasi(null);
+          }}
+        />
 
         <HataKutusu
           hata={stajHatasi}
