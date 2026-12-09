@@ -47,6 +47,20 @@ beforeEach(() => {
   vi.mocked(kategorileriGetir).mockResolvedValue([]);
   vi.mocked(yetkinlikleriListele).mockResolvedValue(BOS);
   vi.mocked(firmalariListele).mockResolvedValue(BOS);
+  // Koordinatörün öğrenci seçim listesi (Öğrenci Akışı, Adım 3).
+  vi.mocked(ogrencileriFiltrele).mockResolvedValue({
+    veri: [
+      {
+        ogrenci_id: 1,
+        ogrenci_no: '2020',
+        ad: 'Ayşe',
+        soyad: 'Yılmaz',
+        bolum: 'Bilgisayar Mühendisliği',
+        sinif: 4,
+      },
+    ],
+    sayfalama: { limit: 100, offset: 0, toplam: 1 },
+  } as never);
 });
 
 afterEach(() => {
@@ -74,6 +88,8 @@ describe('OgrenciAkisiSayfasi: staj sorgusu', () => {
       sayfalama: { limit: 10, offset: 0, toplam: 1 },
     });
     render(<OgrenciAkisiSayfasi />);
+    // Liste yüklenince ilk öğrenci önceden seçilir.
+    await screen.findByRole('option', { name: 'Ayşe Yılmaz — 2020' });
     const dugme = await screen.findByRole('button', { name: 'Stajlarımı Getir' });
     await user.click(dugme);
     expect(await screen.findByText(/Yazılım Stajyeri/)).toBeTruthy();
@@ -88,7 +104,38 @@ describe('OgrenciAkisiSayfasi: staj sorgusu', () => {
     });
   });
 
-  it('geçersiz kimlik girilince süren istek iptal edilir', async () => {
+  it('koordinatör listeden seçtiği öğrencinin kimliğiyle sorgular (staj kimliğiyle değil)', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ogrencileriFiltrele).mockResolvedValueOnce({
+      veri: [
+        { ogrenci_id: 1, ogrenci_no: '2020', ad: 'Ayşe', soyad: 'Yılmaz', bolum: 'BM', sinif: 4 },
+        {
+          ogrenci_id: 105,
+          ogrenci_no: '20240105',
+          ad: 'Seda',
+          soyad: 'Gündoğdu',
+          bolum: 'BM',
+          sinif: 3,
+        },
+      ],
+      sayfalama: { limit: 100, offset: 0, toplam: 2 },
+    } as never);
+    stajlarMock.mockResolvedValueOnce(BOS);
+    render(<OgrenciAkisiSayfasi />);
+    await screen.findByRole('option', { name: 'Seda Gündoğdu — 20240105' });
+
+    await user.selectOptions(screen.getByLabelText('Öğrenci'), '105');
+    await user.click(screen.getByRole('button', { name: 'Stajlarımı Getir' }));
+
+    await waitFor(() => {
+      expect(stajlarMock).toHaveBeenCalledWith(
+        expect.objectContaining({ ogrenci_id: 105 }),
+        expect.anything(),
+      );
+    });
+  });
+
+  it('öğrenci seçimi kaldırılınca süren istek iptal edilir', async () => {
     const user = userEvent.setup();
     let istekSinyali: AbortSignal | undefined;
     // Hiç çözülmeyen istek: "süren istek" durumunu taklit eder.
@@ -97,14 +144,14 @@ describe('OgrenciAkisiSayfasi: staj sorgusu', () => {
       return new Promise(() => undefined);
     });
     render(<OgrenciAkisiSayfasi />);
+    await screen.findByRole('option', { name: 'Ayşe Yılmaz — 2020' });
     await user.click(await screen.findByRole('button', { name: 'Stajlarımı Getir' }));
     await waitFor(() => {
       expect(istekSinyali).toBeDefined();
     });
 
-    const kimlik = screen.getByLabelText('Öğrenci ID');
-    await user.clear(kimlik);
-    await user.type(kimlik, 'abc');
+    const kimlik = screen.getByLabelText('Öğrenci');
+    await user.selectOptions(kimlik, '');
     // Düğme sorgu sürerken devre dışıdır; formu doğrudan göndererek savunmacı dalı sınarız.
     const form = kimlik.closest('form');
     if (form === null) throw new Error('form bulunamadı');

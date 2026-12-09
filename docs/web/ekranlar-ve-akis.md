@@ -17,7 +17,7 @@ Bu belge, **P2-10 — Temel web ekranlarını ve hata mesajlarını oluştur** g
 
 1. **Adım 1 — Yetkinlik Sözlüğünü Keşfet:** Öğrenci kategori seçer veya anahtar kelimeyle arama yapar; listeden hedeflediği yetkinliği seçer.
 2. **Adım 2 — Aktif Firmaları İncele:** Sistemdeki aktif firmalar listelenir; öğrenci bir firmayı seçerek şehir, sektör, web sitesi ve açıklama bilgilerini görüntüler.
-3. **Adım 3 — Öğrenci Staj Durumunu Takip Et:** Öğrenci ID (ör. demo öğrenci `ogrenci001` için `1`) girilerek staj kayıtları ve güncel durumları (`Planlandı`, `Devam Ediyor`, `Tamamlandı`, `İptal`) görüntülenir.
+3. **Adım 3 — Öğrenci Staj Durumunu Takip Et:** Koordinatör, bağlı öğrencilerinin listesinden (`Ad Soyad — öğrenci no`, `GET /ogrenciler`) bir öğrenci seçer; öğrencinin staj kayıtları ve güncel durumları (`Planlandı`, `Devam Ediyor`, `Tamamlandı`, `İptal`) görüntülenir. Öğrenci rolünde sorgu oturumdaki öğrenciye sabittir.
 
 Üç adım tamamlandığında sayfada senaryonun tamamlandığını doğrulayan özet bildirimi gösterilir.
 
@@ -107,8 +107,8 @@ Davranış saf fonksiyonlarda durur: `rolYetenekleri(rol)` ve `sabitKimlikler(ot
 
 | Alan | Öğrenci | Firma | Koordinatör |
 |---|---|---|---|
-| Öğrenci Akışı, staj sorgusu | Öğrenci ID alanı gizli; sorgu oturumdaki öğrenciye sabit | Sekme yok | ID girilir |
-| Stajlar filtresi | Öğrenci ID gizli (sabit); yazma yok | Firma ID gizli (sabit); oluştur/güncelle var | Her iki filtre; yazma yok |
+| Öğrenci Akışı, staj sorgusu | Öğrenci seçimi gizli; sorgu oturumdaki öğrenciye sabit | Sekme yok | Bağlı öğrenciler listesinden seçilir |
+| Stajlar filtresi | Öğrenci ID gizli (sabit); yazma yok | Firma ID gizli (sabit); oluştur/güncelle var | Her iki filtre; yazma yok (tabloda öğrenci kimliği gösterilir) |
 | Sektör Karşılaştırması | Seçici yok; kendisi sabit (URL'deki `ogrenci_id` yok sayılır) | Sekme yok | Öğrenci seçici (`GET /ogrenciler`) |
 | `GET /ogrenciler` | Hiç çağrılmaz | Hiç çağrılmaz | Öğrenci Filtresi ve seçici |
 | Öğrenci Filtresi | Sekme yok | Sekme yok | `koordinator_id` çipi/URL parametresi yok (oturumdan gelir) |

@@ -441,6 +441,8 @@ export function StajlarSayfasi(): ReactElement {
                     <td>#{String(s.staj_id)}</td>
                     <td>
                       {s.ogrenci.ad} {s.ogrenci.soyad} ({s.ogrenci.ogrenci_no})
+                      {/* Öğrenci kimliği gösterilir: "Öğrenci ID" filtresi bu değerle çalışır, staj kimliğiyle karışmasın. */}
+                      <span className="alt-metin"> · Öğrenci #{String(s.ogrenci.ogrenci_id)}</span>
                     </td>
                     <td>
                       {s.firma.ad} — {s.pozisyon.baslik}
